@@ -16,27 +16,27 @@
   --glass-blur: 7px;
   --glass-tint-alpha: 0.045;
 
-  /* iOS 26 Clear Liquid Glass: crystal-clear center, optical specular rim & chromatic edge */
+  /* Apple iOS 26 Control Center Liquid Glass: luminous airy translucency + crisp specular rim */
   --liquid-glass: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.09)) 0%,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) * 0.2)) 46%,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.04)) 100%
+    138deg,
+    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.14)) 0%,
+    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.02)) 48%,
+    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.08)) 100%
   );
   --liquid-glass-hover: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.16)) 0%,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) * 0.45)) 48%,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.09)) 100%
+    138deg,
+    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.2)) 0%,
+    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.06)) 48%,
+    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.14)) 100%
   );
-  --liquid-border: rgba(255, 255, 255, 0.34);
+  --liquid-border: rgba(255, 255, 255, 0.18);
   --liquid-rim:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.68),
-    inset 0 -1.5px 1px rgba(255, 255, 255, 0.24),
-    inset 1.5px 0 2px rgba(170, 225, 255, 0.24),
-    inset -1.5px 0 2px rgba(255, 190, 165, 0.2),
-    inset 0 0 14px rgba(255, 255, 255, 0.05);
-  --liquid-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.18);
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 0 24px rgba(255, 255, 255, 0.06);
+  --liquid-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.24),
+    0 2px 8px rgba(0, 0, 0, 0.12);
 
   --gg-orange: var(--theme-primary);
   --gg-coral: var(--theme-primary);
@@ -76,14 +76,6 @@ input {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.34);
-}
-
-.svg-filters {
-  position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  overflow: hidden;
 }
 
 /* Dynamic / Theme Atmospheric Canvas */
@@ -380,15 +372,31 @@ input {
 
 .glass-circle::before,
 .glass-group::before,
-.glass-capsule::before {
+.glass-capsule::before,
+.glass-sidebar::before,
+.glass-panel::before {
   content: "";
   position: absolute;
   inset: 0;
+  padding: 1.4px;
   border-radius: inherit;
-  backdrop-filter: url(#liquid-glass-lens);
-  -webkit-backdrop-filter: url(#liquid-glass-lens);
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.14) 32%,
+    rgba(255, 255, 255, 0.08) 68%,
+    rgba(255, 255, 255, 0.48) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
   pointer-events: none;
-  z-index: 0;
+  z-index: 2;
+}
+
+.glass-sidebar.collapsed::before {
+  opacity: 0;
 }
 
 .glass-circle > *,
@@ -1400,6 +1408,7 @@ input {
 }
 
 .np-right {
+  position: relative;
   height: 100%;
   border-radius: 20px;
   padding: 16px 14px;
