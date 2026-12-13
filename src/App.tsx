@@ -827,7 +827,7 @@ export default function App() {
             </div>
 
             <div className="sidebar-footer">
-              <span className="status-pill">Anonymous • {player.codec ?? "Ready"}</span>
+              <span className="status-pill">Golden Gate • {player.codec ?? "Ready"}</span>
             </div>
           </aside>
         )}
@@ -866,9 +866,9 @@ export default function App() {
               </div>
             </div>
 
-            {/* Apple-style Liquid Glass Center Player Capsule */}
-            <div className="player-capsule glass-capsule">
-              <div className="capsule-transport">
+            {/* Apple-style Clear Liquid Glass Clustered Player Bar */}
+            <div className="player-cluster">
+              <div className="glass-capsule cluster-transport">
                 <button
                   type="button"
                   className="icon-btn"
@@ -898,7 +898,18 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="capsule-now" onClick={() => player.currentTrack && setNowPlayingOpen(true)}>
+              <button
+                type="button"
+                className="glass-capsule cluster-now"
+                onClick={() => player.currentTrack && setNowPlayingOpen(true)}
+                title={player.currentTrack ? "Open Now Playing" : undefined}
+              >
+                {activeArtwork && (
+                  <span
+                    className="capsule-art-glow"
+                    style={{ backgroundImage: `url(${activeArtwork})` }}
+                  />
+                )}
                 {activeArtwork ? (
                   <img className="capsule-art" src={activeArtwork} alt="" />
                 ) : (
@@ -928,9 +939,9 @@ export default function App() {
                     />
                   </div>
                 )}
-              </div>
+              </button>
 
-              <div className="capsule-right" ref={volBoxRef}>
+              <div className="glass-capsule cluster-actions" ref={volBoxRef}>
                 <button
                   type="button"
                   className="icon-btn"
@@ -1261,10 +1272,16 @@ export default function App() {
       {nowPlayingOpen && player.currentTrack && (
         <div className="now-playing-overlay">
           {activeArtwork && (
-            <div
-              className="np-backdrop"
-              style={{ backgroundImage: `url(${activeArtwork})` }}
-            />
+            <>
+              <div
+                className="np-backdrop np-backdrop-a"
+                style={{ backgroundImage: `url(${activeArtwork})` }}
+              />
+              <div
+                className="np-backdrop np-backdrop-b"
+                style={{ backgroundImage: `url(${activeArtwork})` }}
+              />
+            </>
           )}
           <div className="np-scrim" />
 
@@ -1315,29 +1332,38 @@ export default function App() {
                 )}
               </div>
 
-              <div className="np-song-head">
-                <div className="np-title">{player.currentTrack.title}</div>
-                <div className="np-artist">{artistLine(player.currentTrack)}</div>
+              <div className="np-song-row">
+                <div className="np-song-head">
+                  <div className="np-title">{player.currentTrack.title}</div>
+                  <div className="np-artist">{artistLine(player.currentTrack)}</div>
+                </div>
+                {player.codec && <span className="np-codec-pill">{player.codec}</span>}
               </div>
 
               <div className="np-seek">
-                <input
-                  type="range"
-                  className="np-seek-slider"
-                  min={0}
-                  max={maxDuration}
-                  step={0.25}
-                  disabled={player.durationSecs <= 0}
-                  value={Math.min(displayPosition, maxDuration)}
-                  onChange={(e) => setScrubbingSecs(Number(e.target.value))}
-                  onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-                  onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-                  onKeyUp={(e) => {
-                    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                      commitSeek(Number((e.target as HTMLInputElement).value));
-                    }
-                  }}
-                />
+                <div className="np-seek-wrap">
+                  <div
+                    className="np-seek-fill"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                  <input
+                    type="range"
+                    className="np-seek-slider"
+                    min={0}
+                    max={maxDuration}
+                    step={0.25}
+                    disabled={player.durationSecs <= 0}
+                    value={Math.min(displayPosition, maxDuration)}
+                    onChange={(e) => setScrubbingSecs(Number(e.target.value))}
+                    onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                    onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                    onKeyUp={(e) => {
+                      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                        commitSeek(Number((e.target as HTMLInputElement).value));
+                      }
+                    }}
+                  />
+                </div>
                 <div className="np-times">
                   <span>{formatTime(displayPosition)}</span>
                   <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
@@ -1359,7 +1385,7 @@ export default function App() {
                   onClick={togglePlay}
                   title="Play / Pause"
                 >
-                  {player.isPlaying ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
+                  {player.isPlaying ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
                 </button>
                 <button
                   type="button"
@@ -1381,14 +1407,20 @@ export default function App() {
                 >
                   <VolumeIcon muted={player.volume === 0} />
                 </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={player.volume}
-                  onChange={(e) => changeVolume(Number(e.target.value))}
-                />
+                <div className="np-vol-wrap">
+                  <div
+                    className="np-vol-fill"
+                    style={{ width: `${Math.round(player.volume * 100)}%` }}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={player.volume}
+                    onChange={(e) => changeVolume(Number(e.target.value))}
+                  />
+                </div>
                 <span className="vol-label">{Math.round(player.volume * 100)}%</span>
               </div>
 
