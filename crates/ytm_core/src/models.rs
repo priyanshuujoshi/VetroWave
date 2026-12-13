@@ -208,6 +208,113 @@ pub struct ResolvedStream {
     pub expires_at: Option<i64>,
     pub hls_url: Option<String>,
     pub user_agent: String,
+    pub tracking: Option<PlaybackTracking>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackTracking {
+    pub playback_url: String,
+    pub watchtime_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Rating {
+    Like,
+    Dislike,
+    Indifferent,
+}
+
+impl Rating {
+    pub fn endpoint_suffix(self) -> &'static str {
+        match self {
+            Rating::Like => "like",
+            Rating::Dislike => "dislike",
+            Rating::Indifferent => "removelike",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountInfo {
+    pub name: String,
+    pub handle: Option<String>,
+    pub photo: Option<String>,
+    pub is_premium: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrandChannel {
+    pub page_id: String,
+    pub name: String,
+    pub handle: Option<String>,
+    pub photo: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountList {
+    pub account_id: Option<String>,
+    pub channels: Vec<BrandChannel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LibrarySection {
+    Albums,
+    Artists,
+    Playlists,
+}
+
+impl LibrarySection {
+    pub fn browse_id(self) -> &'static str {
+        match self {
+            LibrarySection::Albums => "FEmusic_liked_albums",
+            LibrarySection::Artists => "FEmusic_library_corpus_track_artists",
+            LibrarySection::Playlists => "FEmusic_liked_playlists",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibrarySort {
+    pub title: String,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryPage {
+    pub items: Vec<ShelfItem>,
+    pub sorts: Vec<LibrarySort>,
+    pub sort: Option<LibrarySort>,
+    pub continuation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryItem {
+    pub track: Track,
+    pub feedback_token: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySection {
+    pub title: String,
+    pub items: Vec<HistoryItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PlaylistPrivacy {
+    Public,
+    Unlisted,
+    Private,
 }
 
 impl ResolvedStream {

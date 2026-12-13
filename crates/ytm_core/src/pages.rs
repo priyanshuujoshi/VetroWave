@@ -1,9 +1,10 @@
 use serde_json::Value;
 
 use crate::models::{
-    AlbumCard, ArtistCard, ArtistPage, BrowseButton, BrowseLink, BrowsePage, CollectionPage,
-    HomePage, MoodChip, PlaylistCard, SearchResults, SearchSuggestions, SeeAll, Shelf, ShelfItem,
-    Thumbnail, Track,
+    AccountInfo, AccountList, AlbumCard, ArtistCard, ArtistPage, BrandChannel, BrowseButton,
+    BrowseLink, BrowsePage, CollectionPage, HistoryItem, HistorySection, HomePage, LibraryPage,
+    LibrarySort, MoodChip, PlaylistCard, SearchResults, SearchSuggestions, SeeAll, Shelf,
+    ShelfItem, Thumbnail, Track,
 };
 
 fn as_array(v: &Value) -> &[Value] {
@@ -778,6 +779,255 @@ pub fn parse_spoken_duration(s: &str) -> Option<f64> {
     }
 }
 
+pub fn first_key<'a>(v: &'a Value, target: &str) -> Option<&'a Value> {
+    match v {
+        Value::Object(map) => {
+            if let Some(val) = map.get(target) {
+                return Some(val);
+            }
+            for val in map.values() {
+                if let Some(found) = first_key(val, target) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(arr) => arr.iter().find_map(|item| first_key(item, target)),
+        _ => None,
+    }
+}
+
+pub fn library(v: &Value) -> LibraryPage {
+    let more = &v["continuationContents"];
+    let tab = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"];
+    let sorted = &more["sectionListContinuation"];
+    let list = if sorted.is_null() {
+        &tab["content"]["sectionListRenderer"]
+    } else {
+        sorted
+    };
+    let section = &list["contents"][0];
+    let shelf_candidates = [
+        &section["gridRenderer"],
+        &section["musicShelfRenderer"],
+        &more["gridContinuation"],
+        &more["musicShelfContinuation"],
+    ];
+    let shelf = shelf_candidates
+        .into_iter()
+        .find(|s| !s.is_null())
+        .unwrap_or(&Value::Null);
+    let items: Vec<ShelfItem> = as_array(&shelf["items"])
+        .iter()
+        .chain(as_array(&shelf["contents"]).iter())
+        .filter_map(library_item)
+        .collect();
+    let button =
+        &list["header"]["musicSideAlignedItemRenderer"]["endItems"][0]["musicSortFilterButtonRenderer"];
+    let sorts: Vec<LibrarySort> = as_array(&button["menu"]["musicMultiSelectMenuRenderer"]["options"])
+        .iter()
+        .filter_map(sort_option)
+        .collect();
+    let current = text(&button["title"]);
+    let sort = current
+        .as_deref()
+        .and_then(|cur| sorts.iter().find(|s| s.title == cur).cloned());
+    LibraryPage {
+        items,
+        sorts,
+        sort,
+        continuation: next_token(shelf),
+    }
+}
+
+pub fn library_item(v: &Value) -> Option<ShelfItem> {
+    let card_item = item(v, false)?;
+    match card_item {
+        ShelfItem::Playlist(mut pl) => {
+            pl.is_editable =
+                first_key(&v["musicTwoRowItemRenderer"]["menu"], "playlistEditorEndpoint").is_some();
+            Some(ShelfItem::Playlist(pl))
+        }
+        other => Some(library_album(other)),
+    }
+}
+
+pub fn sort_option(option: &Value) -> Option<LibrarySort> {
+    let r = &option["musicMultiSelectMenuItemRenderer"];
+    let commands = as_array(&r["selectedCommand"]["commandExecutorCommand"]["commands"]);
+    let token = commands.iter().find_map(|c| {
+        c["browseSectionListReloadEndpoint"]["continuation"]["reloadContinuationData"]
+            ["continuation"]
+            .as_str()
+            .map(str::to_string)
+    })?;
+    let title = text(&r["title"])?;
+    Some(LibrarySort { title, token })
+}
+
+pub fn library_album(item: ShelfItem) -> ShelfItem {
+    match item {
+        ShelfItem::Album(a) => {
+            let subtitle = a
+                .subtitle
+                .split(" • ")
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join(" · ");
+            ShelfItem::Album(AlbumCard {
+                browse_id: a.browse_id,
+                title: a.title,
+                subtitle,
+                artists: a.artists,
+                thumbnails: a.thumbnails,
+                is_explicit: a.is_explicit,
+            })
+        }
+        other => other,
+    }
+}
+
+pub fn history(v: &Value) -> Vec<HistorySection> {
+    let tab = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"];
+    as_array(&tab["content"]["sectionListRenderer"]["contents"])
+        .iter()
+        .filter_map(|section| {
+            let shelf = &section["musicShelfRenderer"];
+            let items: Vec<HistoryItem> = as_array(&shelf["contents"])
+                .iter()
+                .filter_map(|row| {
+                    let Some(ShelfItem::Track(t)) = item(row, false) else {
+                        return None;
+                    };
+                    Some(HistoryItem {
+                        track: t,
+                        feedback_token: removal_token(&row["musicResponsiveListItemRenderer"]),
+                    })
+                })
+                .collect();
+            if items.is_empty() {
+                None
+            } else {
+                Some(HistorySection {
+                    title: text(&shelf["title"]).unwrap_or_default(),
+                    items,
+                })
+            }
+        })
+        .collect()
+}
+
+pub fn removal_token(row: &Value) -> Option<String> {
+    as_array(&row["menu"]["menuRenderer"]["items"])
+        .iter()
+        .map(|i| &i["menuServiceItemRenderer"])
+        .find(|m| m["icon"]["iconType"].as_str() == Some("REMOVE_FROM_HISTORY"))
+        .and_then(|m| {
+            m["serviceEndpoint"]["feedbackEndpoint"]["feedbackToken"]
+                .as_str()
+                .map(str::to_string)
+        })
+}
+
+pub fn is_logged_out(response: &Value) -> bool {
+    as_array(&response["responseContext"]["serviceTrackingParams"])
+        .iter()
+        .any(|service| {
+            as_array(&service["params"])
+                .iter()
+                .any(|p| p["key"].as_str() == Some("logged_in") && p["value"].as_str() == Some("0"))
+        })
+}
+
+pub fn account_list(list: &Value) -> AccountList {
+    fn collect<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
+        match v {
+            Value::Object(map) => {
+                for (k, child) in map {
+                    if k == "accountItem" {
+                        out.push(child);
+                    } else {
+                        collect(child, out);
+                    }
+                }
+            }
+            Value::Array(arr) => {
+                for child in arr {
+                    collect(child, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut items = Vec::new();
+    collect(list, &mut items);
+    let mut account_id: Option<String> = None;
+    let mut channels: Vec<BrandChannel> = Vec::new();
+
+    for item in items {
+        let tokens = as_array(&item["serviceEndpoint"]["selectActiveIdentityEndpoint"]["supportedTokens"]);
+        let page_id = tokens
+            .iter()
+            .find_map(|t| t["pageIdToken"]["pageId"].as_str().map(str::to_string));
+        let Some(page_id) = page_id else {
+            if account_id.is_none() {
+                account_id = tokens.iter().find_map(|t| {
+                    t["accountStateToken"]["obfuscatedGaiaId"]
+                        .as_str()
+                        .map(str::to_string)
+                });
+            }
+            continue;
+        };
+        let Some(name) = text(&item["accountName"]) else {
+            continue;
+        };
+        if channels.iter().any(|c| c.page_id == page_id) {
+            continue;
+        }
+        let photo = as_array(&item["accountPhoto"]["thumbnails"])
+            .last()
+            .and_then(|t| t["url"].as_str())
+            .map(str::to_string);
+        channels.push(BrandChannel {
+            page_id,
+            name,
+            handle: text(&item["channelHandle"]),
+            photo,
+        });
+    }
+
+    AccountList {
+        account_id,
+        channels,
+    }
+}
+
+pub fn account_info(menu: &Value, is_premium: Option<bool>) -> Option<AccountInfo> {
+    let header = first_key(menu, "activeAccountHeaderRenderer")?;
+    let name = text(&header["accountName"])?;
+    let photo = as_array(&header["accountPhoto"]["thumbnails"])
+        .last()
+        .and_then(|t| t["url"].as_str())
+        .map(str::to_string);
+    Some(AccountInfo {
+        name,
+        handle: text(&header["channelHandle"]),
+        photo,
+        is_premium,
+    })
+}
+
+pub fn has_premium_logo(browse: &Value) -> Option<bool> {
+    let logo = &browse["topbar"]["desktopTopbarRenderer"]["logo"]["topbarLogoRenderer"];
+    let icon = logo["iconImage"]["iconType"].as_str()?;
+    let tooltip = text(&logo["tooltipText"])
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    Some(icon == "YOUTUBE_PREMIUM_LOGO" || tooltip.contains("premium"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1083,5 +1333,151 @@ mod tests {
         assert!(!art.shelves.is_empty());
 
         assert!(is_gone(&fixture("gone")));
+    }
+
+    #[test]
+    fn library_albums_artists_and_playlists_fixtures() {
+        let albums = library(&fixture("library_albums"));
+        assert_eq!(
+            albums.sorts.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(),
+            vec!["Recently saved", "A to Z", "Z to A"]
+        );
+        assert_eq!(albums.sort.as_ref().map(|s| s.title.as_str()), Some("Recently saved"));
+        assert_eq!(albums.items.len(), 3);
+        let ShelfItem::Album(first_album) = &albums.items[0] else {
+            panic!("not an album");
+        };
+        assert_eq!(first_album.browse_id, "MPREb_fixture1");
+        assert_eq!(first_album.title, "Album One");
+        assert_eq!(first_album.subtitle, "Artist One · 2001");
+
+        let sorted = library(&fixture("library_albums_sorted"));
+        assert_eq!(sorted.sort.as_ref().map(|s| s.title.as_str()), Some("A to Z"));
+        assert_eq!(sorted.items.len(), 2);
+
+        let artists = library(&fixture("library_artists"));
+        assert_eq!(artists.sort.as_ref().map(|s| s.title.as_str()), Some("Most songs"));
+        assert_eq!(artists.continuation.as_deref(), Some("SCRUBBED_CONTINUATION_TOKEN"));
+        let ShelfItem::Artist(first_artist) = &artists.items[0] else {
+            panic!("not an artist");
+        };
+        assert_eq!(first_artist.browse_id, "UCfixture1");
+        assert_eq!(first_artist.name, "Artist One");
+        assert_eq!(first_artist.subtitle, "10 songs");
+
+        let artists_more = library(&fixture("library_artists_continuation"));
+        assert_eq!(artists_more.items.len(), 2);
+        assert!(artists_more.sorts.is_empty());
+
+        let pls = library(&fixture("library_playlists"));
+        let ids: Vec<_> = pls
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                ShelfItem::Playlist(p) => Some(p.browse_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, vec!["VLLM", "VLPLfixture1", "VLPLfixture2"]);
+        let ShelfItem::Playlist(mine) = &pls.items[1] else {
+            panic!("not a playlist");
+        };
+        assert_eq!(mine.title, "Playlist One");
+        assert_eq!(mine.subtitle, "Owner One • 10 songs");
+    }
+
+    #[test]
+    fn history_fixture_parsing() {
+        let sections = history(&fixture("history"));
+        assert_eq!(
+            sections.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(),
+            vec!["Last week", "November 2026"]
+        );
+        assert_eq!(sections[0].items.len(), 2);
+        assert_eq!(sections[1].items.len(), 3);
+        let upload = &sections[0].items[0].track;
+        assert_eq!(upload.video_id, "fakeVideo01");
+        assert_eq!(upload.duration, Some(180.0));
+        assert!(upload.is_video);
+        let song = &sections[1].items[2].track;
+        assert!(!song.is_video);
+        assert_eq!(
+            sections[0].items[0].feedback_token.as_deref(),
+            Some("FAKE_FEEDBACK_TOKEN_1")
+        );
+        assert!(history(&json!({ "contents": "nope" })).is_empty());
+    }
+
+    #[test]
+    fn account_list_menu_and_logged_out_parsing() {
+        let list = account_list(&fixture("accounts_list"));
+        assert_eq!(list.account_id.as_deref(), Some("100000000000000000000"));
+        assert_eq!(list.channels.len(), 2);
+        assert_eq!(list.channels[0].page_id, "100000000000000000001");
+        assert_eq!(list.channels[0].name, "Ada Records");
+
+        let menu = json!({
+            "actions": [{
+                "openPopupAction": {
+                    "popup": {
+                        "multiPageMenuRenderer": {
+                            "header": {
+                                "activeAccountHeaderRenderer": {
+                                    "accountName": { "runs": [{ "text": "Ada Example" }] },
+                                    "channelHandle": { "runs": [{ "text": "@ada" }] },
+                                    "accountPhoto": { "thumbnails": [{ "url": "https://yt3.example/s88", "width": 88 }] }
+                                }
+                            }
+                        }
+                    }
+                }
+            }]
+        });
+        let info = account_info(&menu, Some(true)).expect("account info");
+        assert_eq!(info.name, "Ada Example");
+        assert_eq!(info.handle.as_deref(), Some("@ada"));
+        assert_eq!(info.is_premium, Some(true));
+
+        assert_eq!(
+            has_premium_logo(&json!({
+                "topbar": { "desktopTopbarRenderer": { "logo": { "topbarLogoRenderer": {
+                    "iconImage": { "iconType": "YOUTUBE_PREMIUM_LOGO" },
+                    "tooltipText": { "runs": [{ "text": "YouTube Premium Home" }] }
+                }}}}
+            })),
+            Some(true)
+        );
+        assert!(is_logged_out(&json!({
+            "responseContext": { "serviceTrackingParams": [{ "params": [{ "key": "logged_in", "value": "0" }] }] }
+        })));
+        assert!(!is_logged_out(&json!({ "contents": {} })));
+    }
+
+    #[test]
+    fn playlist_channel_podcast_and_moods_fixtures() {
+        let (pl_tracks, pl_cont) = playlist(&fixture("playlist"));
+        assert_eq!(pl_tracks.len(), 4);
+        assert_eq!(pl_tracks[0].video_id, "OMOGaugKpzs");
+        assert_eq!(pl_cont.as_deref(), Some("SCRUBBED_CONTINUATION_TOKEN"));
+
+        let pl_page = collection(&fixture("playlist_page"), "VLRDCLAK5uy_l9zGPtwEeIpwVXtBZ216yRhklsre5bbOM")
+            .expect("playlist page");
+        assert_eq!(pl_page.title, "The Hits: '70s");
+        assert!(!pl_page.is_album);
+        assert!(pl_page.tracks.iter().all(|t| t.set_video_id.is_some()));
+
+        let pod = collection(&fixture("podcast"), "MPSPPLOftnzGIKwJB1h6ErEcFJTObuqqGNZPXI")
+            .expect("podcast");
+        assert_eq!(pod.title, "The Anjunadeep Edition");
+        assert_eq!(pod.tracks.len(), 2);
+        assert_eq!(pod.tracks[0].duration, Some(3720.0));
+
+        let ch = artist(&fixture("channel")).expect("channel");
+        assert!(ch.is_channel);
+        assert_eq!(ch.name, "Anjunadeep");
+
+        let moods = browse(&fixture("moods_and_genres"));
+        assert_eq!(moods.title.as_deref(), Some("Moods & genres"));
+        assert_eq!(moods.shelves.len(), 2);
     }
 }

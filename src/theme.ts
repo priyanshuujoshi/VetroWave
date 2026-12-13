@@ -1,16 +1,21 @@
+export type ThemeMode = "dark" | "light";
+
 export type ThemePresetId =
+  | "royal-blue"
+  | "dark-blue"
   | "golden-gate"
-  | "album-art"
-  | "pacific-mist"
-  | "midnight-aurora"
-  | "rosewood"
   | "obsidian"
+  | "album-art"
+  | "sakura-pink"
+  | "frost-white"
+  | "lavender-mist"
   | "custom";
 
 export interface ThemePalette {
   primary: string;
   secondary: string;
   deep: string;
+  mode: ThemeMode;
 }
 
 export interface ThemePreset {
@@ -22,13 +27,80 @@ export interface ThemePreset {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
+    id: "royal-blue",
+    name: "Cobalt Blue",
+    description: "Vibrant royal blue & deep ocean glass",
+    palette: {
+      primary: "#3b82f6",
+      secondary: "#0ea5e9",
+      deep: "#0a1e4a",
+      mode: "dark",
+    },
+  },
+  {
+    id: "dark-blue",
+    name: "Dark Navy",
+    description: "Inky midnight navy & sapphire highlights",
+    palette: {
+      primary: "#2563eb",
+      secondary: "#1e3a8a",
+      deep: "#040b20",
+      mode: "dark",
+    },
+  },
+  {
     id: "golden-gate",
     name: "Golden Gate",
-    description: "macOS 27 sunset coral, amber & Pacific bay",
+    description: "Deep Pacific twilight blue & crisp sunset coral",
     palette: {
-      primary: "#ff5a36",
-      secondary: "#f59e0b",
-      deep: "#153257",
+      primary: "#ff6b3d",
+      secondary: "#38bdf8",
+      deep: "#0d1b38",
+      mode: "dark",
+    },
+  },
+  {
+    id: "obsidian",
+    name: "Obsidian Dark",
+    description: "Minimal slate silver & pure graphite",
+    palette: {
+      primary: "#e2e8f0",
+      secondary: "#64748b",
+      deep: "#0b0e15",
+      mode: "dark",
+    },
+  },
+  {
+    id: "sakura-pink",
+    name: "Sakura Pink",
+    description: "Light frosted rose-blossom & pearl white",
+    palette: {
+      primary: "#ec4899",
+      secondary: "#f9a8d4",
+      deep: "#fff1f7",
+      mode: "light",
+    },
+  },
+  {
+    id: "frost-white",
+    name: "Pure White",
+    description: "Crisp icy white & sky-tinted Liquid Glass",
+    palette: {
+      primary: "#2563eb",
+      secondary: "#cbd5e1",
+      deep: "#f8fafc",
+      mode: "light",
+    },
+  },
+  {
+    id: "lavender-mist",
+    name: "Lavender Ice",
+    description: "Light airy lilac & pearlescent frost",
+    palette: {
+      primary: "#8b5cf6",
+      secondary: "#fbcfe8",
+      deep: "#f5f3ff",
+      mode: "light",
     },
   },
   {
@@ -36,52 +108,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     name: "Album Art",
     description: "Matches the playing song's cover colors",
     palette: {
-      primary: "#ff5a36",
+      primary: "#3b82f6",
       secondary: "#60a5fa",
-      deep: "#1b2845",
-    },
-  },
-  {
-    id: "pacific-mist",
-    name: "Pacific Mist",
-    description: "Cool coastal cyan & deep ocean blue",
-    palette: {
-      primary: "#38bdf8",
-      secondary: "#818cf8",
-      deep: "#0f2c4c",
-    },
-  },
-  {
-    id: "midnight-aurora",
-    name: "Midnight Aurora",
-    description: "Electric emerald & twilight violet",
-    palette: {
-      primary: "#34d399",
-      secondary: "#a855f7",
-      deep: "#192244",
-    },
-  },
-  {
-    id: "rosewood",
-    name: "Rosewood",
-    description: "Velvet crimson & warm magenta",
-    palette: {
-      primary: "#fb7185",
-      secondary: "#c084fc",
-      deep: "#381837",
-    },
-  },
-  {
-    id: "obsidian",
-    name: "Obsidian",
-    description: "Clean monochrome silver & slate",
-    palette: {
-      primary: "#e2e8f0",
-      secondary: "#94a3b8",
-      deep: "#181c26",
+      deep: "#0a1e4a",
+      mode: "dark",
     },
   },
 ];
+
+export type PlayerStyle = "toolbar" | "floating" | "sidebar";
 
 export interface ThemeSettings {
   presetId: ThemePresetId;
@@ -89,20 +124,26 @@ export interface ThemeSettings {
   customPrimary: string;
   customSecondary: string;
   customDeep: string;
+  customMode: ThemeMode;
   glassClarity: number; // 0..100
   glassOpacity: number; // 0..100
+  playerStyle: PlayerStyle;
+  liquidGlass: boolean;
 }
 
-const STORAGE_KEY = "ytms_theme_settings_v1";
+const STORAGE_KEY = "ytms_theme_settings_v2";
 
 export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
-  presetId: "golden-gate",
+  presetId: "royal-blue",
   followAlbumArt: false,
-  customPrimary: "#ff5a36",
-  customSecondary: "#f59e0b",
-  customDeep: "#153257",
+  customPrimary: "#3b82f6",
+  customSecondary: "#0ea5e9",
+  customDeep: "#0a1e4a",
+  customMode: "dark",
   glassClarity: 88,
   glassOpacity: 25,
+  playerStyle: "toolbar",
+  liquidGlass: true,
 };
 
 export function loadThemeSettings(): ThemeSettings {
@@ -290,7 +331,7 @@ export async function extractPaletteFromDataUrl(dataUrl: string): Promise<ThemeP
         const avgB = sumB / count;
         const deep = boostColor(avgR, avgG, avgB, 0.16, 0.28, 0.38);
 
-        resolve({ primary, secondary, deep });
+        resolve({ primary, secondary, deep, mode: "dark" });
       } catch (e) {
         reject(e);
       }

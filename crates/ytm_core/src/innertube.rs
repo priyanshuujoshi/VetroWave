@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::STANDARD;
@@ -7,12 +8,15 @@ use reqwest::Client;
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 
+use crate::challenge::ChallengeSolver;
 use crate::error::YtmError;
 use crate::models::{
-    ArtistPage, BrowsePage, ClientProfile, CollectionPage, HomePage, MoodChip, RequestContext,
-    SearchFilter, SearchResults, SearchSuggestions, Track, WebConfig,
+    AccountInfo, AccountList, ArtistPage, BrowsePage, ClientProfile, CollectionPage,
+    HistorySection, HomePage, LibraryPage, LibrarySection, LibrarySort, MoodChip, PlaylistCard,
+    Rating, RequestContext, SearchFilter, SearchResults, SearchSuggestions, Track, WebConfig,
 };
 use crate::pages;
+use crate::session::YouTubeSession;
 
 pub const WEB_CONFIG_TTL_SECS: i64 = 24 * 3600;
 pub const WEB_CONFIG_RETRY_SECS: i64 = 60;
@@ -30,13 +34,15 @@ struct InnerState {
     anonymous_web: Option<WebConfig>,
     cut_off: HashMap<String, bool>,
     renewed_visitor: bool,
+    is_premium: Option<bool>,
 }
 
-/// Anonymous InnerTube client (Milestone 2). Cookie-less `reqwest::Client` so tracking
-/// cookies never leak across requests.
+/// InnerTube client supporting anonymous and DPAPI-persisted signed-in sessions.
 pub struct YtmClient {
     pub(crate) http: Client,
     pub context: RequestContext,
+    pub solver: Arc<ChallengeSolver>,
+    auth: Mutex<Option<Arc<YouTubeSession>>>,
     state: Mutex<InnerState>,
 }
 
@@ -52,16 +58,41 @@ impl YtmClient {
             .timeout(Duration::from_secs(20))
             .build()
             .expect("reqwest client builds");
+        let solver = Arc::new(ChallengeSolver::new(http.clone()));
         Self {
             http,
             context,
+            solver,
+            auth: Mutex::new(None),
             state: Mutex::new(InnerState {
                 web: None,
                 anonymous_web: None,
                 cut_off: HashMap::new(),
                 renewed_visitor: false,
+                is_premium: None,
             }),
         }
+    }
+
+    pub async fn set_auth(&self, session: Option<Arc<YouTubeSession>>) {
+        *self.auth.lock().await = session;
+        let mut guard = self.state.lock().await;
+        guard.web = None;
+        guard.anonymous_web = None;
+        guard.is_premium = None;
+        guard.cut_off.remove(ClientProfile::web_remix().name);
+    }
+
+    pub async fn current_auth(&self) -> Option<Arc<YouTubeSession>> {
+        self.auth.lock().await.clone()
+    }
+
+    pub async fn is_signed_in(&self) -> bool {
+        self.auth.lock().await.is_some()
+    }
+
+    pub async fn cached_is_premium(&self) -> Option<bool> {
+        self.state.lock().await.is_premium
     }
 
     pub fn http(&self) -> &Client {
@@ -211,11 +242,34 @@ impl YtmClient {
         profile: &ClientProfile,
     ) -> Result<Value, YtmError> {
         let web = self.web_config().await;
-        let spec = Self::inner_tube_request(endpoint, body, profile, &web, &self.context);
-        self.send_json(spec).await
+        let mut spec = Self::inner_tube_request(endpoint, body, profile, &web, &self.context);
+        let auth = self.current_auth().await;
+        if let Some(ref session) = auth {
+            let signed_headers = session.headers(profile.origin).await?;
+            for (k, v) in signed_headers {
+                if let Some(existing) = spec.headers.iter_mut().find(|(ek, _)| ek.eq_ignore_ascii_case(&k)) {
+                    existing.1 = v;
+                } else {
+                    spec.headers.push((k, v));
+                }
+            }
+        }
+        let resp = self.send_json_with_auth(spec, auth.as_ref()).await?;
+        if auth.is_some() && pages::is_logged_out(&resp) {
+            return Err(YtmError::SignedOut);
+        }
+        Ok(resp)
     }
 
     pub async fn send_json(&self, spec: InnerTubeRequestSpec) -> Result<Value, YtmError> {
+        self.send_json_with_auth(spec, None).await
+    }
+
+    pub async fn send_json_with_auth(
+        &self,
+        spec: InnerTubeRequestSpec,
+        auth: Option<&Arc<YouTubeSession>>,
+    ) -> Result<Value, YtmError> {
         let mut req = self.http.post(&spec.url).json(&spec.body);
         for (k, v) in &spec.headers {
             req = req.header(k.as_str(), v.as_str());
@@ -225,6 +279,12 @@ impl YtmClient {
             .await
             .map_err(|e| YtmError::Transport(e.to_string()))?;
         let status = resp.status().as_u16();
+        if let Some(session) = auth {
+            session.received_headers(resp.headers()).await;
+            if status == 401 {
+                return Err(YtmError::SignedOut);
+            }
+        }
         let bytes = resp
             .bytes()
             .await
@@ -237,6 +297,163 @@ impl YtmClient {
             return Err(YtmError::Http { status, message });
         }
         serde_json::from_slice(&bytes).map_err(|_| YtmError::BadResponse("not JSON".into()))
+    }
+
+    pub async fn account_list(&self) -> Result<AccountList, YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let resp = self
+            .call("account/accounts_list", Map::new(), &ClientProfile::web_remix())
+            .await?;
+        Ok(pages::account_list(&resp))
+    }
+
+    pub async fn account(&self) -> Result<AccountInfo, YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let web_remix = ClientProfile::web_remix();
+        let (menu_res, premium) = tokio::join!(
+            self.call("account/account_menu", Map::new(), &web_remix),
+            self.premium_status()
+        );
+        let menu = menu_res?;
+        let info = pages::account_info(&menu, premium)
+            .ok_or_else(|| YtmError::BadResponse("no account header".into()))?;
+        self.state.lock().await.is_premium = info.is_premium;
+        Ok(info)
+    }
+
+    pub async fn premium_status(&self) -> Option<bool> {
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String("FEwhat_to_watch".into()));
+        let resp = self.call("browse", body, &ClientProfile::web()).await.ok()?;
+        pages::has_premium_logo(&resp)
+    }
+
+    pub async fn liked_songs(&self) -> Result<Vec<Track>, YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String("VLLM".into()));
+        let (mut tracks, mut continuation) =
+            pages::playlist(&self.call("browse", body, &ClientProfile::web_remix()).await?);
+        for _ in 1..50 {
+            let Some(token) = continuation else { break };
+            let mut next_body = Map::new();
+            next_body.insert("continuation".into(), Value::String(token));
+            let (more, next_token) =
+                pages::playlist(&self.call("browse", next_body, &ClientProfile::web_remix()).await?);
+            tracks.extend(more);
+            continuation = next_token;
+        }
+        Ok(tracks)
+    }
+
+    pub async fn rate(&self, video_id: &str, rating: Rating) -> Result<(), YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        body.insert("target".into(), json!({ "videoId": video_id }));
+        let endpoint = format!("like/{}", rating.endpoint_suffix());
+        self.call(&endpoint, body, &ClientProfile::web_remix())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn subscribe(&self, channel_id: &str, subscribed: bool) -> Result<(), YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        body.insert("channelIds".into(), json!([channel_id]));
+        let endpoint = if subscribed {
+            "subscription/subscribe"
+        } else {
+            "subscription/unsubscribe"
+        };
+        self.call(endpoint, body, &ClientProfile::web_remix())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn library(
+        &self,
+        section: LibrarySection,
+        sort: Option<&LibrarySort>,
+    ) -> Result<LibraryPage, YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        if let Some(s) = sort {
+            body.insert("continuation".into(), Value::String(s.token.clone()));
+        } else {
+            body.insert("browseId".into(), Value::String(section.browse_id().into()));
+        }
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        Ok(pages::library(&resp))
+    }
+
+    pub async fn library_continuation(&self, token: &str) -> Result<LibraryPage, YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        body.insert("continuation".into(), Value::String(token.to_string()));
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        Ok(pages::library(&resp))
+    }
+
+    pub async fn playlists(&self) -> Result<Vec<PlaylistCard>, YtmError> {
+        let mut page = self.library(LibrarySection::Playlists, None).await?;
+        let mut items = page.items;
+        for _ in 1..50 {
+            let Some(token) = page.continuation else { break };
+            page = self.library_continuation(&token).await?;
+            items.extend(page.items);
+        }
+        Ok(items
+            .into_iter()
+            .filter_map(|item| match item {
+                crate::models::ShelfItem::Playlist(p) => Some(p),
+                _ => None,
+            })
+            .collect())
+    }
+
+    pub async fn history(&self) -> Result<Vec<HistorySection>, YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String("FEmusic_history".into()));
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        Ok(pages::history(&resp))
+    }
+
+    pub async fn remove_from_history(&self, feedback_token: &str) -> Result<(), YtmError> {
+        if !self.is_signed_in().await {
+            return Err(YtmError::SignedOut);
+        }
+        let mut body = Map::new();
+        body.insert("feedbackTokens".into(), json!([feedback_token]));
+        let resp = self
+            .call("feedback", body, &ClientProfile::web_remix())
+            .await?;
+        if resp["feedbackResponses"]
+            .as_array()
+            .map(|a| a.iter().any(|r| r["isProcessed"].as_bool() == Some(false)))
+            .unwrap_or(false)
+        {
+            return Err(YtmError::BadResponse(
+                "History didn't take the song out".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn inner_tube_request(
@@ -313,14 +530,34 @@ impl YtmClient {
                 }
             }
         }
-        let fresh = Self::scrape_web_config(&self.http, None).await;
+        let auth = self.current_auth().await;
+        let cookie = match auth {
+            Some(ref s) => Some(s.cookie_header().await),
+            None => None,
+        };
+        let fresh = Self::scrape_web_config(&self.http, cookie.as_deref(), auth.as_ref()).await;
         let mut guard = self.state.lock().await;
         guard.web = Some(fresh.clone());
         fresh
     }
 
     pub async fn anonymous_visitor_data(&self) -> String {
-        self.web_config().await.visitor_data
+        if !self.is_signed_in().await {
+            return self.web_config().await.visitor_data;
+        }
+        let now = unix_now();
+        {
+            let guard = self.state.lock().await;
+            if let Some(ref anon) = guard.anonymous_web {
+                if now - anon.fetched_at_unix < WEB_CONFIG_TTL_SECS {
+                    return anon.visitor_data.clone();
+                }
+            }
+        }
+        let fresh = Self::scrape_web_config(&self.http, None, None).await;
+        let visitor = fresh.visitor_data.clone();
+        self.state.lock().await.anonymous_web = Some(fresh);
+        visitor
     }
 
     pub(crate) async fn get_cut_off(&self, client_name: &str) -> Option<bool> {
@@ -353,7 +590,11 @@ impl YtmClient {
         }
     }
 
-    pub async fn scrape_web_config(http: &Client, cookie: Option<&str>) -> WebConfig {
+    pub async fn scrape_web_config(
+        http: &Client,
+        cookie: Option<&str>,
+        auth: Option<&Arc<YouTubeSession>>,
+    ) -> WebConfig {
         let res = http
             .get(ClientProfile::MUSIC_ORIGIN)
             .header("User-Agent", ClientProfile::SAFARI_UA)
@@ -362,6 +603,9 @@ impl YtmClient {
             .await;
 
         if let Ok(resp) = res {
+            if let Some(session) = auth {
+                session.received_headers(resp.headers()).await;
+            }
             if resp.status().as_u16() == 200 {
                 if let Ok(html) = resp.text().await {
                     if let Some(web) = Self::parse_web_config(&html) {
@@ -470,6 +714,17 @@ mod tests {
         assert_eq!(client["gl"], "US");
         assert_eq!(client["timeZone"], "GMT");
         assert_eq!(client["utcOffsetMinutes"], 0);
+    }
+
+    #[tokio::test]
+    async fn signed_out_client_rejects_account_calls() {
+        let client = YtmClient::default();
+        assert_eq!(client.account().await, Err(YtmError::SignedOut));
+        assert_eq!(client.liked_songs().await, Err(YtmError::SignedOut));
+        assert_eq!(
+            client.library(LibrarySection::Albums, None).await,
+            Err(YtmError::SignedOut)
+        );
     }
 
     #[tokio::test]

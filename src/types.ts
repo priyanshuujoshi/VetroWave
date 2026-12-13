@@ -138,3 +138,48 @@ export interface PlaybackSnapshot {
   currentTrack: Track | null;
   error: string | null;
 }
+
+export type Rating = "like" | "dislike" | "indifferent";
+
+export interface BrandChannel {
+  pageId: string;
+  name: string;
+  handle: string | null;
+  photo: string | null;
+}
+
+export interface AuthState {
+  signedIn: boolean;
+  accountId: string | null;
+  name: string | null;
+  handle: string | null;
+  photo: string | null;
+  authUser: number;
+  pageId: string | null;
+  isPremium: boolean | null;
+  channels: BrandChannel[];
+}
+
+export type LibrarySection = "albums" | "artists" | "playlists";
+
+export interface LibrarySort {
+  title: string;
+  token: string;
+}
+
+export interface LibraryPage {
+  items: ShelfItem[];
+  sorts: LibrarySort[];
+  sort: LibrarySort | null;
+  continuation: string | null;
+}
+
+export interface HistoryItem {
+  track: Track;
+  feedbackToken: string | null;
+}
+
+export interface HistorySection {
+  title: string;
+  items: HistoryItem[];
+}

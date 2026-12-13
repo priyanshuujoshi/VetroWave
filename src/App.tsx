@@ -5,17 +5,27 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
+  DiscIcon,
   ExpandIcon,
   ExploreIcon,
+  HeartIcon,
+  HistoryIcon,
   HomeIcon,
   MusicNoteIcon,
   NextIcon,
   PaletteIcon,
   PauseIcon,
   PlayIcon,
+  PlaylistIcon,
   PrevIcon,
   SearchIcon,
   SidebarIcon,
+  ThumbDownIcon,
+  ThumbUpIcon,
+  TrashIcon,
+  UserIcon,
+  UsersIcon,
   VolumeIcon,
 } from "./icons";
 import {
@@ -31,10 +41,17 @@ import {
 } from "./theme";
 import type {
   ArtistPage,
+  AuthState,
   BrowsePage,
   CollectionPage,
+  HistorySection,
   HomePage,
+  LibraryPage,
+  LibrarySection,
+  LibrarySort,
   PlaybackSnapshot,
+  PlaylistCard,
+  Rating,
   SearchFilter,
   SearchResults,
   SearchSuggestions,
@@ -50,7 +67,22 @@ type Route =
   | { kind: "search"; query: string; filter: SearchFilter | null }
   | { kind: "browse"; browseId: string; params: string | null; title?: string }
   | { kind: "collection"; browseId: string }
-  | { kind: "artist"; browseId: string };
+  | { kind: "artist"; browseId: string }
+  | { kind: "liked" }
+  | { kind: "library"; section: LibrarySection }
+  | { kind: "history" };
+
+const DEFAULT_AUTH: AuthState = {
+  signedIn: false,
+  accountId: null,
+  name: null,
+  handle: null,
+  photo: null,
+  authUser: 0,
+  pageId: null,
+  isPremium: null,
+  channels: [],
+};
 
 const SEARCH_FILTERS: { label: string; value: SearchFilter | null }[] = [
   { label: "All", value: null },
@@ -137,6 +169,7 @@ export default function App() {
 
   const [themeSettings, setThemeSettings] = useState<ThemeSettings>(loadThemeSettings);
   const [albumPalette, setAlbumPalette] = useState<ThemePalette | null>(null);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const [homePage, setHomePage] = useState<HomePage | null>(null);
   const [activeChip, setActiveChip] = useState<string | null>(null);
@@ -144,6 +177,17 @@ export default function App() {
   const [browsePage, setBrowsePage] = useState<BrowsePage | null>(null);
   const [collectionPage, setCollectionPage] = useState<CollectionPage | null>(null);
   const [artistPage, setArtistPage] = useState<ArtistPage | null>(null);
+
+  const [auth, setAuth] = useState<AuthState>(DEFAULT_AUTH);
+  const [authPopoverOpen, setAuthPopoverOpen] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [likedTracks, setLikedTracks] = useState<Track[] | null>(null);
+  const [libraryPage, setLibraryPage] = useState<LibraryPage | null>(null);
+  const [historySections, setHistorySections] = useState<HistorySection[] | null>(null);
+  const [userPlaylists, setUserPlaylists] = useState<PlaylistCard[]>([]);
+  const [ratings, setRatings] = useState<Record<string, Rating>>({});
+  const [subscribedChannels, setSubscribedChannels] = useState<Record<string, boolean>>({});
+
   const [pageLoading, setPageLoading] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
 
@@ -173,6 +217,8 @@ export default function App() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const volBoxRef = useRef<HTMLDivElement | null>(null);
   const themeBoxRef = useRef<HTMLDivElement | null>(null);
+  const authBoxRef = useRef<HTMLDivElement | null>(null);
+  const scrollViewRef = useRef<HTMLElement | null>(null);
 
   const navigate = useCallback(
     (next: Route) => {
@@ -180,6 +226,10 @@ export default function App() {
       setHistoryIdx((i) => i + 1);
       setNowPlayingOpen(false);
       setShowSuggestions(false);
+      setIsScrolled(false);
+      if (scrollViewRef.current) {
+        scrollViewRef.current.scrollTop = 0;
+      }
     },
     [historyIdx]
   );
@@ -272,6 +322,25 @@ export default function App() {
             filter: route.filter,
           });
           if (!cancelled) setSearchResults(data);
+        } else if (route.kind === "liked") {
+          const data = await invoke<Track[]>("liked_songs");
+          if (!cancelled) {
+            setLikedTracks(data);
+            setRatings((prev) => {
+              const next = { ...prev };
+              for (const t of data) next[t.videoId] = "like";
+              return next;
+            });
+          }
+        } else if (route.kind === "library") {
+          const data = await invoke<LibraryPage>("library", {
+            section: route.section,
+            sort: null,
+          });
+          if (!cancelled) setLibraryPage(data);
+        } else if (route.kind === "history") {
+          const data = await invoke<HistorySection[]>("history");
+          if (!cancelled) setHistorySections(data);
         }
       } catch (err) {
         if (!cancelled) setPageError(String(err));
@@ -286,6 +355,20 @@ export default function App() {
   }, [route, homePage, activeChip, loadHome]);
 
   useEffect(() => {
+    invoke<AuthState>("auth_state")
+      .then(setAuth)
+      .catch(() => {});
+    const unlistenAuthPromise = listen<AuthState>("auth-changed", (event) => {
+      setAuth(event.payload);
+      setAuthBusy(false);
+      setHomePage(null);
+      setLikedTracks(null);
+      setLibraryPage(null);
+      setHistorySections(null);
+      if (!event.payload.signedIn) {
+        setUserPlaylists([]);
+      }
+    });
     invoke<PlaybackSnapshot>("player_state")
       .then(setPlayer)
       .catch(() => {});
@@ -293,9 +376,26 @@ export default function App() {
       setPlayer(event.payload);
     });
     return () => {
+      unlistenAuthPromise.then((unlisten) => unlisten());
       unlistenPromise.then((unlisten) => unlisten());
     };
   }, []);
+
+  useEffect(() => {
+    if (!auth.signedIn) {
+      setUserPlaylists([]);
+      return;
+    }
+    let cancelled = false;
+    invoke<PlaylistCard[]>("user_playlists")
+      .then((list) => {
+        if (!cancelled) setUserPlaylists(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.signedIn, auth.pageId]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -308,6 +408,9 @@ export default function App() {
       }
       if (themeBoxRef.current && !themeBoxRef.current.contains(target)) {
         setThemePopoverOpen(false);
+      }
+      if (authBoxRef.current && !authBoxRef.current.contains(target)) {
+        setAuthPopoverOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -492,6 +595,130 @@ export default function App() {
     }
   };
 
+  const openSignIn = async () => {
+    setPageError(null);
+    setAuthBusy(true);
+    try {
+      await invoke("open_sign_in_window");
+    } catch (err) {
+      setPageError(String(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthPopoverOpen(false);
+    setAuthBusy(true);
+    try {
+      const next = await invoke<AuthState>("sign_out");
+      setAuth(next);
+    } catch (err) {
+      setPageError(String(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSwitchChannel = async (pageId: string | null) => {
+    setAuthBusy(true);
+    setAuthPopoverOpen(false);
+    try {
+      const next = await invoke<AuthState>("switch_brand_channel", { pageId });
+      setAuth(next);
+    } catch (err) {
+      setPageError(String(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSortLibrary = async (section: LibrarySection, sort: LibrarySort) => {
+    setPageLoading(true);
+    setPageError(null);
+    try {
+      const page = await invoke<LibraryPage>("library", { section, sort });
+      setLibraryPage(page);
+    } catch (err) {
+      setPageError(String(err));
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
+  const loadMoreLibrary = async () => {
+    if (!libraryPage?.continuation) return;
+    setPageLoading(true);
+    try {
+      const more = await invoke<LibraryPage>("library_continuation", {
+        token: libraryPage.continuation,
+      });
+      setLibraryPage((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: [...prev.items, ...more.items],
+              continuation: more.continuation,
+            }
+          : more
+      );
+    } catch (err) {
+      setPageError(String(err));
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
+  const handleRemoveHistory = async (feedbackToken: string) => {
+    try {
+      await invoke("remove_from_history", { feedbackToken });
+      setHistorySections((prev) =>
+        prev
+          ? prev
+              .map((sec) => ({
+                ...sec,
+                items: sec.items.filter((i) => i.feedbackToken !== feedbackToken),
+              }))
+              .filter((sec) => sec.items.length > 0)
+          : prev
+      );
+    } catch (err) {
+      setPageError(String(err));
+    }
+  };
+
+  const handleRate = async (videoId: string, desired: "like" | "dislike") => {
+    if (!auth.signedIn) {
+      await openSignIn();
+      return;
+    }
+    const current = ratings[videoId] ?? "indifferent";
+    const next: Rating = current === desired ? "indifferent" : desired;
+    setRatings((prev) => ({ ...prev, [videoId]: next }));
+    try {
+      await invoke("rate_song", { videoId, rating: next });
+    } catch (err) {
+      setRatings((prev) => ({ ...prev, [videoId]: current }));
+      setPageError(String(err));
+    }
+  };
+
+  const handleSubscribe = async (channelId: string) => {
+    if (!auth.signedIn) {
+      await openSignIn();
+      return;
+    }
+    const currently = subscribedChannels[channelId] ?? false;
+    const next = !currently;
+    setSubscribedChannels((prev) => ({ ...prev, [channelId]: next }));
+    try {
+      await invoke("subscribe_channel", { channelId, subscribed: next });
+    } catch (err) {
+      setSubscribedChannels((prev) => ({ ...prev, [channelId]: currently }));
+      setPageError(String(err));
+    }
+  };
+
   const activeArtwork = useMemo(
     () => (player.currentTrack ? bestThumb(player.currentTrack.thumbnails) : undefined),
     [player.currentTrack]
@@ -544,6 +771,7 @@ export default function App() {
         primary: themeSettings.customPrimary,
         secondary: themeSettings.customSecondary,
         deep: themeSettings.customDeep,
+        mode: themeSettings.customMode ?? "dark",
       };
     }
     return (
@@ -556,10 +784,11 @@ export default function App() {
     const p = hexToRgb(effectivePalette.primary);
     const s = hexToRgb(effectivePalette.secondary);
     const d = hexToRgb(effectivePalette.deep);
+    const isLight = effectivePalette.mode === "light";
     const clarity = themeSettings.glassClarity / 100;
     const opacity = (themeSettings.glassOpacity ?? 25) / 100;
     const blurPx = Math.round(24 - clarity * 19); // 24px frosted -> 5px crystal-clear iOS 26 Liquid Glass
-    const tintAlpha = (0.01 + opacity * 0.22).toFixed(3); // 0.01 ultra-clear -> 0.23 opaque tint
+    const tintAlpha = (isLight ? 0.22 + opacity * 0.42 : 0.01 + opacity * 0.22).toFixed(3);
     return {
       "--theme-primary": effectivePalette.primary,
       "--theme-secondary": effectivePalette.secondary,
@@ -570,7 +799,7 @@ export default function App() {
       "--glass-blur": `${blurPx}px`,
       "--glass-tint-alpha": tintAlpha,
     } as React.CSSProperties;
-  }, [effectivePalette, themeSettings.glassClarity]);
+  }, [effectivePalette, themeSettings.glassClarity, themeSettings.glassOpacity]);
 
   const selectPreset = (id: ThemePresetId) => {
     const preset = THEME_PRESETS.find((p) => p.id === id);
@@ -583,6 +812,7 @@ export default function App() {
             customPrimary: preset.palette.primary,
             customSecondary: preset.palette.secondary,
             customDeep: preset.palette.deep,
+            customMode: preset.palette.mode,
           }
         : {}),
     }));
@@ -828,7 +1058,14 @@ export default function App() {
   };
 
   return (
-    <div className="app-root" style={rootThemeStyle}>
+    <div
+      className="app-root"
+      data-theme-mode={effectivePalette.mode}
+      data-glass={themeSettings.liquidGlass === false ? "off" : "on"}
+      style={rootThemeStyle}
+    >
+      <div className="wallpaper-rays" />
+      <div className="top-wash" />
       {/* Dynamic / Theme Ambient Backdrop */}
       {activeArtwork && (themeSettings.followAlbumArt || themeSettings.presetId === "album-art") && (
         <div
@@ -957,15 +1194,205 @@ export default function App() {
             </nav>
 
             <div className="sidebar-section-label">Library</div>
-            <div className="sidebar-note">
-              Sign-in, Liked songs, Playlists, and History arrive in Milestone 3.
-            </div>
+            <nav className="sidebar-nav">
+              <button
+                type="button"
+                className={`sidebar-item ${route.kind === "liked" ? "active" : ""}`}
+                onClick={() => navigate({ kind: "liked" })}
+              >
+                <HeartIcon />
+                <span>Liked songs</span>
+              </button>
+              <button
+                type="button"
+                className={`sidebar-item ${
+                  route.kind === "library" && route.section === "albums" ? "active" : ""
+                }`}
+                onClick={() => navigate({ kind: "library", section: "albums" })}
+              >
+                <DiscIcon />
+                <span>Albums</span>
+              </button>
+              <button
+                type="button"
+                className={`sidebar-item ${
+                  route.kind === "library" && route.section === "artists" ? "active" : ""
+                }`}
+                onClick={() => navigate({ kind: "library", section: "artists" })}
+              >
+                <UsersIcon />
+                <span>Artists</span>
+              </button>
+              <button
+                type="button"
+                className={`sidebar-item ${route.kind === "history" ? "active" : ""}`}
+                onClick={() => navigate({ kind: "history" })}
+              >
+                <HistoryIcon />
+                <span>History</span>
+              </button>
+            </nav>
+
+            {auth.signedIn ? (
+              <>
+                <div className="sidebar-section-label">Playlists</div>
+                <div className="sidebar-playlists">
+                  {userPlaylists.map((pl) => (
+                    <button
+                      key={pl.browseId}
+                      type="button"
+                      className={`sidebar-item sidebar-playlist-item ${
+                        route.kind === "collection" && route.browseId === pl.browseId ? "active" : ""
+                      }`}
+                      onClick={() => navigate({ kind: "collection", browseId: pl.browseId })}
+                      title={pl.title}
+                    >
+                      <PlaylistIcon />
+                      <span className="sidebar-pl-title">{pl.title}</span>
+                    </button>
+                  ))}
+                  {userPlaylists.length === 0 && (
+                    <div className="sidebar-note">No saved playlists yet.</div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="sidebar-signin-card">
+                <div className="sidebar-note">
+                  Sign in with Google to load your library, liked songs, playlists, and history.
+                </div>
+                <button
+                  type="button"
+                  className="coral-pill sidebar-signin-btn"
+                  disabled={authBusy}
+                  onClick={openSignIn}
+                >
+                  <UserIcon />
+                  <span>{authBusy ? "Opening..." : "Sign in"}</span>
+                </button>
+              </div>
+            )}
+
+            {(themeSettings.playerStyle ?? "toolbar") === "sidebar" && (
+              <div className="card-player g-surface">
+                <div className="card-player-top">
+                  <button
+                    type="button"
+                    className="card-player-meta-btn"
+                    onClick={() => player.currentTrack && setNowPlayingOpen(true)}
+                  >
+                    {activeArtwork ? (
+                      <img className="card-player-art" src={activeArtwork} alt="" />
+                    ) : (
+                      <div className="card-player-art placeholder">
+                        <MusicNoteIcon />
+                      </div>
+                    )}
+                    <div className="card-player-text">
+                      <div className="capsule-title">
+                        {player.currentTrack ? player.currentTrack.title : "Not Playing"}
+                      </div>
+                      <div className="capsule-sub">
+                        {player.currentTrack ? artistLine(player.currentTrack) : "Pick a song"}
+                      </div>
+                    </div>
+                  </button>
+                  {player.currentTrack && (
+                    <button
+                      type="button"
+                      className={`icon-btn cluster-like-btn ${
+                        ratings[player.currentTrack.videoId] === "like" ? "liked-active" : ""
+                      }`}
+                      onClick={() => handleRate(player.currentTrack!.videoId, "like")}
+                      title="Like song"
+                    >
+                      <ThumbUpIcon
+                        filled={ratings[player.currentTrack.videoId] === "like"}
+                        size={14}
+                      />
+                    </button>
+                  )}
+                </div>
+                <div className="card-player-progress">
+                  <span>{formatTime(displayPosition)}</span>
+                  <div className="card-progress-bar">
+                    <div
+                      className="card-progress-fill"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
+                </div>
+                <div className="card-player-ctrls">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => stepTrack(-1)}
+                    title="Previous"
+                  >
+                    <PrevIcon size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="card-play-btn"
+                    disabled={!player.currentTrack}
+                    onClick={togglePlay}
+                    title="Play / Pause"
+                  >
+                    {player.isPlaying ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => stepTrack(1)}
+                    title="Next"
+                  >
+                    <NextIcon size={14} />
+                  </button>
+                </div>
+                <div className="card-player-utils">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => {
+                      setNowPlayingTab("upNext");
+                      setNowPlayingOpen(true);
+                    }}
+                    title="Up Next"
+                  >
+                    <PlaylistIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() =>
+                      changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
+                    }
+                    title="Mute / Unmute"
+                  >
+                    <VolumeIcon muted={player.volume === 0} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => setNowPlayingOpen(true)}
+                    title="Open Now Playing"
+                  >
+                    <ExpandIcon />
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="sidebar-footer">
               <span className="status-pill">
-                {themeSettings.followAlbumArt || themeSettings.presetId === "album-art"
-                  ? "Album Art Sync"
-                  : THEME_PRESETS.find((p) => p.id === themeSettings.presetId)?.name ?? "Custom"}
+                {auth.signedIn
+                  ? `${auth.name ?? "Signed in"}${auth.isPremium ? " • Premium" : ""}`
+                  : "Anonymous"}
                 {" • "}
                 {player.codec ?? "Ready"}
               </span>
@@ -973,7 +1400,11 @@ export default function App() {
           </aside>
 
         {/* Main Content Area with Floating Glass Top Bar */}
-        <div className="main-column">
+        <div
+          className={`main-column player-mode-${themeSettings.playerStyle ?? "toolbar"} ${
+            isScrolled ? "is-scrolled" : ""
+          }`}
+        >
           <header className="floating-topbar">
             <div className="toolbar-left">
               <button
@@ -1007,7 +1438,8 @@ export default function App() {
             </div>
 
             {/* Apple-style Clear Liquid Glass Clustered Player Bar */}
-            <div className="player-cluster">
+            {(themeSettings.playerStyle ?? "toolbar") === "toolbar" && (
+            <div className={`player-cluster ${isScrolled ? "docked-away" : ""}`}>
               <div className="glass-capsule cluster-transport">
                 <button
                   type="button"
@@ -1038,40 +1470,66 @@ export default function App() {
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="glass-capsule cluster-now"
-                onClick={() => player.currentTrack && setNowPlayingOpen(true)}
-                title={player.currentTrack ? "Open Now Playing" : undefined}
-              >
+              <div className="glass-capsule cluster-now">
                 {activeArtwork && (
                   <span
                     className="capsule-art-glow"
                     style={{ backgroundImage: `url(${activeArtwork})` }}
                   />
                 )}
-                {activeArtwork ? (
-                  <img className="capsule-art" src={activeArtwork} alt="" />
+                <button
+                  type="button"
+                  className="cluster-now-main"
+                  onClick={() => player.currentTrack && setNowPlayingOpen(true)}
+                  title={player.currentTrack ? "Open Now Playing" : undefined}
+                >
+                  {activeArtwork ? (
+                    <img className="capsule-art" src={activeArtwork} alt="" />
+                  ) : (
+                    <div className="capsule-art placeholder">
+                      <MusicNoteIcon />
+                    </div>
+                  )}
+                  <div className="capsule-text">
+                    <div className="capsule-title">
+                      {player.currentTrack ? player.currentTrack.title : "Not Playing"}
+                    </div>
+                    <div className="capsule-sub">
+                      {player.error
+                        ? player.error
+                        : player.isLoading
+                        ? "Loading stream..."
+                        : player.currentTrack
+                        ? `${artistLine(player.currentTrack)}${
+                            player.currentTrack.album
+                              ? ` — ${player.currentTrack.album.name}`
+                              : ""
+                          }`
+                        : "Pick a song to play"}
+                    </div>
+                  </div>
+                </button>
+                {player.currentTrack ? (
+                  <button
+                    type="button"
+                    className={`icon-btn cluster-like-btn ${
+                      ratings[player.currentTrack.videoId] === "like" ? "liked-active" : ""
+                    }`}
+                    onClick={() => handleRate(player.currentTrack!.videoId, "like")}
+                    title={
+                      ratings[player.currentTrack.videoId] === "like"
+                        ? "Remove like"
+                        : "Like song"
+                    }
+                  >
+                    <ThumbUpIcon
+                      filled={ratings[player.currentTrack.videoId] === "like"}
+                      size={14}
+                    />
+                  </button>
                 ) : (
-                  <div className="capsule-art placeholder">
-                    <MusicNoteIcon />
-                  </div>
+                  <span className="capsule-spacer" />
                 )}
-                <div className="capsule-text">
-                  <div className="capsule-title">
-                    {player.currentTrack ? player.currentTrack.title : "Not Playing"}
-                  </div>
-                  <div className="capsule-sub">
-                    {player.error
-                      ? player.error
-                      : player.isLoading
-                      ? "Loading stream..."
-                      : player.currentTrack
-                      ? `${artistLine(player.currentTrack)}${player.codec ? ` • ${player.codec}` : ""}`
-                      : "Pick a song to play"}
-                  </div>
-                </div>
-                <span className="capsule-spacer" />
                 {player.currentTrack && (
                   <div className="capsule-progress-track">
                     <div
@@ -1080,9 +1538,21 @@ export default function App() {
                     />
                   </div>
                 )}
-              </button>
+              </div>
 
               <div className="glass-capsule cluster-actions" ref={volBoxRef}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => {
+                    setNowPlayingTab("upNext");
+                    setNowPlayingOpen(true);
+                  }}
+                  title="Up Next"
+                >
+                  <PlaylistIcon />
+                </button>
                 <button
                   type="button"
                   className="icon-btn"
@@ -1125,6 +1595,7 @@ export default function App() {
                 )}
               </div>
             </div>
+            )}
 
             <div className="toolbar-right">
               <div className="theme-box" ref={themeBoxRef}>
@@ -1147,6 +1618,55 @@ export default function App() {
                         onClick={() => setThemeSettings(DEFAULT_THEME_SETTINGS)}
                       >
                         Reset
+                      </button>
+                    </div>
+
+                    <div className="theme-section-label">Player Style</div>
+                    <div className="player-style-pills">
+                      {(
+                        [
+                          { id: "toolbar", label: "Toolbar" },
+                          { id: "floating", label: "Floating bar" },
+                          { id: "sidebar", label: "Sidebar" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`theme-mode-pill ${
+                            (themeSettings.playerStyle ?? "toolbar") === opt.id ? "active" : ""
+                          }`}
+                          onClick={() =>
+                            setThemeSettings((prev) => ({ ...prev, playerStyle: opt.id }))
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="theme-toggle-row">
+                      <div>
+                        <div className="theme-toggle-title">Liquid Glass</div>
+                        <div className="theme-toggle-sub">
+                          3D translucent blur &amp; specular rim
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={themeSettings.liquidGlass !== false}
+                        className={`glass-switch ${
+                          themeSettings.liquidGlass !== false ? "on" : ""
+                        }`}
+                        onClick={() =>
+                          setThemeSettings((prev) => ({
+                            ...prev,
+                            liquidGlass: prev.liquidGlass === false,
+                          }))
+                        }
+                      >
+                        <span className="glass-switch-knob" />
                       </button>
                     </div>
 
@@ -1206,7 +1726,37 @@ export default function App() {
                       })}
                     </div>
 
-                    <div className="theme-section-label">Custom Colors</div>
+                    <div className="theme-section-label">Custom Colors &amp; Surface</div>
+                    <div className="theme-mode-pills">
+                      <button
+                        type="button"
+                        className={`theme-mode-pill ${effectivePalette.mode === "dark" ? "active" : ""}`}
+                        onClick={() =>
+                          setThemeSettings((prev) => ({
+                            ...prev,
+                            presetId: "custom",
+                            followAlbumArt: false,
+                            customMode: "dark",
+                          }))
+                        }
+                      >
+                        Dark Glass
+                      </button>
+                      <button
+                        type="button"
+                        className={`theme-mode-pill ${effectivePalette.mode === "light" ? "active" : ""}`}
+                        onClick={() =>
+                          setThemeSettings((prev) => ({
+                            ...prev,
+                            presetId: "custom",
+                            followAlbumArt: false,
+                            customMode: "light",
+                          }))
+                        }
+                      >
+                        Light Glass
+                      </button>
+                    </div>
                     <div className="theme-color-pickers">
                       <label className="color-pick">
                         <span>Primary</span>
@@ -1298,10 +1848,120 @@ export default function App() {
               >
                 <ExpandIcon />
               </button>
+
+              <div className="auth-box" ref={authBoxRef}>
+                {auth.signedIn ? (
+                  <button
+                    type="button"
+                    className="glass-circle avatar-btn"
+                    onClick={() => setAuthPopoverOpen((v) => !v)}
+                    title={auth.name ?? "Account"}
+                  >
+                    {auth.photo ? (
+                      <img src={auth.photo} alt="" className="avatar-img" />
+                    ) : (
+                      <span className="avatar-initial">
+                        {(auth.name?.[0] ?? "Y").toUpperCase()}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="glass-pill-sm signin-pill"
+                    disabled={authBusy}
+                    onClick={openSignIn}
+                    title="Sign in with Google"
+                  >
+                    <UserIcon />
+                    <span>Sign in</span>
+                  </button>
+                )}
+
+                {auth.signedIn && authPopoverOpen && (
+                  <div className="account-popover glass-panel">
+                    <div className="account-head">
+                      <div className="account-avatar-lg">
+                        {auth.photo ? (
+                          <img src={auth.photo} alt="" />
+                        ) : (
+                          <span>{(auth.name?.[0] ?? "Y").toUpperCase()}</span>
+                        )}
+                      </div>
+                      <div className="account-meta">
+                        <div className="account-name">{auth.name ?? "YouTube Music"}</div>
+                        {auth.handle && <div className="account-handle">{auth.handle}</div>}
+                        {auth.isPremium && <span className="premium-badge">YouTube Premium</span>}
+                      </div>
+                    </div>
+
+                    {auth.channels.length > 0 && (
+                      <div className="account-channels">
+                        <div className="theme-section-label">Brand Channels</div>
+                        <button
+                          type="button"
+                          className={`account-channel-row ${auth.pageId === null ? "active" : ""}`}
+                          onClick={() => handleSwitchChannel(null)}
+                        >
+                          <span>Primary Account</span>
+                          {auth.pageId === null && <span className="channel-dot" />}
+                        </button>
+                        {auth.channels.map((ch) => (
+                          <button
+                            key={ch.pageId}
+                            type="button"
+                            className={`account-channel-row ${
+                              auth.pageId === ch.pageId ? "active" : ""
+                            }`}
+                            onClick={() => handleSwitchChannel(ch.pageId)}
+                          >
+                            <span>{ch.name}</span>
+                            {auth.pageId === ch.pageId && <span className="channel-dot" />}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="account-actions">
+                      <button
+                        type="button"
+                        className="glass-pill-sm"
+                        onClick={async () => {
+                          setAuthBusy(true);
+                          try {
+                            const next = await invoke<AuthState>("refresh_auth");
+                            setAuth(next);
+                          } catch (err) {
+                            setPageError(String(err));
+                          } finally {
+                            setAuthBusy(false);
+                          }
+                        }}
+                      >
+                        Refresh
+                      </button>
+                      <button
+                        type="button"
+                        className="glass-pill-sm danger-pill"
+                        onClick={handleSignOut}
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </header>
 
-          <main className="scroll-view">
+          <main
+            ref={scrollViewRef}
+            className="scroll-view"
+            onScroll={(e) => {
+              const top = (e.currentTarget as HTMLElement).scrollTop;
+              setIsScrolled(top > 120);
+            }}
+          >
             {pageError && <div className="error-banner">{pageError}</div>}
 
             {route.kind === "home" && (
@@ -1544,21 +2204,34 @@ export default function App() {
                         {artistPage.audience && (
                           <div className="hero-summary">{artistPage.audience}</div>
                         )}
-                        {artistPage.songsPlaylist && (
-                          <div className="hero-actions">
-                            <button
-                              type="button"
-                              className="coral-pill"
-                              onClick={() =>
-                                navigate({
-                                  kind: "collection",
-                                  browseId: artistPage.songsPlaylist!,
-                                })
-                              }
-                            >
-                              <PlayIcon size={13} />
-                              <span>All songs</span>
-                            </button>
+                        {(artistPage.songsPlaylist || artistPage.channelId) && (
+                          <div className="hero-actions hero-actions-row">
+                            {artistPage.songsPlaylist && (
+                              <button
+                                type="button"
+                                className="coral-pill"
+                                onClick={() =>
+                                  navigate({
+                                    kind: "collection",
+                                    browseId: artistPage.songsPlaylist!,
+                                  })
+                                }
+                              >
+                                <PlayIcon size={13} />
+                                <span>All songs</span>
+                              </button>
+                            )}
+                            {artistPage.channelId && (
+                              <button
+                                type="button"
+                                className="glass-pill-sm"
+                                onClick={() => handleSubscribe(artistPage.channelId!)}
+                              >
+                                {subscribedChannels[artistPage.channelId]
+                                  ? "Subscribed"
+                                  : "Subscribe"}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1568,25 +2241,405 @@ export default function App() {
                 )}
               </div>
             )}
+
+            {route.kind === "liked" && (
+              <div className="page-body">
+                <div className="page-head-row">
+                  <div>
+                    <div className="hero-sub">Library</div>
+                    <h1 className="page-title">Liked songs</h1>
+                  </div>
+                  {likedTracks && likedTracks.length > 0 && (
+                    <button
+                      type="button"
+                      className="coral-pill"
+                      onClick={() =>
+                        playTrack(likedTracks[0], likedTracks, "Liked songs")
+                      }
+                    >
+                      <PlayIcon size={13} />
+                      <span>Play all</span>
+                    </button>
+                  )}
+                </div>
+                {!auth.signedIn ? (
+                  <div className="library-empty glass-panel">
+                    <p>Sign in with Google to view and play your Liked songs.</p>
+                    <button type="button" className="coral-pill" onClick={openSignIn}>
+                      Sign in
+                    </button>
+                  </div>
+                ) : pageLoading && !likedTracks ? (
+                  <div className="status-text">Loading Liked songs...</div>
+                ) : likedTracks && likedTracks.length === 0 ? (
+                  <div className="status-text">No liked songs found.</div>
+                ) : (
+                  <div className="track-list-vertical">
+                    {likedTracks?.map((t, i) =>
+                      renderTrackTile(t, likedTracks, "Liked songs", i + 1)
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {route.kind === "library" && (
+              <div className="page-body">
+                <div className="page-head-row">
+                  <div>
+                    <div className="hero-sub">Library</div>
+                    <h1 className="page-title">
+                      {route.section === "albums"
+                        ? "Albums"
+                        : route.section === "artists"
+                        ? "Artists"
+                        : "Playlists"}
+                    </h1>
+                  </div>
+                </div>
+                {!auth.signedIn ? (
+                  <div className="library-empty glass-panel">
+                    <p>Sign in with Google to browse your library {route.section}.</p>
+                    <button type="button" className="coral-pill" onClick={openSignIn}>
+                      Sign in
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {libraryPage && libraryPage.sorts.length > 0 && (
+                      <div className="chip-row">
+                        {libraryPage.sorts.map((s) => (
+                          <button
+                            key={s.token}
+                            type="button"
+                            className={`glass-chip ${
+                              libraryPage.sort?.title === s.title ? "active" : ""
+                            }`}
+                            onClick={() => handleSortLibrary(route.section, s)}
+                          >
+                            {s.title}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {pageLoading && !libraryPage && (
+                      <div className="status-text">Loading library...</div>
+                    )}
+                    {libraryPage && libraryPage.items.length === 0 && !pageLoading && (
+                      <div className="status-text">Nothing saved here yet.</div>
+                    )}
+                    {libraryPage && libraryPage.items.length > 0 && (
+                      <div className="library-grid">
+                        {libraryPage.items.map((item, i) =>
+                          renderCard(item, i, [], route.section)
+                        )}
+                      </div>
+                    )}
+                    {libraryPage?.continuation && (
+                      <div className="load-more-row">
+                        <button
+                          type="button"
+                          className="glass-pill-sm"
+                          disabled={pageLoading}
+                          onClick={loadMoreLibrary}
+                        >
+                          {pageLoading ? "Loading..." : "Load more"}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {route.kind === "history" && (
+              <div className="page-body">
+                <div className="page-head-row">
+                  <div>
+                    <div className="hero-sub">Library</div>
+                    <h1 className="page-title">History</h1>
+                  </div>
+                </div>
+                {!auth.signedIn ? (
+                  <div className="library-empty glass-panel">
+                    <p>Sign in with Google to view your playback history.</p>
+                    <button type="button" className="coral-pill" onClick={openSignIn}>
+                      Sign in
+                    </button>
+                  </div>
+                ) : pageLoading && !historySections ? (
+                  <div className="status-text">Loading History...</div>
+                ) : historySections && historySections.length === 0 ? (
+                  <div className="status-text">No playback history yet.</div>
+                ) : (
+                  historySections?.map((section) => {
+                    const secTracks = section.items.map((i) => i.track);
+                    return (
+                      <div key={section.title} className="shelf">
+                        <h2>{section.title}</h2>
+                        <div className="track-list-vertical">
+                          {section.items.map((item) => (
+                            <div
+                              key={`${item.track.videoId}-${item.feedbackToken ?? item.track.title}`}
+                              className="history-row"
+                            >
+                              {renderTrackTile(item.track, secTracks, section.title)}
+                              {item.feedbackToken && (
+                                <button
+                                  type="button"
+                                  className="glass-circle history-remove-btn"
+                                  title="Remove from history"
+                                  onClick={() => handleRemoveHistory(item.feedbackToken!)}
+                                >
+                                  <TrashIcon />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </main>
+
+          {/* Bottom-Left Scroll Dock (Top bar gracefully docks to bottom-left while scrolling) */}
+          {(themeSettings.playerStyle ?? "toolbar") === "toolbar" &&
+            isScrolled &&
+            player.currentTrack && (
+              <div className="bottom-left-dock glass-capsule">
+                {activeArtwork && (
+                  <span
+                    className="capsule-art-glow"
+                    style={{ backgroundImage: `url(${activeArtwork})` }}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="dock-main-btn"
+                  onClick={() => setNowPlayingOpen(true)}
+                  title="Open Now Playing"
+                >
+                  {activeArtwork ? (
+                    <img className="dock-art" src={activeArtwork} alt="" />
+                  ) : (
+                    <div className="dock-art placeholder">
+                      <MusicNoteIcon />
+                    </div>
+                  )}
+                  <div className="dock-meta">
+                    <div className="dock-title">{player.currentTrack.title}</div>
+                    <div className="dock-sub">{artistLine(player.currentTrack)}</div>
+                  </div>
+                </button>
+                <div className="dock-controls">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => stepTrack(-1)}
+                    title="Previous"
+                  >
+                    <PrevIcon size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="dock-play-btn"
+                    onClick={togglePlay}
+                    title="Play / Pause"
+                  >
+                    {player.isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => stepTrack(1)}
+                    title="Next"
+                  >
+                    <NextIcon size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => {
+                      scrollViewRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    title="Back to top bar"
+                  >
+                    <ChevronUpIcon />
+                  </button>
+                </div>
+                <div className="dock-progress-track">
+                  <div
+                    className="capsule-progress-fill"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+          {/* Bottom Floating Bar Mode (ytms Floating bar style) */}
+          {(themeSettings.playerStyle ?? "toolbar") === "floating" && (
+            <div className="bottom-player-bar glass-capsule">
+              {activeArtwork && (
+                <span
+                  className="capsule-art-glow"
+                  style={{ backgroundImage: `url(${activeArtwork})` }}
+                />
+              )}
+              <div className="floating-bar-left">
+                <button
+                  type="button"
+                  className="dock-main-btn"
+                  onClick={() => player.currentTrack && setNowPlayingOpen(true)}
+                >
+                  {activeArtwork ? (
+                    <img className="dock-art" src={activeArtwork} alt="" />
+                  ) : (
+                    <div className="dock-art placeholder">
+                      <MusicNoteIcon />
+                    </div>
+                  )}
+                  <div className="dock-meta">
+                    <div className="dock-title">
+                      {player.currentTrack ? player.currentTrack.title : "Not Playing"}
+                    </div>
+                    <div className="dock-sub">
+                      {player.currentTrack ? artistLine(player.currentTrack) : "Pick a song"}
+                    </div>
+                  </div>
+                </button>
+                {player.currentTrack && (
+                  <button
+                    type="button"
+                    className={`icon-btn cluster-like-btn ${
+                      ratings[player.currentTrack.videoId] === "like" ? "liked-active" : ""
+                    }`}
+                    onClick={() => handleRate(player.currentTrack!.videoId, "like")}
+                    title="Like song"
+                  >
+                    <ThumbUpIcon
+                      filled={ratings[player.currentTrack.videoId] === "like"}
+                      size={14}
+                    />
+                  </button>
+                )}
+              </div>
+
+              <div className="floating-bar-center">
+                <div className="floating-bar-btns">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => stepTrack(-1)}
+                    title="Previous"
+                  >
+                    <PrevIcon size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="dock-play-btn"
+                    disabled={!player.currentTrack}
+                    onClick={togglePlay}
+                    title="Play / Pause"
+                  >
+                    {player.isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => stepTrack(1)}
+                    title="Next"
+                  >
+                    <NextIcon size={14} />
+                  </button>
+                </div>
+                <div className="floating-bar-scrub">
+                  <span>{formatTime(displayPosition)}</span>
+                  <div className="np-seek-wrap">
+                    <div className="np-seek-fill" style={{ width: `${progressPct}%` }} />
+                    <input
+                      type="range"
+                      className="np-seek-slider"
+                      min={0}
+                      max={maxDuration}
+                      step={0.25}
+                      disabled={player.durationSecs <= 0}
+                      value={Math.min(displayPosition, maxDuration)}
+                      onChange={(e) => setScrubbingSecs(Number(e.target.value))}
+                      onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                    />
+                  </div>
+                  <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
+                </div>
+              </div>
+
+              <div className="floating-bar-right">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => {
+                    setNowPlayingTab("upNext");
+                    setNowPlayingOpen(true);
+                  }}
+                  title="Up Next"
+                >
+                  <PlaylistIcon />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() =>
+                    changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
+                  }
+                  title="Volume"
+                >
+                  <VolumeIcon muted={player.volume === 0} />
+                </button>
+                <input
+                  type="range"
+                  className="floating-vol-slider"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={player.volume}
+                  onChange={(e) => changeVolume(Number(e.target.value))}
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => setNowPlayingOpen(true)}
+                  title="Open Now Playing"
+                >
+                  <ExpandIcon />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Full-Window / Fullscreen Now Playing Overlay (Image 1) */}
       {nowPlayingOpen && player.currentTrack && (
         <div className="now-playing-overlay">
-          {activeArtwork && (
-            <>
-              <div
-                className="np-backdrop np-backdrop-a"
-                style={{ backgroundImage: `url(${activeArtwork})` }}
-              />
-              <div
-                className="np-backdrop np-backdrop-b"
-                style={{ backgroundImage: `url(${activeArtwork})` }}
-              />
-            </>
-          )}
+          {activeArtwork &&
+            (themeSettings.followAlbumArt || themeSettings.presetId === "album-art") && (
+              <>
+                <div
+                  className="np-backdrop np-backdrop-a"
+                  style={{ backgroundImage: `url(${activeArtwork})` }}
+                />
+                <div
+                  className="np-backdrop np-backdrop-b"
+                  style={{ backgroundImage: `url(${activeArtwork})` }}
+                />
+              </>
+            )}
           <div className="np-scrim" />
 
           <div className="np-topbar">
@@ -1644,6 +2697,32 @@ export default function App() {
                   </div>
                   <div className="np-song-actions">
                     {player.codec && <span className="np-codec-pill">{player.codec}</span>}
+                    <button
+                      type="button"
+                      className={`glass-circle np-mini-btn ${
+                        ratings[player.currentTrack.videoId] === "like" ? "liked-active" : ""
+                      }`}
+                      onClick={() => handleRate(player.currentTrack!.videoId, "like")}
+                      title="Like song"
+                    >
+                      <ThumbUpIcon
+                        filled={ratings[player.currentTrack.videoId] === "like"}
+                        size={14}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      className={`glass-circle np-mini-btn ${
+                        ratings[player.currentTrack.videoId] === "dislike" ? "liked-active" : ""
+                      }`}
+                      onClick={() => handleRate(player.currentTrack!.videoId, "dislike")}
+                      title="Dislike song"
+                    >
+                      <ThumbDownIcon
+                        filled={ratings[player.currentTrack.videoId] === "dislike"}
+                        size={14}
+                      />
+                    </button>
                     <button
                       type="button"
                       className="glass-circle np-mini-btn"

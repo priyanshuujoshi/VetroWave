@@ -26,7 +26,7 @@ use url::Url;
 
 use crate::error::YtmError;
 use crate::innertube::YtmClient;
-use crate::models::{ResolvedStream, Track};
+use crate::models::{PlaybackTracking, ResolvedStream, Track};
 
 const RANGE_CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_CACHED_CHUNKS: usize = 64;
@@ -638,6 +638,10 @@ struct ActiveDecoder {
     resampler: Option<Fft<f32>>,
     resample_pending: Vec<f32>,
     eof: bool,
+    tracking: Option<PlaybackTracking>,
+    playback_reported: bool,
+    ytm: Arc<YtmClient>,
+    rt: Handle,
 }
 
 fn decoder_loop(
@@ -799,6 +803,27 @@ fn decoder_loop(
             active = None;
             continue;
         }
+        if !dec.playback_reported {
+            if let Some(ref tracking) = dec.tracking {
+                let (played_secs, is_playing) = shared
+                    .lock()
+                    .map(|r| (r.frames_played as f64 / r.device_rate.max(1) as f64, r.is_playing))
+                    .unwrap_or((0.0, false));
+                let threshold = dec
+                    .duration_secs
+                    .filter(|d| *d > 0.0)
+                    .map(|d| (d / 2.0).min(30.0))
+                    .unwrap_or(30.0);
+                if is_playing && played_secs >= threshold {
+                    dec.playback_reported = true;
+                    let ytm = Arc::clone(&dec.ytm);
+                    let tracking = tracking.clone();
+                    dec.rt.spawn(async move {
+                        let _ = ytm.report_playback(&tracking, played_secs).await;
+                    });
+                }
+            }
+        }
         if dec.eof {
             let drained = shared.lock().map(|r| r.samples.is_empty()).unwrap_or(true);
             if drained {
@@ -899,7 +924,7 @@ fn open_track_decoder(
     device_channels: usize,
     cancel: Arc<AtomicBool>,
 ) -> Result<(ActiveDecoder, String, Option<f64>), YtmError> {
-    let stream = rt.block_on(ytm.resolve_anonymous_stream(&track.video_id, true))?;
+    let stream = rt.block_on(ytm.resolve_stream(&track.video_id, true))?;
     match open_stream_decoder(
         &stream,
         ytm,
@@ -914,7 +939,7 @@ fn open_track_decoder(
             // If googlevideo refused mid-stream (403) on a non-HLS file, renew/flip to HLS once.
             if !stream.is_hls {
                 rt.block_on(ytm.file_refused());
-                if let Ok(retry_stream) = rt.block_on(ytm.resolve_anonymous_stream(&track.video_id, true)) {
+                if let Ok(retry_stream) = rt.block_on(ytm.resolve_stream(&track.video_id, true)) {
                     if let Ok(res) = open_stream_decoder(
                         &retry_stream,
                         ytm,
@@ -1038,6 +1063,10 @@ fn open_stream_decoder(
             resampler,
             resample_pending: Vec::new(),
             eof: false,
+            tracking: stream.tracking.clone(),
+            playback_reported: false,
+            ytm: Arc::clone(ytm),
+            rt: rt.clone(),
         },
         codec_label,
         dur,

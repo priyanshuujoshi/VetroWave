@@ -1,17 +1,221 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use url::Url;
 
+use crate::challenge::ChallengedUrl;
 use crate::error::YtmError;
 use crate::innertube::{InnerTubeRequestSpec, YtmClient};
-use crate::models::{ClientProfile, ResolvedStream};
+use crate::models::{ClientProfile, PlaybackTracking, ResolvedStream};
 use crate::pages;
 
 /// googlevideo refuses visionOS file bytes past 1 MiB on networks in the PO-token experiment.
 pub const CUT_OFF_OFFSET: i64 = 1 << 20;
 
 impl YtmClient {
+    /// Resolves a playable stream: tries anonymous clients first (`VISIONOS` -> `IOS_PRODUCER`),
+    /// then falls back to signed-in `WEB_REMIX` + EJS challenge solver for Premium/restricted tracks.
+    pub async fn resolve_stream(
+        &self,
+        video_id: &str,
+        opus: bool,
+    ) -> Result<ResolvedStream, YtmError> {
+        let mut stream = match self.resolve_anonymous_stream(video_id, opus).await {
+            Ok(s) => s,
+            Err(anon_err) => {
+                if let Some(account_stream) = self.account_stream(video_id).await? {
+                    return Ok(account_stream);
+                }
+                return Err(anon_err);
+            }
+        };
+        if stream.tracking.is_none() {
+            stream.tracking = self.playback_tracking(video_id).await;
+        }
+        Ok(stream)
+    }
+
+    async fn account_stream(&self, video_id: &str) -> Result<Option<ResolvedStream>, YtmError> {
+        if !self.is_signed_in().await {
+            return Ok(None);
+        }
+        if self.cached_is_premium().await == Some(false) {
+            return Ok(None);
+        }
+        if self.get_cut_off(ClientProfile::web_remix().name).await == Some(true) {
+            return Ok(None);
+        }
+        match self.web_stream(video_id).await {
+            Ok(stream) => {
+                let offset = stream.content_length.unwrap_or(0).saturating_sub(1024);
+                if self
+                    .is_cut_off(&stream, &ClientProfile::web_remix(), offset)
+                    .await
+                {
+                    Ok(None)
+                } else {
+                    Ok(Some(stream))
+                }
+            }
+            Err(YtmError::SignedOut) => Err(YtmError::SignedOut),
+            Err(_) => Ok(None),
+        }
+    }
+
+    pub async fn web_stream(&self, video_id: &str) -> Result<ResolvedStream, YtmError> {
+        let player = self.web_player(video_id).await?;
+        if Self::is_live(&player) {
+            return Err(YtmError::NoAudioStream);
+        }
+        let format = Self::audio_format(&player, 140).ok_or(YtmError::NoAudioStream)?;
+        let link = ChallengedUrl::from_format(format).ok_or(YtmError::NoAudioStream)?;
+        let n_list = link.n.iter().cloned().collect::<Vec<_>>();
+        let s_list = link.sig.iter().cloned().collect::<Vec<_>>();
+        let answers = self.solver.solve(&n_list, &s_list).await?;
+        let url = link
+            .solved(&answers)
+            .ok_or_else(|| YtmError::BadResponse("challenge solver: unanswered challenge".into()))?;
+        let mut stream = Self::build_file_stream(format, &url, &player, &ClientProfile::web_remix());
+        stream.tracking = Self::extract_tracking(&player);
+        Ok(stream)
+    }
+
+    pub async fn web_player(&self, video_id: &str) -> Result<Value, YtmError> {
+        let sts = self.solver.signature_timestamp().await?;
+        let mut body = Map::new();
+        body.insert("videoId".into(), Value::String(video_id.to_string()));
+        body.insert(
+            "playbackContext".into(),
+            json!({
+                "contentPlaybackContext": {
+                    "html5Preference": "HTML5_PREF_WANTS",
+                    "signatureTimestamp": sts
+                }
+            }),
+        );
+        body.insert("contentCheckOk".into(), Value::Bool(true));
+        body.insert("racyCheckOk".into(), Value::Bool(true));
+        let player = self
+            .call("player", body, &ClientProfile::web_remix())
+            .await?;
+        if let Some(err) = Self::playability_error(&player["playabilityStatus"]) {
+            return Err(err);
+        }
+        Ok(player)
+    }
+
+    pub async fn playback_tracking(&self, video_id: &str) -> Option<PlaybackTracking> {
+        if !self.is_signed_in().await {
+            return None;
+        }
+        self.web_player(video_id)
+            .await
+            .ok()
+            .and_then(|p| Self::extract_tracking(&p))
+    }
+
+    pub fn extract_tracking(player: &Value) -> Option<PlaybackTracking> {
+        let urls = &player["playbackTracking"];
+        let playback_url = urls["videostatsPlaybackUrl"]["baseUrl"]
+            .as_str()
+            .filter(|s| Url::parse(s).is_ok())?
+            .to_string();
+        let watchtime_url = urls["videostatsWatchtimeUrl"]["baseUrl"]
+            .as_str()
+            .filter(|s| Url::parse(s).is_ok())
+            .map(str::to_string);
+        Some(PlaybackTracking {
+            playback_url,
+            watchtime_url,
+        })
+    }
+
+    pub fn ping_url(base: &str, cpn: &str, played: f64, watched: bool) -> Option<String> {
+        let mut url = Url::parse(base).ok()?;
+        let at = format!("{played:.3}");
+        let mut overrides: HashMap<&str, String> = HashMap::from([
+            ("ver", "2".to_string()),
+            ("c", ClientProfile::web_remix().name.to_string()),
+            ("cpn", cpn.to_string()),
+            ("cmt", at.clone()),
+        ]);
+        if watched {
+            overrides.insert("st", "0".to_string());
+            overrides.insert("et", at);
+        }
+        let mut pairs: Vec<(String, String)> = url
+            .query_pairs()
+            .filter(|(k, _)| !overrides.contains_key(k.as_ref()))
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        let mut keys: Vec<&str> = overrides.keys().copied().collect();
+        keys.sort_unstable();
+        for k in keys {
+            if let Some(v) = overrides.remove(k) {
+                pairs.push((k.to_string(), v));
+            }
+        }
+        {
+            let mut ser = url.query_pairs_mut();
+            ser.clear();
+            for (k, v) in pairs {
+                ser.append_pair(&k, &v);
+            }
+        }
+        Some(url.to_string())
+    }
+
+    pub async fn report_playback(
+        &self,
+        tracking: &PlaybackTracking,
+        played_secs: f64,
+    ) -> Result<(), YtmError> {
+        let Some(auth) = self.current_auth().await else {
+            return Ok(());
+        };
+        let cpn = generate_cpn();
+        let mut pings = Vec::new();
+        if let Some(u) = Self::ping_url(&tracking.playback_url, &cpn, played_secs, false) {
+            pings.push(u);
+        }
+        if let Some(ref wt) = tracking.watchtime_url {
+            if let Some(u) = Self::ping_url(wt, &cpn, played_secs, true) {
+                pings.push(u);
+            }
+        }
+
+        let profile = ClientProfile::web_remix();
+        for url in pings {
+            let mut req = self
+                .http
+                .get(&url)
+                .timeout(Duration::from_secs(15))
+                .header("User-Agent", profile.user_agent)
+                .header("Origin", ClientProfile::MUSIC_ORIGIN)
+                .header("X-Origin", ClientProfile::MUSIC_ORIGIN)
+                .header("Referer", format!("{}/", ClientProfile::MUSIC_ORIGIN));
+            for (k, v) in auth.headers(profile.origin).await? {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| YtmError::Transport(e.to_string()))?;
+            auth.received_headers(resp.headers()).await;
+            let status = resp.status().as_u16();
+            if !(200..300).contains(&status) {
+                return Err(YtmError::Http {
+                    status,
+                    message: String::new(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Resolves a playable anonymous stream (visionOS -> iOS Producer for Made for Kids).
     /// Prefers Opus (itag 251) when `opus` is true, falling back to AAC (itag 140) and HLS.
     pub async fn resolve_anonymous_stream(
@@ -242,6 +446,7 @@ impl YtmClient {
             expires_at: Self::expiry(url),
             hls_url: Self::hls_url(player),
             user_agent: client.user_agent.to_string(),
+            tracking: None,
         }
     }
 
@@ -263,6 +468,7 @@ impl YtmClient {
             expires_at: Self::expiry(&url),
             hls_url: Some(url),
             user_agent: client.user_agent.to_string(),
+            tracking: None,
         })
     }
 
@@ -346,6 +552,21 @@ impl YtmClient {
         }
         Some(YtmError::Unplayable(reason))
     }
+}
+
+fn generate_cpn() -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9E37_79B9_7F4A_7C15);
+    let mut out = String::with_capacity(16);
+    for _ in 0..16 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let idx = ((seed >> 32) as usize) % ALPHABET.len();
+        out.push(ALPHABET[idx] as char);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -475,5 +696,44 @@ mod tests {
         assert!(YtmClient::is_original_track(
             &json!({ "xtags": "ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlbi1VUw" })
         ));
+    }
+
+    #[test]
+    fn playback_tracking_and_ping_formatting() {
+        let player = json!({
+            "playbackTracking": {
+                "videostatsPlaybackUrl": { "baseUrl": "https://s.youtube.com/api/stats/playback?docid=abc&len=200" },
+                "videostatsWatchtimeUrl": { "baseUrl": "https://s.youtube.com/api/stats/watchtime?docid=abc&len=200" }
+            }
+        });
+        let tracking = YtmClient::extract_tracking(&player).expect("tracking");
+        assert!(tracking.playback_url.contains("/api/stats/playback"));
+        assert!(tracking
+            .watchtime_url
+            .as_deref()
+            .unwrap()
+            .contains("/api/stats/watchtime"));
+        assert_eq!(YtmClient::extract_tracking(&json!({})), None);
+
+        let url = YtmClient::ping_url(
+            "https://s.youtube.com/api/stats/watchtime?docid=abc&cmt=0&len=200",
+            "n0nce",
+            31.5,
+            true,
+        )
+        .expect("ping url");
+        let parsed = Url::parse(&url).unwrap();
+        let map: HashMap<String, String> = parsed
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        assert_eq!(map.get("docid").map(String::as_str), Some("abc"));
+        assert_eq!(map.get("len").map(String::as_str), Some("200"));
+        assert_eq!(map.get("ver").map(String::as_str), Some("2"));
+        assert_eq!(map.get("c").map(String::as_str), Some("WEB_REMIX"));
+        assert_eq!(map.get("cpn").map(String::as_str), Some("n0nce"));
+        assert_eq!(map.get("cmt").map(String::as_str), Some("31.500"));
+        assert_eq!(map.get("st").map(String::as_str), Some("0"));
+        assert_eq!(map.get("et").map(String::as_str), Some("31.500"));
     }
 }
