@@ -6,7 +6,8 @@ use tauri::{Emitter, Manager, State};
 use ytm_core::audio::{AudioEngine, PlaybackSnapshot};
 use ytm_core::innertube::YtmClient;
 use ytm_core::models::{
-    HomePage, MoodChip, SearchFilter, SearchResults, SearchSuggestions, Track,
+    ArtistPage, BrowsePage, CollectionPage, HomePage, MoodChip, SearchFilter, SearchResults,
+    SearchSuggestions, Track,
 };
 
 #[derive(Serialize)]
@@ -45,6 +46,79 @@ async fn home(state: State<'_, AppState>, chip_params: Option<String>) -> Result
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn home_continuation(state: State<'_, AppState>, token: String) -> Result<HomePage, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.home_continuation(&token).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn browse(
+    state: State<'_, AppState>,
+    browse_id: String,
+    params: Option<String>,
+) -> Result<BrowsePage, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.browse(&browse_id, params.as_deref()).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn collection(
+    state: State<'_, AppState>,
+    browse_id: String,
+) -> Result<CollectionPage, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.collection(&browse_id).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn collection_continuation(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<(Vec<Track>, Option<String>), String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.collection_continuation(&token).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn artist(state: State<'_, AppState>, browse_id: String) -> Result<ArtistPage, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.artist(&browse_id).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let current = window.is_fullscreen().map_err(|e| e.to_string())?;
+    let next = !current;
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    Ok(next)
 }
 
 #[tauri::command]
@@ -171,6 +245,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             home,
+            home_continuation,
+            browse,
+            collection,
+            collection_continuation,
+            artist,
+            toggle_fullscreen,
             search,
             search_suggestions,
             search_continuation,

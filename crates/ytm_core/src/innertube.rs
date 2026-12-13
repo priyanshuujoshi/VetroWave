@@ -7,8 +7,8 @@ use tokio::sync::Mutex;
 
 use crate::error::YtmError;
 use crate::models::{
-    ClientProfile, HomePage, MoodChip, RequestContext, SearchFilter, SearchResults,
-    SearchSuggestions, WebConfig,
+    ArtistPage, BrowsePage, ClientProfile, CollectionPage, HomePage, MoodChip, RequestContext,
+    SearchFilter, SearchResults, SearchSuggestions, Track, WebConfig,
 };
 use crate::pages;
 
@@ -81,6 +81,52 @@ impl YtmClient {
         body.insert("continuation".into(), Value::String(token.to_string()));
         let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
         Ok(pages::home_continuation(&resp))
+    }
+
+    pub async fn browse(
+        &self,
+        browse_id: &str,
+        params: Option<&str>,
+    ) -> Result<BrowsePage, YtmError> {
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String(browse_id.to_string()));
+        if let Some(p) = params {
+            body.insert("params".into(), Value::String(p.to_string()));
+        }
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        Ok(pages::browse(&resp))
+    }
+
+    pub async fn collection(&self, browse_id: &str) -> Result<CollectionPage, YtmError> {
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String(browse_id.to_string()));
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        if pages::is_gone(&resp) {
+            return Err(YtmError::Gone(browse_id.to_string()));
+        }
+        pages::collection(&resp, browse_id)
+            .ok_or_else(|| YtmError::BadResponse(format!("no album or playlist at {browse_id}")))
+    }
+
+    pub async fn collection_continuation(
+        &self,
+        token: &str,
+    ) -> Result<(Vec<Track>, Option<String>), YtmError> {
+        let mut body = Map::new();
+        body.insert("continuation".into(), Value::String(token.to_string()));
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        Ok(pages::playlist(&resp))
+    }
+
+    pub async fn artist(&self, browse_id: &str) -> Result<ArtistPage, YtmError> {
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String(browse_id.to_string()));
+        let resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        if pages::is_gone(&resp) {
+            return Err(YtmError::Gone(browse_id.to_string()));
+        }
+        pages::artist(&resp)
+            .ok_or_else(|| YtmError::BadResponse(format!("no artist at {browse_id}")))
     }
 
     pub async fn search(

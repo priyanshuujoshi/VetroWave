@@ -1,8 +1,9 @@
 use serde_json::Value;
 
 use crate::models::{
-    AlbumCard, ArtistCard, BrowseButton, BrowseLink, HomePage, MoodChip, PlaylistCard,
-    SearchResults, SearchSuggestions, SeeAll, Shelf, ShelfItem, Thumbnail, Track,
+    AlbumCard, ArtistCard, ArtistPage, BrowseButton, BrowseLink, BrowsePage, CollectionPage,
+    HomePage, MoodChip, PlaylistCard, SearchResults, SearchSuggestions, SeeAll, Shelf, ShelfItem,
+    Thumbnail, Track,
 };
 
 fn as_array(v: &Value) -> &[Value] {
@@ -39,6 +40,142 @@ pub fn home_continuation(v: &Value) -> HomePage {
         shelves: shelves(&list["contents"]),
         continuation: next_token(list),
     }
+}
+
+pub fn is_gone(v: &Value) -> bool {
+    v["contents"].is_null()
+        && v["header"].is_null()
+        && v["microformat"]["microformatDataRenderer"]["noindex"].as_bool() == Some(true)
+}
+
+pub fn browse(v: &Value) -> BrowsePage {
+    let tab = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"];
+    BrowsePage {
+        title: text(&v["header"]["musicHeaderRenderer"]["title"]),
+        shelves: shelves(&tab["content"]["sectionListRenderer"]["contents"]),
+    }
+}
+
+pub fn collection(v: &Value, browse_id: &str) -> Option<CollectionPage> {
+    let tab = &v["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"];
+    let head = &tab["content"]["sectionListRenderer"]["contents"][0];
+    let editable = &head["musicEditablePlaylistDetailHeaderRenderer"]["header"]
+        ["musicResponsiveHeaderRenderer"];
+    let h = if editable.is_null() {
+        &head["musicResponsiveHeaderRenderer"]
+    } else {
+        editable
+    };
+    let title = text(&h["title"])?;
+    let thumbs = thumbnail_list(&h["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]);
+    let artists = artist_links(as_array(&h["straplineTextOne"]["runs"]));
+    let is_album = browse_id.starts_with("MPRE");
+    let (mut tracks, token) = playlist(v);
+    if is_album {
+        tracks = tracks
+            .into_iter()
+            .map(|mut t| {
+                if t.artists.is_empty() {
+                    t.artists = artists.clone();
+                }
+                if t.album.is_none() {
+                    t.album = Some(BrowseLink {
+                        name: title.clone(),
+                        browse_id: Some(browse_id.to_string()),
+                    });
+                }
+                if t.thumbnails.is_empty() {
+                    t.thumbnails = thumbs.clone();
+                }
+                t
+            })
+            .collect();
+    } else if browse_id.starts_with("MPSP") {
+        tracks = tracks
+            .into_iter()
+            .map(|mut ep| {
+                if ep.artists.is_empty() {
+                    ep.artists = artists.clone();
+                }
+                ep
+            })
+            .collect();
+    }
+    let description = text(&h["description"]["musicDescriptionShelfRenderer"]["description"]);
+    Some(CollectionPage {
+        title,
+        subtitle: text(&h["subtitle"]).unwrap_or_default(),
+        artists,
+        summary: text(&h["secondSubtitle"]),
+        thumbnails: thumbs,
+        is_album,
+        tracks,
+        continuation: token,
+        description,
+    })
+}
+
+pub fn artist(v: &Value) -> Option<ArtistPage> {
+    let immersive = &v["header"]["musicImmersiveHeaderRenderer"];
+    let h = if immersive.is_null() {
+        &v["header"]["musicVisualHeaderRenderer"]
+    } else {
+        immersive
+    };
+    let name = text(&h["title"])?;
+    let tab = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"];
+    let contents = &tab["content"]["sectionListRenderer"]["contents"];
+    let square = thumbnail_list(&v["microformat"]["microformatDataRenderer"]["thumbnail"]["thumbnails"]);
+    let songs_playlist = as_array(contents).iter().find_map(|c| {
+        c["musicShelfRenderer"]["bottomEndpoint"]["browseEndpoint"]["browseId"]
+            .as_str()
+            .map(str::to_string)
+    });
+    let subscribe = &h["subscriptionButton"]["subscribeButtonRenderer"];
+    let about = as_array(contents)
+        .iter()
+        .map(|c| &c["musicDescriptionShelfRenderer"])
+        .find(|c| !c.is_null());
+    let channel_id = subscribe["channelId"].as_str().map(str::to_string);
+    let own = vec![BrowseLink {
+        name: name.clone(),
+        browse_id: channel_id.clone(),
+    }];
+    let parsed_shelves = shelves(contents)
+        .into_iter()
+        .map(|mut s| {
+            s.items = s
+                .items
+                .into_iter()
+                .map(|item| match item {
+                    ShelfItem::Track(mut t) if t.artists.is_empty() => {
+                        t.artists = own.clone();
+                        ShelfItem::Track(t)
+                    }
+                    other => other,
+                })
+                .collect();
+            s
+        })
+        .collect();
+    let portrait = if square.is_empty() {
+        thumbnails(&h["foregroundThumbnail"])
+    } else {
+        square
+    };
+    Some(ArtistPage {
+        name,
+        banner: thumbnails(&h["thumbnail"]),
+        portrait,
+        shelves: parsed_shelves,
+        songs_playlist,
+        audience: text(&h["monthlyListenerCount"]),
+        channel_id,
+        subscribers: text(&subscribe["subscriberCountText"]),
+        bio: text(&h["description"]).or_else(|| about.and_then(|a| text(&a["description"]))),
+        views: about.and_then(|a| text(&a["subheader"])),
+        is_channel: immersive.is_null(),
+    })
 }
 
 pub fn search(v: &Value, filtered: bool) -> SearchResults {
@@ -925,5 +1062,26 @@ mod tests {
         assert_eq!(parse_duration("1:02:03"), Some(3723.0));
         assert_eq!(parse_duration("2.7B plays"), None);
         assert_eq!(parse_duration("Nov 29, 2025"), None);
+    }
+
+    #[test]
+    fn browse_explore_album_artist_and_gone_fixtures() {
+        let ex = browse(&fixture("explore"));
+        assert!(ex.title.is_none());
+        assert!(!ex.shelves.is_empty());
+        assert!(ex.shelves.iter().any(|s| s
+            .items
+            .iter()
+            .any(|i| matches!(i, ShelfItem::Button(_)))));
+
+        let alb = collection(&fixture("album"), "MPREb_test").expect("album");
+        assert!(alb.is_album);
+        assert!(!alb.tracks.is_empty());
+
+        let art = artist(&fixture("artist")).expect("artist");
+        assert!(!art.name.is_empty());
+        assert!(!art.shelves.is_empty());
+
+        assert!(is_gone(&fixture("gone")));
     }
 }

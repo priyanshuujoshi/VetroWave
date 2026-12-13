@@ -117,6 +117,43 @@ pub struct HomePage {
     pub continuation: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowsePage {
+    pub title: Option<String>,
+    pub shelves: Vec<Shelf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionPage {
+    pub title: String,
+    pub subtitle: String,
+    pub artists: Vec<BrowseLink>,
+    pub summary: Option<String>,
+    pub thumbnails: Vec<Thumbnail>,
+    pub is_album: bool,
+    pub tracks: Vec<Track>,
+    pub continuation: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistPage {
+    pub name: String,
+    pub banner: Vec<Thumbnail>,
+    pub portrait: Vec<Thumbnail>,
+    pub shelves: Vec<Shelf>,
+    pub songs_playlist: Option<String>,
+    pub audience: Option<String>,
+    pub channel_id: Option<String>,
+    pub subscribers: Option<String>,
+    pub bio: Option<String>,
+    pub views: Option<String>,
+    pub is_channel: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SearchFilter {

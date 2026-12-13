@@ -62,9 +62,15 @@ export type ShelfItem =
   | { kind: "artist"; value: ArtistCard }
   | { kind: "button"; value: BrowseButton };
 
+export interface SeeAll {
+  browseId: string;
+  params: string | null;
+}
+
 export interface Shelf {
   title: string | null;
   items: ShelfItem[];
+  seeAll: SeeAll | null;
 }
 
 export interface MoodChip {
@@ -76,6 +82,37 @@ export interface HomePage {
   chips: MoodChip[];
   shelves: Shelf[];
   continuation: string | null;
+}
+
+export interface BrowsePage {
+  title: string | null;
+  shelves: Shelf[];
+}
+
+export interface CollectionPage {
+  title: string;
+  subtitle: string;
+  artists: BrowseLink[];
+  summary: string | null;
+  thumbnails: Thumbnail[];
+  isAlbum: boolean;
+  tracks: Track[];
+  continuation: string | null;
+  description: string | null;
+}
+
+export interface ArtistPage {
+  name: string;
+  banner: Thumbnail[];
+  portrait: Thumbnail[];
+  shelves: Shelf[];
+  songsPlaylist: string | null;
+  audience: string | null;
+  channelId: string | null;
+  subscribers: string | null;
+  bio: string | null;
+  views: string | null;
+  isChannel: boolean;
 }
 
 export type SearchFilter = "songs" | "videos" | "albums" | "artists" | "playlists" | "podcasts";

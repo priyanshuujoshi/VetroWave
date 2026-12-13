@@ -1,16 +1,44 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ExpandIcon,
+  ExploreIcon,
+  HomeIcon,
+  MusicNoteIcon,
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  PrevIcon,
+  SearchIcon,
+  SidebarIcon,
+  VolumeIcon,
+} from "./icons";
 import type {
+  ArtistPage,
+  BrowsePage,
+  CollectionPage,
   HomePage,
   PlaybackSnapshot,
   SearchFilter,
   SearchResults,
   SearchSuggestions,
+  Shelf,
   ShelfItem,
   Thumbnail,
   Track,
 } from "./types";
+
+type Route =
+  | { kind: "home" }
+  | { kind: "explore" }
+  | { kind: "search"; query: string; filter: SearchFilter | null }
+  | { kind: "browse"; browseId: string; params: string | null; title?: string }
+  | { kind: "collection"; browseId: string }
+  | { kind: "artist"; browseId: string };
 
 const SEARCH_FILTERS: { label: string; value: SearchFilter | null }[] = [
   { label: "All", value: null },
@@ -38,27 +66,52 @@ function formatTime(secs: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function formatRemaining(position: number, duration: number): string {
+  if (!Number.isFinite(duration) || duration <= 0) return "-0:00";
+  return `-${formatTime(Math.max(0, duration - position))}`;
+}
+
 function artistLine(track: Track): string {
   if (track.artists.length > 0) {
     return track.artists.map((a) => a.name).join(", ");
   }
-  return track.note ?? "Unknown artist";
+  return track.note ?? "YouTube Music";
+}
+
+function tracksFromShelf(shelf: Shelf): Track[] {
+  return shelf.items
+    .filter((i): i is { kind: "track"; value: Track } => i.kind === "track")
+    .map((i) => i.value);
 }
 
 export default function App() {
-  const [view, setView] = useState<"home" | "search">("home");
+  const [history, setHistory] = useState<Route[]>([{ kind: "home" }]);
+  const [historyIdx, setHistoryIdx] = useState(0);
+  const route = history[historyIdx] ?? { kind: "home" };
+
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 860);
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [nowPlayingTab, setNowPlayingTab] = useState<"upNext" | "info">("upNext");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
+
   const [homePage, setHomePage] = useState<HomePage | null>(null);
-  const [homeLoading, setHomeLoading] = useState(false);
-  const [homeError, setHomeError] = useState<string | null>(null);
   const [activeChip, setActiveChip] = useState<string | null>(null);
+  const [explorePage, setExplorePage] = useState<BrowsePage | null>(null);
+  const [browsePage, setBrowsePage] = useState<BrowsePage | null>(null);
+  const [collectionPage, setCollectionPage] = useState<CollectionPage | null>(null);
+  const [artistPage, setArtistPage] = useState<ArtistPage | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SearchFilter | null>(null);
   const [suggestions, setSuggestions] = useState<SearchSuggestions | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [results, setResults] = useState<SearchResults | null>(null);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+
+  const [contextTracks, setContextTracks] = useState<Track[]>([]);
+  const [contextLabel, setContextLabel] = useState<string>("Current list");
 
   const [player, setPlayer] = useState<PlaybackSnapshot>({
     isPlaying: false,
@@ -71,41 +124,143 @@ export default function App() {
     error: null,
   });
   const [scrubbingSecs, setScrubbingSecs] = useState<number | null>(null);
+
   const lastVolumeRef = useRef(0.85);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const volBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const navigate = useCallback(
+    (next: Route) => {
+      setHistory((prev) => [...prev.slice(0, historyIdx + 1), next]);
+      setHistoryIdx((i) => i + 1);
+      setNowPlayingOpen(false);
+      setShowSuggestions(false);
+    },
+    [historyIdx]
+  );
+
+  const canGoBack = historyIdx > 0;
+  const canGoForward = historyIdx < history.length - 1;
+
+  const goBack = useCallback(() => {
+    if (canGoBack) setHistoryIdx((i) => i - 1);
+  }, [canGoBack]);
+
+  const goForward = useCallback(() => {
+    if (canGoForward) setHistoryIdx((i) => i + 1);
+  }, [canGoForward]);
 
   const loadHome = useCallback(async (chipParams: string | null = null) => {
-    setHomeLoading(true);
-    setHomeError(null);
+    setPageLoading(true);
+    setPageError(null);
     setActiveChip(chipParams);
     try {
       const data = await invoke<HomePage>("home", { chipParams });
       setHomePage(data);
     } catch (err) {
-      setHomeError(String(err));
+      setPageError(String(err));
     } finally {
-      setHomeLoading(false);
+      setPageLoading(false);
     }
   }, []);
 
+  const loadMoreHome = async () => {
+    if (!homePage?.continuation) return;
+    setPageLoading(true);
+    try {
+      const more = await invoke<HomePage>("home_continuation", {
+        token: homePage.continuation,
+      });
+      setHomePage((prev) =>
+        prev
+          ? {
+              ...prev,
+              shelves: [...prev.shelves, ...more.shelves],
+              continuation: more.continuation,
+            }
+          : more
+      );
+    } catch (err) {
+      setPageError(String(err));
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
   useEffect(() => {
-    loadHome(null);
+    let cancelled = false;
+    const loadRoute = async () => {
+      setPageError(null);
+      if (route.kind === "home") {
+        if (!homePage) {
+          await loadHome(activeChip);
+        }
+        return;
+      }
+      setPageLoading(true);
+      try {
+        if (route.kind === "explore") {
+          const data = await invoke<BrowsePage>("browse", {
+            browseId: "FEmusic_explore",
+            params: null,
+          });
+          if (!cancelled) setExplorePage(data);
+        } else if (route.kind === "browse") {
+          const data = await invoke<BrowsePage>("browse", {
+            browseId: route.browseId,
+            params: route.params,
+          });
+          if (!cancelled) setBrowsePage(data);
+        } else if (route.kind === "collection") {
+          const data = await invoke<CollectionPage>("collection", {
+            browseId: route.browseId,
+          });
+          if (!cancelled) setCollectionPage(data);
+        } else if (route.kind === "artist") {
+          const data = await invoke<ArtistPage>("artist", {
+            browseId: route.browseId,
+          });
+          if (!cancelled) setArtistPage(data);
+        } else if (route.kind === "search") {
+          const data = await invoke<SearchResults>("search", {
+            query: route.query,
+            filter: route.filter,
+          });
+          if (!cancelled) setSearchResults(data);
+        }
+      } catch (err) {
+        if (!cancelled) setPageError(String(err));
+      } finally {
+        if (!cancelled) setPageLoading(false);
+      }
+    };
+    loadRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [route, homePage, activeChip, loadHome]);
+
+  useEffect(() => {
     invoke<PlaybackSnapshot>("player_state")
       .then(setPlayer)
       .catch(() => {});
-
     const unlistenPromise = listen<PlaybackSnapshot>("player-state", (event) => {
       setPlayer(event.payload);
     });
     return () => {
       unlistenPromise.then((unlisten) => unlisten());
     };
-  }, [loadHome]);
+  }, []);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (searchBoxRef.current && !searchBoxRef.current.contains(target)) {
         setShowSuggestions(false);
+      }
+      if (volBoxRef.current && !volBoxRef.current.contains(target)) {
+        setVolumePopoverOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -129,31 +284,125 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const runSearch = useCallback(async (q: string, f: SearchFilter | null) => {
-    const trimmed = q.trim();
-    if (!trimmed) return;
-    setView("search");
-    setShowSuggestions(false);
-    setSearchLoading(true);
-    setSearchError(null);
+  const playTrack = useCallback(
+    async (track: Track, list?: Track[], label?: string) => {
+      if (list && list.length > 0) {
+        setContextTracks(list);
+        if (label) setContextLabel(label);
+      }
+      try {
+        const snap = await invoke<PlaybackSnapshot>("play_track", { track });
+        setPlayer(snap);
+      } catch (err) {
+        setPlayer((p) => ({ ...p, error: String(err) }));
+      }
+    },
+    []
+  );
+
+  const togglePlay = useCallback(async () => {
+    if (!player.currentTrack) return;
+    const snap = await invoke<PlaybackSnapshot>("toggle_play");
+    setPlayer(snap);
+  }, [player.currentTrack]);
+
+  const commitSeek = useCallback(async (seconds: number) => {
+    setScrubbingSecs(null);
+    const snap = await invoke<PlaybackSnapshot>("seek_playback", { seconds });
+    setPlayer(snap);
+  }, []);
+
+  const stepTrack = useCallback(
+    (delta: -1 | 1) => {
+      if (!player.currentTrack) return;
+      if (delta === -1 && player.positionSecs > 3) {
+        commitSeek(0);
+        return;
+      }
+      const idx = contextTracks.findIndex(
+        (t) => t.videoId === player.currentTrack?.videoId
+      );
+      if (idx === -1) return;
+      const next = contextTracks[idx + delta];
+      if (next) {
+        playTrack(next);
+      }
+    },
+    [player.currentTrack, player.positionSecs, contextTracks, commitSeek, playTrack]
+  );
+
+  const toggleFullscreen = useCallback(async () => {
     try {
-      const res = await invoke<SearchResults>("search", { query: trimmed, filter: f });
-      setResults(res);
-    } catch (err) {
-      setSearchError(String(err));
-    } finally {
-      setSearchLoading(false);
+      const next = await invoke<boolean>("toggle_fullscreen");
+      setIsFullscreen(next);
+    } catch {
+      // ignore if unsupported
     }
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setSidebarOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 30);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+        return;
+      }
+      if (e.key === "F11") {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if (e.key === "Escape" && nowPlayingOpen) {
+        setNowPlayingOpen(false);
+        return;
+      }
+      if (e.code === "Space" && tag !== "INPUT" && tag !== "TEXTAREA") {
+        e.preventDefault();
+        togglePlay();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [togglePlay, toggleFullscreen, nowPlayingOpen]);
+
+  const changeVolume = async (vol: number) => {
+    if (vol > 0) lastVolumeRef.current = vol;
+    const snap = await invoke<PlaybackSnapshot>("set_volume", { volume: vol });
+    setPlayer(snap);
+  };
+
+  const openItem = (item: ShelfItem, shelfTracks?: Track[], shelfTitle?: string) => {
+    if (item.kind === "track") {
+      playTrack(item.value, shelfTracks, shelfTitle);
+    } else if (item.kind === "album" || item.kind === "playlist") {
+      navigate({ kind: "collection", browseId: item.value.browseId });
+    } else if (item.kind === "artist") {
+      navigate({ kind: "artist", browseId: item.value.browseId });
+    } else if (item.kind === "button") {
+      navigate({
+        kind: "browse",
+        browseId: item.value.browseId,
+        params: item.value.params,
+        title: item.value.title,
+      });
+    }
+  };
+
   const loadMoreSearch = async () => {
-    if (!results?.continuation) return;
-    setSearchLoading(true);
+    if (!searchResults?.continuation) return;
+    setPageLoading(true);
     try {
       const more = await invoke<SearchResults>("search_continuation", {
-        token: results.continuation,
+        token: searchResults.continuation,
       });
-      setResults((prev) => {
+      setSearchResults((prev) => {
         if (!prev) return more;
         const extra = more.sections.flatMap((s) => s.items);
         const sections = [...prev.sections];
@@ -163,408 +412,1044 @@ export default function App() {
             items: [...sections[sections.length - 1].items, ...extra],
           };
         }
-        return {
-          ...prev,
-          sections,
-          continuation: more.continuation,
-        };
+        return { ...prev, sections, continuation: more.continuation };
       });
     } catch (err) {
-      setSearchError(String(err));
+      setPageError(String(err));
     } finally {
-      setSearchLoading(false);
+      setPageLoading(false);
     }
   };
 
-  const playTrack = async (track: Track) => {
+  const loadMoreCollection = async () => {
+    if (!collectionPage?.continuation) return;
+    setPageLoading(true);
     try {
-      const snap = await invoke<PlaybackSnapshot>("play_track", { track });
-      setPlayer(snap);
+      const [moreTracks, nextToken] = await invoke<[Track[], string | null]>(
+        "collection_continuation",
+        { token: collectionPage.continuation }
+      );
+      setCollectionPage((prev) =>
+        prev
+          ? {
+              ...prev,
+              tracks: [...prev.tracks, ...moreTracks],
+              continuation: nextToken,
+            }
+          : prev
+      );
     } catch (err) {
-      setPlayer((p) => ({ ...p, error: String(err) }));
+      setPageError(String(err));
+    } finally {
+      setPageLoading(false);
     }
   };
 
-  const togglePlay = useCallback(async () => {
-    if (!player.currentTrack) return;
-    const snap = await invoke<PlaybackSnapshot>("toggle_play");
-    setPlayer(snap);
-  }, [player.currentTrack]);
+  const activeArtwork = useMemo(
+    () => (player.currentTrack ? bestThumb(player.currentTrack.thumbnails) : undefined),
+    [player.currentTrack]
+  );
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      e.preventDefault();
-      togglePlay();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [togglePlay]);
+  const displayPosition = scrubbingSecs ?? player.positionSecs;
+  const maxDuration = Math.max(player.durationSecs, 1);
+  const progressPct =
+    player.durationSecs > 0
+      ? Math.min(100, Math.max(0, (displayPosition / player.durationSecs) * 100))
+      : 0;
 
-  const commitSeek = async (seconds: number) => {
-    setScrubbingSecs(null);
-    const snap = await invoke<PlaybackSnapshot>("seek_playback", { seconds });
-    setPlayer(snap);
+  const renderTrackTile = (
+    t: Track,
+    list: Track[],
+    listLabel: string,
+    indexBadge?: number
+  ) => {
+    const active = player.currentTrack?.videoId === t.videoId;
+    return (
+      <button
+        key={`${t.videoId}-${indexBadge ?? ""}-${t.title}`}
+        type="button"
+        className={`track-tile ${active ? "active" : ""}`}
+        onClick={() => playTrack(t, list, listLabel)}
+      >
+        {indexBadge != null && <span className="tile-rank">{indexBadge}</span>}
+        <div className="tile-thumb">
+          {bestThumb(t.thumbnails) ? (
+            <img src={bestThumb(t.thumbnails)} alt="" loading="lazy" />
+          ) : (
+            <div className="thumb-placeholder" />
+          )}
+        </div>
+        <div className="tile-meta">
+          <div className="tile-title">
+            <span>{t.title}</span>
+            {t.isExplicit && <span className="badge">E</span>}
+          </div>
+          <div className="tile-sub">
+            {artistLine(t)}
+            {t.album ? ` • ${t.album.name}` : ""}
+          </div>
+        </div>
+        {t.duration != null && (
+          <span className="tile-dur">{formatTime(t.duration)}</span>
+        )}
+      </button>
+    );
   };
 
-  const changeVolume = async (vol: number) => {
-    if (vol > 0) lastVolumeRef.current = vol;
-    const snap = await invoke<PlaybackSnapshot>("set_volume", { volume: vol });
-    setPlayer(snap);
-  };
-
-  const renderItemRow = (item: ShelfItem, idx: number) => {
+  const renderCard = (item: ShelfItem, idx: number, shelfTracks: Track[], title?: string) => {
     if (item.kind === "track") {
       const t = item.value;
       const active = player.currentTrack?.videoId === t.videoId;
       return (
         <button
           key={`${t.videoId}-${idx}`}
-          className={`track-row ${active ? "active" : ""}`}
-          onClick={() => playTrack(t)}
           type="button"
+          className={`media-card ${active ? "active" : ""}`}
+          onClick={() => playTrack(t, shelfTracks, title)}
         >
-          <div className="thumb-wrap">
-            {bestThumb(t.thumbnails) ? (
+          <div className={`media-art ${t.isVideo ? "wide" : ""}`}>
+            {bestThumb(t.thumbnails) && (
               <img src={bestThumb(t.thumbnails)} alt="" loading="lazy" />
-            ) : (
-              <div className="thumb-placeholder" />
             )}
           </div>
-          <div className="track-meta">
-            <div className="track-title">
-              <span>{t.title}</span>
-              {t.isExplicit && <span className="badge">E</span>}
-              {t.isVideo && <span className="badge muted">Video</span>}
-            </div>
-            <div className="track-sub">
-              {artistLine(t)}
-              {t.album ? ` • ${t.album.name}` : ""}
-              {t.plays ? ` • ${t.plays}` : ""}
-            </div>
-          </div>
-          <div className="track-duration">
-            {t.duration != null ? formatTime(t.duration) : ""}
-          </div>
+          <div className="media-title">{t.title}</div>
+          <div className="media-sub">{artistLine(t)}</div>
         </button>
       );
     }
-
     if (item.kind === "album") {
       const a = item.value;
       return (
-        <div key={`${a.browseId}-${idx}`} className="info-row">
-          <div className="thumb-wrap">
-            {bestThumb(a.thumbnails) && <img src={bestThumb(a.thumbnails)} alt="" loading="lazy" />}
+        <button
+          key={`${a.browseId}-${idx}`}
+          type="button"
+          className="media-card"
+          onClick={() => openItem(item)}
+        >
+          <div className="media-art">
+            {bestThumb(a.thumbnails) && (
+              <img src={bestThumb(a.thumbnails)} alt="" loading="lazy" />
+            )}
           </div>
-          <div className="track-meta">
-            <div className="track-title">{a.title}</div>
-            <div className="track-sub">{a.subtitle || "Album"}</div>
-          </div>
-          <span className="badge muted">Album</span>
-        </div>
+          <div className="media-title">{a.title}</div>
+          <div className="media-sub">{a.subtitle || "Album"}</div>
+        </button>
       );
     }
-
-    if (item.kind === "artist") {
-      const a = item.value;
-      return (
-        <div key={`${a.browseId}-${idx}`} className="info-row">
-          <div className="thumb-wrap round">
-            {bestThumb(a.thumbnails) && <img src={bestThumb(a.thumbnails)} alt="" loading="lazy" />}
-          </div>
-          <div className="track-meta">
-            <div className="track-title">{a.name}</div>
-            <div className="track-sub">{a.subtitle || "Artist"}</div>
-          </div>
-          <span className="badge muted">Artist</span>
-        </div>
-      );
-    }
-
     if (item.kind === "playlist") {
       const p = item.value;
       return (
-        <div key={`${p.browseId}-${idx}`} className="info-row">
-          <div className="thumb-wrap">
-            {bestThumb(p.thumbnails) && <img src={bestThumb(p.thumbnails)} alt="" loading="lazy" />}
+        <button
+          key={`${p.browseId}-${idx}`}
+          type="button"
+          className="media-card"
+          onClick={() => openItem(item)}
+        >
+          <div className="media-art">
+            {bestThumb(p.thumbnails) && (
+              <img src={bestThumb(p.thumbnails)} alt="" loading="lazy" />
+            )}
           </div>
-          <div className="track-meta">
-            <div className="track-title">{p.title}</div>
-            <div className="track-sub">{p.subtitle || "Playlist"}</div>
+          <div className="media-title">{p.title}</div>
+          <div className="media-sub">{p.subtitle || "Playlist"}</div>
+        </button>
+      );
+    }
+    if (item.kind === "artist") {
+      const a = item.value;
+      return (
+        <button
+          key={`${a.browseId}-${idx}`}
+          type="button"
+          className="media-card"
+          onClick={() => openItem(item)}
+        >
+          <div className="media-art round">
+            {bestThumb(a.thumbnails) && (
+              <img src={bestThumb(a.thumbnails)} alt="" loading="lazy" />
+            )}
           </div>
-          <span className="badge muted">Playlist</span>
+          <div className="media-title">{a.name}</div>
+          <div className="media-sub">{a.subtitle || "Artist"}</div>
+        </button>
+      );
+    }
+    return null;
+  };
+
+  const renderShelf = (shelf: Shelf, idx: number, numbered = false) => {
+    const allButtons = shelf.items.every((i) => i.kind === "button");
+    if (allButtons) {
+      return (
+        <div key={idx} className="shelf">
+          {shelf.title && <h2>{shelf.title}</h2>}
+          <div className="explore-buttons">
+            {shelf.items.map((item, i) => {
+              if (item.kind !== "button") return null;
+              const b = item.value;
+              const stripe = b.color
+                ? `#${(b.color & 0xffffff).toString(16).padStart(6, "0")}`
+                : "#ff3b5c";
+              return (
+                <button
+                  key={`${b.browseId}-${i}`}
+                  type="button"
+                  className="explore-tile glass-card"
+                  style={{ borderLeft: `3px solid ${stripe}` }}
+                  onClick={() => openItem(item)}
+                >
+                  <span className="explore-tile-dot" style={{ background: stripe }} />
+                  <span>{b.title}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       );
     }
 
-    return null;
-  };
+    const tracks = tracksFromShelf(shelf);
+    const mostlyTracks =
+      tracks.length > 0 && tracks.length >= Math.ceil(shelf.items.length * 0.6);
+    const shelfLabel = shelf.title ?? "YouTube Music";
 
-  const displayPosition = scrubbingSecs ?? player.positionSecs;
-  const maxDuration = Math.max(player.durationSecs, 1);
-
-  return (
-    <div className="app-layout">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-dot" />
-          <span>ytms</span>
-        </div>
-        <nav className="nav-list">
-          <button
-            type="button"
-            className={`nav-btn ${view === "home" ? "active" : ""}`}
-            onClick={() => setView("home")}
-          >
-            Home
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === "search" ? "active" : ""}`}
-            onClick={() => setView("search")}
-          >
-            Search
-          </button>
-        </nav>
-        <div className="sidebar-foot">
-          <div className="pill-note">Anonymous mode</div>
-          <p className="hint-text">Milestone 2: Search &amp; Audio</p>
-        </div>
-      </aside>
-
-      <div className="workspace">
-        <header className="topbar">
-          <div className="search-box" ref={searchBoxRef}>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                runSearch(query, filter);
-              }}
-            >
-              <input
-                type="search"
-                placeholder="Search songs, artists, albums..."
-                value={query}
-                onFocus={() => setShowSuggestions(true)}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setShowSuggestions(true);
-                }}
-              />
-              <button type="submit" className="primary-btn">
-                Search
-              </button>
-            </form>
-
-            {showSuggestions &&
-              suggestions &&
-              (suggestions.queries.length > 0 || suggestions.hits.length > 0) && (
-                <div className="suggestions-menu">
-                  {suggestions.queries.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      className="suggestion-query"
-                      onClick={() => {
-                        setQuery(q);
-                        runSearch(q, filter);
-                      }}
-                    >
-                      {q}
-                    </button>
-                  ))}
-                  {suggestions.hits.map((hit, idx) => renderItemRow(hit, idx))}
-                </div>
-              )}
-          </div>
-        </header>
-
-        <main className="content">
-          {view === "search" ? (
-            <section className="page">
-              <div className="chip-row">
-                {SEARCH_FILTERS.map((f) => (
-                  <button
-                    key={f.label}
-                    type="button"
-                    className={`chip ${filter === f.value ? "active" : ""}`}
-                    onClick={() => {
-                      setFilter(f.value);
-                      if (query.trim()) runSearch(query, f.value);
-                    }}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              {searchLoading && <div className="status">Searching YouTube Music...</div>}
-              {searchError && <div className="error-banner">{searchError}</div>}
-
-              {!searchLoading && !results && !searchError && (
-                <div className="empty-state">Type a query above to search YouTube Music.</div>
-              )}
-
-              {results?.topResult && (
-                <div className="shelf">
-                  <h2>Top result</h2>
-                  <div className="list">{renderItemRow(results.topResult, 0)}</div>
-                </div>
-              )}
-
-              {results?.sections.map((section, idx) => (
-                <div key={idx} className="shelf">
-                  {section.title && <h2>{section.title}</h2>}
-                  <div className="list">
-                    {section.items.map((item, i) => renderItemRow(item, i))}
-                  </div>
-                </div>
-              ))}
-
-              {results?.continuation && (
-                <div className="load-more">
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    onClick={loadMoreSearch}
-                    disabled={searchLoading}
-                  >
-                    {searchLoading ? "Loading..." : "Load more"}
-                  </button>
-                </div>
-              )}
-            </section>
-          ) : (
-            <section className="page">
-              <div className="page-head">
-                <h1>Home</h1>
+    if (mostlyTracks) {
+      return (
+        <div key={idx} className="shelf">
+          <div className="shelf-head">
+            {shelf.title && <h2>{shelf.title}</h2>}
+            <div className="shelf-actions">
+              {tracks.length > 1 && (
                 <button
                   type="button"
-                  className="secondary-btn"
-                  onClick={() => loadHome(activeChip)}
-                  disabled={homeLoading}
+                  className="coral-pill"
+                  onClick={() => playTrack(tracks[0], tracks, shelfLabel)}
                 >
-                  Refresh
+                  <PlayIcon size={12} />
+                  <span>Play all</span>
+                </button>
+              )}
+              {shelf.seeAll && (
+                <button
+                  type="button"
+                  className="glass-pill-sm"
+                  onClick={() =>
+                    navigate({
+                      kind: "browse",
+                      browseId: shelf.seeAll!.browseId,
+                      params: shelf.seeAll!.params,
+                      title: shelf.title ?? undefined,
+                    })
+                  }
+                >
+                  See all
+                </button>
+              )}
+            </div>
+          </div>
+          <div className={numbered ? "track-grid-2" : "track-grid-3"}>
+            {shelf.items.map((item, i) =>
+              item.kind === "track"
+                ? renderTrackTile(
+                    item.value,
+                    tracks,
+                    shelfLabel,
+                    numbered ? i + 1 : undefined
+                  )
+                : null
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div key={idx} className="shelf">
+        <div className="shelf-head">
+          {shelf.title && <h2>{shelf.title}</h2>}
+          {shelf.seeAll && (
+            <button
+              type="button"
+              className="glass-pill-sm"
+              onClick={() =>
+                navigate({
+                  kind: "browse",
+                  browseId: shelf.seeAll!.browseId,
+                  params: shelf.seeAll!.params,
+                  title: shelf.title ?? undefined,
+                })
+              }
+            >
+              See all
+            </button>
+          )}
+        </div>
+        <div className="carousel">
+          {shelf.items.map((item, i) => renderCard(item, i, tracks, shelfLabel))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="app-root">
+      {/* Subtle ambient color glow from current artwork */}
+      {activeArtwork && (
+        <div
+          className="ambient-backdrop"
+          style={{ backgroundImage: `url(${activeArtwork})` }}
+        />
+      )}
+      <div className="ambient-scrim" />
+
+      <div className={`shell-frame ${sidebarOpen ? "with-sidebar" : "no-sidebar"}`}>
+        {/* Floating Liquid Glass Sidebar */}
+        {sidebarOpen && (
+          <aside className="glass-sidebar">
+            <div className="search-wrap" ref={searchBoxRef}>
+              <form
+                className="sidebar-search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (query.trim()) {
+                    navigate({ kind: "search", query: query.trim(), filter });
+                  }
+                }}
+              >
+                <SearchIcon />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  placeholder="Songs, albums, artists"
+                  value={query}
+                  onFocus={() => setShowSuggestions(true)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setShowSuggestions(true);
+                  }}
+                />
+                <kbd className="kbd-hint">Ctrl+F</kbd>
+              </form>
+
+              {showSuggestions &&
+                suggestions &&
+                (suggestions.queries.length > 0 || suggestions.hits.length > 0) && (
+                  <div className="suggestions-popover glass-panel">
+                    {suggestions.queries.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        className="suggestion-query"
+                        onClick={() => {
+                          setQuery(q);
+                          navigate({ kind: "search", query: q, filter });
+                        }}
+                      >
+                        <SearchIcon />
+                        <span>{q}</span>
+                      </button>
+                    ))}
+                    {suggestions.hits.map((hit, idx) => {
+                      if (hit.kind === "track") {
+                        const t = hit.value;
+                        return renderTrackTile(t, [t], "Search suggestions");
+                      }
+                      if (hit.kind === "artist") {
+                        const a = hit.value;
+                        return (
+                          <button
+                            key={`${a.browseId}-${idx}`}
+                            type="button"
+                            className="track-tile"
+                            onClick={() => openItem(hit)}
+                          >
+                            <div className="tile-thumb round">
+                              {bestThumb(a.thumbnails) && (
+                                <img src={bestThumb(a.thumbnails)} alt="" />
+                              )}
+                            </div>
+                            <div className="tile-meta">
+                              <div className="tile-title">{a.name}</div>
+                              <div className="tile-sub">Artist</div>
+                            </div>
+                          </button>
+                        );
+                      }
+                      if (hit.kind === "album" || hit.kind === "playlist") {
+                        const item = hit.value;
+                        return (
+                          <button
+                            key={`${item.browseId}-${idx}`}
+                            type="button"
+                            className="track-tile"
+                            onClick={() => openItem(hit)}
+                          >
+                            <div className="tile-thumb">
+                              {bestThumb(item.thumbnails) && (
+                                <img src={bestThumb(item.thumbnails)} alt="" />
+                              )}
+                            </div>
+                            <div className="tile-meta">
+                              <div className="tile-title">{item.title}</div>
+                              <div className="tile-sub">{item.subtitle}</div>
+                            </div>
+                          </button>
+                        );
+                      }
+                      return null;
+                    })}
+                  </div>
+                )}
+            </div>
+
+            <nav className="sidebar-nav">
+              <button
+                type="button"
+                className={`sidebar-item ${route.kind === "home" ? "active" : ""}`}
+                onClick={() => navigate({ kind: "home" })}
+              >
+                <HomeIcon />
+                <span>Home</span>
+              </button>
+              <button
+                type="button"
+                className={`sidebar-item ${route.kind === "explore" ? "active" : ""}`}
+                onClick={() => navigate({ kind: "explore" })}
+              >
+                <ExploreIcon />
+                <span>Explore</span>
+              </button>
+            </nav>
+
+            <div className="sidebar-section-label">Library</div>
+            <div className="sidebar-note">
+              Sign-in, Liked songs, Playlists, and History arrive in Milestone 3.
+            </div>
+
+            <div className="sidebar-footer">
+              <span className="status-pill">Anonymous • {player.codec ?? "Ready"}</span>
+            </div>
+          </aside>
+        )}
+
+        {/* Main Content Area with Floating Glass Top Bar */}
+        <div className="main-column">
+          <header className="floating-topbar">
+            <div className="toolbar-left">
+              <button
+                type="button"
+                className="glass-circle"
+                title="Toggle sidebar (Ctrl+S)"
+                onClick={() => setSidebarOpen((v) => !v)}
+              >
+                <SidebarIcon />
+              </button>
+              <div className="glass-group nav-arrows">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!canGoBack}
+                  onClick={goBack}
+                  title="Back"
+                >
+                  <ChevronLeftIcon />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!canGoForward}
+                  onClick={goForward}
+                  title="Forward"
+                >
+                  <ChevronRightIcon />
+                </button>
+              </div>
+            </div>
+
+            {/* Apple-style Liquid Glass Center Player Capsule */}
+            <div className="player-capsule glass-capsule">
+              <div className="capsule-transport">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => stepTrack(-1)}
+                  title="Previous"
+                >
+                  <PrevIcon size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn play-inline"
+                  disabled={!player.currentTrack}
+                  onClick={togglePlay}
+                  title="Play / Pause (Space)"
+                >
+                  {player.isPlaying ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => stepTrack(1)}
+                  title="Next"
+                >
+                  <NextIcon size={14} />
                 </button>
               </div>
 
-              {homePage && homePage.chips.length > 0 && (
-                <div className="chip-row">
-                  <button
-                    type="button"
-                    className={`chip ${activeChip === null ? "active" : ""}`}
-                    onClick={() => loadHome(null)}
-                  >
-                    All
-                  </button>
-                  {homePage.chips.map((c) => (
+              <div className="capsule-now" onClick={() => player.currentTrack && setNowPlayingOpen(true)}>
+                {activeArtwork ? (
+                  <img className="capsule-art" src={activeArtwork} alt="" />
+                ) : (
+                  <div className="capsule-art placeholder">
+                    <MusicNoteIcon />
+                  </div>
+                )}
+                <div className="capsule-text">
+                  <div className="capsule-title">
+                    {player.currentTrack ? player.currentTrack.title : "Not Playing"}
+                  </div>
+                  <div className="capsule-sub">
+                    {player.error
+                      ? player.error
+                      : player.isLoading
+                      ? "Loading stream..."
+                      : player.currentTrack
+                      ? `${artistLine(player.currentTrack)}${player.codec ? ` • ${player.codec}` : ""}`
+                      : "Pick a song to play"}
+                  </div>
+                </div>
+                {player.currentTrack && (
+                  <div className="capsule-progress-track">
+                    <div
+                      className="capsule-progress-fill"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="capsule-right" ref={volBoxRef}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setVolumePopoverOpen((v) => !v)}
+                  title="Volume"
+                >
+                  <VolumeIcon muted={player.volume === 0} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => setNowPlayingOpen(true)}
+                  title="Open Now Playing"
+                >
+                  <ExpandIcon />
+                </button>
+
+                {volumePopoverOpen && (
+                  <div className="volume-popover glass-panel">
                     <button
-                      key={c.params}
                       type="button"
-                      className={`chip ${activeChip === c.params ? "active" : ""}`}
-                      onClick={() => loadHome(c.params)}
+                      className="icon-btn"
+                      onClick={() =>
+                        changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
+                      }
                     >
-                      {c.title}
+                      <VolumeIcon muted={player.volume === 0} />
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={player.volume}
+                      onChange={(e) => changeVolume(Number(e.target.value))}
+                    />
+                    <span className="vol-label">{Math.round(player.volume * 100)}%</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="toolbar-right">
+              <button
+                type="button"
+                className="glass-circle"
+                onClick={toggleFullscreen}
+                title="Toggle Fullscreen (F11)"
+              >
+                <ExpandIcon />
+              </button>
+            </div>
+          </header>
+
+          <main className="scroll-view">
+            {pageError && <div className="error-banner">{pageError}</div>}
+
+            {route.kind === "home" && (
+              <div className="page-body">
+                {homePage && homePage.chips.length > 0 && (
+                  <div className="chip-row">
+                    <button
+                      type="button"
+                      className={`glass-chip ${activeChip === null ? "active" : ""}`}
+                      onClick={() => loadHome(null)}
+                    >
+                      All
+                    </button>
+                    {homePage.chips.map((c) => (
+                      <button
+                        key={c.params}
+                        type="button"
+                        className={`glass-chip ${activeChip === c.params ? "active" : ""}`}
+                        onClick={() => loadHome(c.params)}
+                      >
+                        {c.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {pageLoading && !homePage && <div className="status-text">Loading Home...</div>}
+                {homePage?.shelves.map((s, i) => renderShelf(s, i, false))}
+                {homePage?.continuation && (
+                  <div className="load-more-row">
+                    <button
+                      type="button"
+                      className="glass-pill-sm"
+                      disabled={pageLoading}
+                      onClick={loadMoreHome}
+                    >
+                      {pageLoading ? "Loading..." : "Load more"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {route.kind === "explore" && (
+              <div className="page-body">
+                <h1 className="page-title">Explore</h1>
+                {pageLoading && !explorePage && (
+                  <div className="status-text">Loading Explore...</div>
+                )}
+                {explorePage?.shelves.map((s, i) => renderShelf(s, i, true))}
+              </div>
+            )}
+
+            {route.kind === "browse" && (
+              <div className="page-body">
+                <h1 className="page-title">
+                  {browsePage?.title ?? route.title ?? "Browse"}
+                </h1>
+                {pageLoading && <div className="status-text">Loading...</div>}
+                {browsePage?.shelves.map((s, i) => renderShelf(s, i, true))}
+              </div>
+            )}
+
+            {route.kind === "search" && (
+              <div className="page-body">
+                <div className="page-head-row">
+                  <h1 className="page-title">Search: {route.query}</h1>
+                </div>
+                <div className="chip-row">
+                  {SEARCH_FILTERS.map((f) => (
+                    <button
+                      key={f.label}
+                      type="button"
+                      className={`glass-chip ${filter === f.value ? "active" : ""}`}
+                      onClick={() => {
+                        setFilter(f.value);
+                        navigate({ kind: "search", query: route.query, filter: f.value });
+                      }}
+                    >
+                      {f.label}
                     </button>
                   ))}
                 </div>
-              )}
-
-              {homeLoading && <div className="status">Loading Home feed...</div>}
-              {homeError && <div className="error-banner">{homeError}</div>}
-
-              {homePage?.shelves.map((shelf, idx) => (
-                <div key={idx} className="shelf">
-                  {shelf.title && <h2>{shelf.title}</h2>}
-                  <div className="list">
-                    {shelf.items.map((item, i) => renderItemRow(item, i))}
+                {pageLoading && <div className="status-text">Searching...</div>}
+                {searchResults?.topResult && (
+                  <div className="shelf">
+                    <h2>Top result</h2>
+                    <div className="track-grid-2">
+                      {searchResults.topResult.kind === "track"
+                        ? renderTrackTile(
+                            searchResults.topResult.value,
+                            [searchResults.topResult.value],
+                            "Top result"
+                          )
+                        : renderCard(searchResults.topResult, 0, [], "Top result")}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </section>
-          )}
-        </main>
-      </div>
-
-      <footer className="player-bar">
-        <div className="player-now">
-          {player.currentTrack ? (
-            <>
-              <div className="player-art">
-                {bestThumb(player.currentTrack.thumbnails) && (
-                  <img src={bestThumb(player.currentTrack.thumbnails)} alt="" />
+                )}
+                {searchResults?.sections.map((s, i) => (
+                  <div key={i} className="shelf">
+                    {s.title && <h2>{s.title}</h2>}
+                    <div className="track-grid-2">
+                      {s.items.map((item, idx) =>
+                        item.kind === "track"
+                          ? renderTrackTile(
+                              item.value,
+                              tracksFromShelf(s),
+                              s.title ?? route.query
+                            )
+                          : renderCard(item, idx, tracksFromShelf(s), s.title ?? route.query)
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {searchResults?.continuation && (
+                  <div className="load-more-row">
+                    <button
+                      type="button"
+                      className="glass-pill-sm"
+                      disabled={pageLoading}
+                      onClick={loadMoreSearch}
+                    >
+                      {pageLoading ? "Loading..." : "Load more"}
+                    </button>
+                  </div>
                 )}
               </div>
-              <div className="player-meta">
-                <div className="player-title">{player.currentTrack.title}</div>
-                <div className="player-sub">
-                  {artistLine(player.currentTrack)}
-                  {player.codec ? ` • ${player.codec}` : ""}
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="player-empty">Nothing playing</div>
-          )}
-        </div>
+            )}
 
-        <div className="player-center">
-          <div className="transport">
+            {route.kind === "collection" && (
+              <div className="page-body">
+                {pageLoading && !collectionPage && (
+                  <div className="status-text">Loading collection...</div>
+                )}
+                {collectionPage && (
+                  <>
+                    <div className="collection-hero">
+                      <div className="hero-art">
+                        {bestThumb(collectionPage.thumbnails) && (
+                          <img src={bestThumb(collectionPage.thumbnails)} alt="" />
+                        )}
+                      </div>
+                      <div className="hero-meta">
+                        <div className="hero-sub">{collectionPage.subtitle}</div>
+                        <h1 className="page-title">{collectionPage.title}</h1>
+                        {collectionPage.artists.length > 0 && (
+                          <div className="hero-artists">
+                            {collectionPage.artists.map((a, i) => (
+                              <button
+                                key={`${a.name}-${i}`}
+                                type="button"
+                                className="link-btn"
+                                disabled={!a.browseId}
+                                onClick={() =>
+                                  a.browseId &&
+                                  navigate({ kind: "artist", browseId: a.browseId })
+                                }
+                              >
+                                {a.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {collectionPage.summary && (
+                          <div className="hero-summary">{collectionPage.summary}</div>
+                        )}
+                        {collectionPage.tracks.length > 0 && (
+                          <div className="hero-actions">
+                            <button
+                              type="button"
+                              className="coral-pill"
+                              onClick={() =>
+                                playTrack(
+                                  collectionPage.tracks[0],
+                                  collectionPage.tracks,
+                                  collectionPage.title
+                                )
+                              }
+                            >
+                              <PlayIcon size={13} />
+                              <span>Play all</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="track-list-vertical">
+                      {collectionPage.tracks.map((t, i) =>
+                        renderTrackTile(t, collectionPage.tracks, collectionPage.title, i + 1)
+                      )}
+                    </div>
+
+                    {collectionPage.continuation && (
+                      <div className="load-more-row">
+                        <button
+                          type="button"
+                          className="glass-pill-sm"
+                          disabled={pageLoading}
+                          onClick={loadMoreCollection}
+                        >
+                          {pageLoading ? "Loading..." : "Load more"}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {route.kind === "artist" && (
+              <div className="page-body">
+                {pageLoading && !artistPage && (
+                  <div className="status-text">Loading artist...</div>
+                )}
+                {artistPage && (
+                  <>
+                    <div className="collection-hero">
+                      <div className="hero-art round">
+                        {bestThumb(
+                          artistPage.portrait.length > 0
+                            ? artistPage.portrait
+                            : artistPage.banner
+                        ) && (
+                          <img
+                            src={bestThumb(
+                              artistPage.portrait.length > 0
+                                ? artistPage.portrait
+                                : artistPage.banner
+                            )}
+                            alt=""
+                          />
+                        )}
+                      </div>
+                      <div className="hero-meta">
+                        <div className="hero-sub">
+                          {artistPage.isChannel ? "Channel" : "Artist"}
+                        </div>
+                        <h1 className="page-title">{artistPage.name}</h1>
+                        {artistPage.audience && (
+                          <div className="hero-summary">{artistPage.audience}</div>
+                        )}
+                        {artistPage.songsPlaylist && (
+                          <div className="hero-actions">
+                            <button
+                              type="button"
+                              className="coral-pill"
+                              onClick={() =>
+                                navigate({
+                                  kind: "collection",
+                                  browseId: artistPage.songsPlaylist!,
+                                })
+                              }
+                            >
+                              <PlayIcon size={13} />
+                              <span>All songs</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {artistPage.shelves.map((s, i) => renderShelf(s, i, false))}
+                  </>
+                )}
+              </div>
+            )}
+          </main>
+        </div>
+      </div>
+
+      {/* Full-Window / Fullscreen Now Playing Overlay (Image 1) */}
+      {nowPlayingOpen && player.currentTrack && (
+        <div className="now-playing-overlay">
+          {activeArtwork && (
+            <div
+              className="np-backdrop"
+              style={{ backgroundImage: `url(${activeArtwork})` }}
+            />
+          )}
+          <div className="np-scrim" />
+
+          <div className="np-topbar">
             <button
               type="button"
-              className="play-btn"
-              disabled={!player.currentTrack}
-              onClick={togglePlay}
+              className="glass-circle"
+              onClick={() => setNowPlayingOpen(false)}
+              title="Close Now Playing (Esc)"
             >
-              {player.isLoading ? "..." : player.isPlaying ? "Pause" : "Play"}
+              <ChevronDownIcon />
+            </button>
+
+            <div className="np-tabs glass-capsule">
+              <button
+                type="button"
+                className={`np-tab ${nowPlayingTab === "upNext" ? "active" : ""}`}
+                onClick={() => setNowPlayingTab("upNext")}
+              >
+                Up Next
+              </button>
+              <button
+                type="button"
+                className={`np-tab ${nowPlayingTab === "info" ? "active" : ""}`}
+                onClick={() => setNowPlayingTab("info")}
+              >
+                Stream Info
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="glass-circle"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? "Exit Fullscreen (F11)" : "Fullscreen (F11)"}
+            >
+              <ExpandIcon />
             </button>
           </div>
-          <div className="seek-row">
-            <span className="time-label">{formatTime(displayPosition)}</span>
-            <input
-              type="range"
-              className="seek-slider"
-              min={0}
-              max={maxDuration}
-              step={0.25}
-              disabled={!player.currentTrack || player.durationSecs <= 0}
-              value={Math.min(displayPosition, maxDuration)}
-              onChange={(e) => setScrubbingSecs(Number(e.target.value))}
-              onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-              onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-              onKeyUp={(e) => {
-                if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                  commitSeek(Number((e.target as HTMLInputElement).value));
-                }
-              }}
-            />
-            <span className="time-label">{formatTime(player.durationSecs)}</span>
-          </div>
-          {player.error && <div className="player-error">{player.error}</div>}
-        </div>
 
-        <div className="player-volume">
-          <button
-            type="button"
-            className="mute-btn"
-            onClick={() => changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)}
-          >
-            {player.volume === 0 ? "Muted" : "Vol"}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={player.volume}
-            onChange={(e) => changeVolume(Number(e.target.value))}
-          />
-          <span className="vol-pct">{Math.round(player.volume * 100)}%</span>
+          <div className="np-stage">
+            <div className="np-left">
+              <div className="np-artwork">
+                {activeArtwork ? (
+                  <img src={activeArtwork} alt="" />
+                ) : (
+                  <div className="thumb-placeholder" />
+                )}
+              </div>
+
+              <div className="np-song-head">
+                <div className="np-title">{player.currentTrack.title}</div>
+                <div className="np-artist">{artistLine(player.currentTrack)}</div>
+              </div>
+
+              <div className="np-seek">
+                <input
+                  type="range"
+                  className="np-seek-slider"
+                  min={0}
+                  max={maxDuration}
+                  step={0.25}
+                  disabled={player.durationSecs <= 0}
+                  value={Math.min(displayPosition, maxDuration)}
+                  onChange={(e) => setScrubbingSecs(Number(e.target.value))}
+                  onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                  onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                  onKeyUp={(e) => {
+                    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                      commitSeek(Number((e.target as HTMLInputElement).value));
+                    }
+                  }}
+                />
+                <div className="np-times">
+                  <span>{formatTime(displayPosition)}</span>
+                  <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
+                </div>
+              </div>
+
+              <div className="np-controls">
+                <button
+                  type="button"
+                  className="np-ctrl-btn"
+                  onClick={() => stepTrack(-1)}
+                  title="Previous"
+                >
+                  <PrevIcon size={22} />
+                </button>
+                <button
+                  type="button"
+                  className="np-play-circle glass-circle"
+                  onClick={togglePlay}
+                  title="Play / Pause"
+                >
+                  {player.isPlaying ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
+                </button>
+                <button
+                  type="button"
+                  className="np-ctrl-btn"
+                  onClick={() => stepTrack(1)}
+                  title="Next"
+                >
+                  <NextIcon size={22} />
+                </button>
+              </div>
+
+              <div className="np-volume">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() =>
+                    changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
+                  }
+                >
+                  <VolumeIcon muted={player.volume === 0} />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={player.volume}
+                  onChange={(e) => changeVolume(Number(e.target.value))}
+                />
+                <span className="vol-label">{Math.round(player.volume * 100)}%</span>
+              </div>
+
+              {player.error && <div className="error-banner">{player.error}</div>}
+            </div>
+
+            <div className="np-right glass-panel">
+              {nowPlayingTab === "upNext" ? (
+                <>
+                  <div className="np-panel-head">
+                    <span className="np-panel-kicker">Playing from {contextLabel}</span>
+                    <h3>Up Next</h3>
+                  </div>
+                  <div className="np-queue-list">
+                    {contextTracks.length === 0 ? (
+                      <div className="status-text">
+                        Play from a shelf, album, or search list to see upcoming tracks.
+                      </div>
+                    ) : (
+                      contextTracks.map((t, i) =>
+                        renderTrackTile(t, contextTracks, contextLabel, i + 1)
+                      )
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="np-info-pane">
+                  <h3>Audio &amp; Track Details</h3>
+                  <dl className="np-info-grid">
+                    <div>
+                      <dt>Title</dt>
+                      <dd>{player.currentTrack.title}</dd>
+                    </div>
+                    <div>
+                      <dt>Artist</dt>
+                      <dd>{artistLine(player.currentTrack)}</dd>
+                    </div>
+                    {player.currentTrack.album && (
+                      <div>
+                        <dt>Album</dt>
+                        <dd>{player.currentTrack.album.name}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Codec</dt>
+                      <dd>{player.codec ?? (player.isLoading ? "Resolving..." : "Unknown")}</dd>
+                    </div>
+                    <div>
+                      <dt>Video ID</dt>
+                      <dd>{player.currentTrack.videoId}</dd>
+                    </div>
+                  </dl>
+                  <p className="sidebar-note">
+                    Synced lyrics (LRCLib &amp; YouTube Music) and crossfade arrive in Milestone 5.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      </footer>
+      )}
     </div>
   );
 }
