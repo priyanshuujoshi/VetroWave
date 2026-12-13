@@ -78,6 +78,33 @@ function artistLine(track: Track): string {
   return track.note ?? "YouTube Music";
 }
 
+function ExploreButtonIcon({ icon }: { icon: string | null }) {
+  const name = icon?.toUpperCase() ?? "";
+  if (name.includes("TREND") || name.includes("CHART")) {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+        <polyline points="16 7 22 7 22 13" />
+      </svg>
+    );
+  }
+  if (name.includes("MOOD") || name.includes("TAG") || name.includes("GENRE")) {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+        <line x1="9" y1="9" x2="9.01" y2="9" />
+        <line x1="15" y1="9" x2="15.01" y2="9" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
+    </svg>
+  );
+}
+
 function tracksFromShelf(shelf: Shelf): Track[] {
   return shelf.items
     .filter((i): i is { kind: "track"; value: Track } => i.kind === "track")
@@ -587,18 +614,16 @@ export default function App() {
             {shelf.items.map((item, i) => {
               if (item.kind !== "button") return null;
               const b = item.value;
-              const stripe = b.color
-                ? `#${(b.color & 0xffffff).toString(16).padStart(6, "0")}`
-                : "#ff3b5c";
               return (
                 <button
                   key={`${b.browseId}-${i}`}
                   type="button"
-                  className="explore-tile glass-card"
-                  style={{ borderLeft: `3px solid ${stripe}` }}
+                  className="explore-tile"
                   onClick={() => openItem(item)}
                 >
-                  <span className="explore-tile-dot" style={{ background: stripe }} />
+                  <span className="explore-tile-icon">
+                    <ExploreButtonIcon icon={b.icon} />
+                  </span>
                   <span>{b.title}</span>
                 </button>
               );
@@ -931,6 +956,7 @@ export default function App() {
                       : "Pick a song to play"}
                   </div>
                 </div>
+                <span className="capsule-spacer" />
                 {player.currentTrack && (
                   <div className="capsule-progress-track">
                     <div
@@ -1324,110 +1350,132 @@ export default function App() {
 
           <div className="np-stage">
             <div className="np-left">
-              <div className="np-artwork">
-                {activeArtwork ? (
-                  <img src={activeArtwork} alt="" />
-                ) : (
-                  <div className="thumb-placeholder" />
-                )}
-              </div>
-
-              <div className="np-song-row">
-                <div className="np-song-head">
-                  <div className="np-title">{player.currentTrack.title}</div>
-                  <div className="np-artist">{artistLine(player.currentTrack)}</div>
+              <div className="np-column-inner">
+                <div className="np-artwork">
+                  {activeArtwork ? (
+                    <img src={activeArtwork} alt="" />
+                  ) : (
+                    <div className="thumb-placeholder" />
+                  )}
                 </div>
-                {player.codec && <span className="np-codec-pill">{player.codec}</span>}
-              </div>
 
-              <div className="np-seek">
-                <div className="np-seek-wrap">
-                  <div
-                    className="np-seek-fill"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                  <input
-                    type="range"
-                    className="np-seek-slider"
-                    min={0}
-                    max={maxDuration}
-                    step={0.25}
-                    disabled={player.durationSecs <= 0}
-                    value={Math.min(displayPosition, maxDuration)}
-                    onChange={(e) => setScrubbingSecs(Number(e.target.value))}
-                    onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-                    onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-                    onKeyUp={(e) => {
-                      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                        commitSeek(Number((e.target as HTMLInputElement).value));
+                <div className="np-song-row">
+                  <div className="np-song-head">
+                    <div className="np-title">{player.currentTrack.title}</div>
+                    <div className="np-artist">{artistLine(player.currentTrack)}</div>
+                  </div>
+                  <div className="np-song-actions">
+                    {player.codec && <span className="np-codec-pill">{player.codec}</span>}
+                    <button
+                      type="button"
+                      className="glass-circle np-mini-btn"
+                      onClick={() =>
+                        setNowPlayingTab((t) => (t === "upNext" ? "info" : "upNext"))
                       }
-                    }}
-                  />
+                      title="Toggle Stream Info"
+                    >
+                      <MusicNoteIcon />
+                    </button>
+                  </div>
                 </div>
-                <div className="np-times">
-                  <span>{formatTime(displayPosition)}</span>
-                  <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
+
+                <div className="np-seek">
+                  <div className="np-seek-wrap">
+                    <div
+                      className="np-seek-fill"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                    <input
+                      type="range"
+                      className="np-seek-slider"
+                      min={0}
+                      max={maxDuration}
+                      step={0.25}
+                      disabled={player.durationSecs <= 0}
+                      value={Math.min(displayPosition, maxDuration)}
+                      onChange={(e) => setScrubbingSecs(Number(e.target.value))}
+                      onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                      onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                      onKeyUp={(e) => {
+                        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                          commitSeek(Number((e.target as HTMLInputElement).value));
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="np-times">
+                    <span>{formatTime(displayPosition)}</span>
+                    <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
+                  </div>
                 </div>
-              </div>
 
-              <div className="np-controls">
-                <button
-                  type="button"
-                  className="np-ctrl-btn"
-                  onClick={() => stepTrack(-1)}
-                  title="Previous"
-                >
-                  <PrevIcon size={22} />
-                </button>
-                <button
-                  type="button"
-                  className="np-play-circle glass-circle"
-                  onClick={togglePlay}
-                  title="Play / Pause"
-                >
-                  {player.isPlaying ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
-                </button>
-                <button
-                  type="button"
-                  className="np-ctrl-btn"
-                  onClick={() => stepTrack(1)}
-                  title="Next"
-                >
-                  <NextIcon size={22} />
-                </button>
-              </div>
-
-              <div className="np-volume">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() =>
-                    changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
-                  }
-                >
-                  <VolumeIcon muted={player.volume === 0} />
-                </button>
-                <div className="np-vol-wrap">
-                  <div
-                    className="np-vol-fill"
-                    style={{ width: `${Math.round(player.volume * 100)}%` }}
-                  />
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={player.volume}
-                    onChange={(e) => changeVolume(Number(e.target.value))}
-                  />
+                <div className="np-controls">
+                  <button
+                    type="button"
+                    className="np-ctrl-btn"
+                    onClick={() => stepTrack(-1)}
+                    title="Previous"
+                  >
+                    <PrevIcon size={22} />
+                  </button>
+                  <button
+                    type="button"
+                    className="np-play-circle glass-circle"
+                    onClick={togglePlay}
+                    title="Play / Pause"
+                  >
+                    {player.isPlaying ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="np-ctrl-btn"
+                    onClick={() => stepTrack(1)}
+                    title="Next"
+                  >
+                    <NextIcon size={22} />
+                  </button>
                 </div>
-                <span className="vol-label">{Math.round(player.volume * 100)}%</span>
-              </div>
 
-              {player.error && <div className="error-banner">{player.error}</div>}
+                <div className="np-volume">
+                  <button
+                    type="button"
+                    className="np-vol-icon"
+                    onClick={() =>
+                      changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
+                    }
+                    title="Mute / Unmute"
+                  >
+                    <VolumeIcon muted={player.volume === 0} />
+                  </button>
+                  <div className="np-vol-wrap">
+                    <div
+                      className="np-vol-fill"
+                      style={{ width: `${Math.round(player.volume * 100)}%` }}
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={player.volume}
+                      onChange={(e) => changeVolume(Number(e.target.value))}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="np-vol-icon"
+                    onClick={() => changeVolume(1)}
+                    title="Max Volume"
+                  >
+                    <VolumeIcon muted={false} />
+                  </button>
+                </div>
+
+                {player.error && <div className="error-banner">{player.error}</div>}
+              </div>
             </div>
 
-            <div className="np-right glass-panel">
+            <div className="np-right">
               {nowPlayingTab === "upNext" ? (
                 <>
                   <div className="np-panel-head">
@@ -1440,9 +1488,30 @@ export default function App() {
                         Play from a shelf, album, or search list to see upcoming tracks.
                       </div>
                     ) : (
-                      contextTracks.map((t, i) =>
-                        renderTrackTile(t, contextTracks, contextLabel, i + 1)
-                      )
+                      contextTracks.map((t) => {
+                        const active = player.currentTrack?.videoId === t.videoId;
+                        return (
+                          <button
+                            key={t.videoId}
+                            type="button"
+                            className={`np-queue-row ${active ? "active" : ""}`}
+                            onClick={() => playTrack(t, contextTracks, contextLabel)}
+                          >
+                            <div className="np-queue-thumb">
+                              {bestThumb(t.thumbnails) ? (
+                                <img src={bestThumb(t.thumbnails)} alt="" loading="lazy" />
+                              ) : (
+                                <div className="thumb-placeholder" />
+                              )}
+                            </div>
+                            <div className="tile-meta">
+                              <div className="tile-title">{t.title}</div>
+                              <div className="tile-sub">{artistLine(t)}</div>
+                            </div>
+                            <span className="np-queue-grip">≡</span>
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 </>
