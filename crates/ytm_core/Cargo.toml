@@ -1,0 +1,9 @@
+[package]
+name = "ytm_core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Core YouTube Music InnerTube protocol, stream resolver, and audio/lyrics helpers for ytms-desktop"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
