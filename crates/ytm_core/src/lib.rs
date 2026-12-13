@@ -1,4 +1,11 @@
-//! Core YouTube Music protocol and parser crate for ytms-desktop.
+//! Core YouTube Music protocol, stream resolver, and audio engine for ytms-desktop.
+
+pub mod audio;
+pub mod error;
+pub mod innertube;
+pub mod models;
+pub mod pages;
+pub mod streams;
 
 /// Metadata returned for shell health checks.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

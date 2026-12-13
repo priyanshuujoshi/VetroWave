@@ -1,0 +1,929 @@
+use serde_json::Value;
+
+use crate::models::{
+    AlbumCard, ArtistCard, BrowseButton, BrowseLink, HomePage, MoodChip, PlaylistCard,
+    SearchResults, SearchSuggestions, SeeAll, Shelf, ShelfItem, Thumbnail, Track,
+};
+
+fn as_array(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// InnerTube renderers -> typed models. Every reader is defensive: unknown or incomplete
+/// renderers are skipped so a page returns partial results rather than failing.
+pub fn home(v: &Value) -> HomePage {
+    let tab = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"];
+    let list = &tab["content"]["sectionListRenderer"];
+    let chips = as_array(&list["header"]["chipCloudRenderer"]["chips"])
+        .iter()
+        .filter_map(|chip| {
+            let r = &chip["chipCloudChipRenderer"];
+            let title = text(&r["text"])?;
+            let params = r["navigationEndpoint"]["browseEndpoint"]["params"]
+                .as_str()?
+                .to_string();
+            Some(MoodChip { title, params })
+        })
+        .collect();
+    HomePage {
+        chips,
+        shelves: shelves(&list["contents"]),
+        continuation: next_token(list),
+    }
+}
+
+pub fn home_continuation(v: &Value) -> HomePage {
+    let list = &v["continuationContents"]["sectionListContinuation"];
+    HomePage {
+        chips: vec![],
+        shelves: shelves(&list["contents"]),
+        continuation: next_token(list),
+    }
+}
+
+pub fn search(v: &Value, filtered: bool) -> SearchResults {
+    let tab = &v["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"];
+    let contents = as_array(&tab["content"]["sectionListRenderer"]["contents"]);
+    let labelled = !filtered;
+    let mut top: Option<ShelfItem> = None;
+    let mut sections: Vec<Shelf> = Vec::new();
+    let mut flat: Vec<ShelfItem> = Vec::new();
+    let mut token: Option<String> = None;
+
+    for section in contents {
+        if !section["musicCardShelfRenderer"].is_null() {
+            if top.is_none() {
+                top = top_result(&section["musicCardShelfRenderer"]);
+            }
+        } else if !section["itemSectionRenderer"].is_null() {
+            flat.extend(
+                as_array(&section["itemSectionRenderer"]["contents"])
+                    .iter()
+                    .filter_map(|row| item(row, labelled)),
+            );
+        } else if let Some(s) = shelf(section, labelled) {
+            sections.push(s);
+            if token.is_none() {
+                token = next_token(&section["musicShelfRenderer"]);
+            }
+        }
+    }
+
+    if !flat.is_empty() {
+        sections.push(Shelf {
+            title: None,
+            items: flat,
+            see_all: None,
+        });
+    }
+
+    SearchResults {
+        top_result: top,
+        sections,
+        continuation: token,
+    }
+}
+
+pub fn search_suggestions(v: &Value) -> SearchSuggestions {
+    let rows: Vec<&Value> = as_array(&v["contents"])
+        .iter()
+        .flat_map(|s| as_array(&s["searchSuggestionsSectionRenderer"]["contents"]))
+        .collect();
+
+    let queries = rows
+        .iter()
+        .filter_map(|row| {
+            text(&row["searchSuggestionRenderer"]["suggestion"])
+                .or_else(|| text(&row["historySuggestionRenderer"]["suggestion"]))
+        })
+        .collect();
+
+    let hits = rows.iter().filter_map(|row| item(row, true)).collect();
+    SearchSuggestions { queries, hits }
+}
+
+pub fn search_continuation(v: &Value) -> SearchResults {
+    let shelf_val = &v["continuationContents"]["musicShelfContinuation"];
+    let rows = if shelf_val.is_null() {
+        as_array(&v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"])
+    } else {
+        as_array(&shelf_val["contents"])
+    };
+    let items: Vec<ShelfItem> = rows.iter().filter_map(|row| item(row, false)).collect();
+    let token = next_token(shelf_val).or_else(|| item_token(rows));
+    SearchResults {
+        top_result: None,
+        sections: vec![Shelf {
+            title: None,
+            items,
+            see_all: None,
+        }],
+        continuation: token,
+    }
+}
+
+pub fn playlist(v: &Value) -> (Vec<Track>, Option<String>) {
+    let section = &v["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]["sectionListRenderer"];
+    let first = &section["contents"][0];
+    let continued = &v["continuationContents"];
+    let candidates = [
+        &first["musicPlaylistShelfRenderer"],
+        &first["musicShelfRenderer"],
+        &continued["musicPlaylistShelfContinuation"],
+        &continued["musicShelfContinuation"],
+    ];
+    let shelf_val = candidates.into_iter().find(|c| !c.is_null());
+    let rows = shelf_val
+        .map(|s| as_array(&s["contents"]))
+        .unwrap_or_else(|| {
+            as_array(&v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"])
+        });
+    let tracks = rows
+        .iter()
+        .filter_map(|row| match item(row, false) {
+            Some(ShelfItem::Track(t)) => Some(t),
+            _ => None,
+        })
+        .collect();
+    let token = shelf_val
+        .and_then(next_token)
+        .or_else(|| item_token(rows));
+    (tracks, token)
+}
+
+pub fn shelves(contents: &Value) -> Vec<Shelf> {
+    as_array(contents)
+        .iter()
+        .filter_map(|s| shelf(s, false))
+        .collect()
+}
+
+pub fn shelf(section: &Value, labelled: bool) -> Option<Shelf> {
+    let carousel = &section["musicCarouselShelfRenderer"];
+    let list = &section["musicShelfRenderer"];
+    let grid = &section["gridRenderer"];
+
+    let (title, contents) = if !carousel.is_null() {
+        (
+            text(&carousel["header"]["musicCarouselShelfBasicHeaderRenderer"]["title"]),
+            &carousel["contents"],
+        )
+    } else if !grid.is_null() {
+        (
+            text(&grid["header"]["gridHeaderRenderer"]["title"]),
+            &grid["items"],
+        )
+    } else {
+        (text(&list["title"]), &list["contents"])
+    };
+
+    let items: Vec<ShelfItem> = as_array(contents)
+        .iter()
+        .filter_map(|c| item(c, labelled))
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+
+    let header = &carousel["header"]["musicCarouselShelfBasicHeaderRenderer"];
+    let more_candidates = [
+        &header["moreContentButton"]["buttonRenderer"]["navigationEndpoint"],
+        &header["title"]["runs"][0]["navigationEndpoint"],
+        &list["bottomEndpoint"],
+        &list["title"]["runs"][0]["navigationEndpoint"],
+    ];
+    let see_all = more_candidates
+        .into_iter()
+        .map(|nav| &nav["browseEndpoint"])
+        .find_map(|ep| {
+            let browse_id = ep["browseId"].as_str()?;
+            Some(SeeAll {
+                browse_id: browse_id.to_string(),
+                params: ep["params"].as_str().map(str::to_string),
+            })
+        });
+
+    Some(Shelf {
+        title,
+        items,
+        see_all,
+    })
+}
+
+pub fn item(v: &Value, labelled: bool) -> Option<ShelfItem> {
+    if !v["musicResponsiveListItemRenderer"].is_null() {
+        return list_item(&v["musicResponsiveListItemRenderer"], labelled);
+    }
+    if !v["musicTwoRowItemRenderer"].is_null() {
+        return two_row_item(&v["musicTwoRowItemRenderer"]);
+    }
+    if !v["musicNavigationButtonRenderer"].is_null() {
+        return button(&v["musicNavigationButtonRenderer"]);
+    }
+    if !v["musicMultiRowListItemRenderer"].is_null() {
+        return episode(&v["musicMultiRowListItemRenderer"]);
+    }
+    None
+}
+
+pub fn button(r: &Value) -> Option<ShelfItem> {
+    let browse = &r["clickCommand"]["browseEndpoint"];
+    let title = text(&r["buttonText"])?;
+    let browse_id = browse["browseId"].as_str()?.to_string();
+    let color = r["solid"]["leftStripeColor"]
+        .as_i64()
+        .map(|c| c as u32);
+    Some(ShelfItem::Button(BrowseButton {
+        title,
+        browse_id,
+        params: browse["params"].as_str().map(str::to_string),
+        color,
+        icon: r["iconStyle"]["icon"]["iconType"]
+            .as_str()
+            .map(str::to_string),
+    }))
+}
+
+pub fn list_item(r: &Value, labelled: bool) -> Option<ShelfItem> {
+    let columns: Vec<&Value> = as_array(&r["flexColumns"])
+        .iter()
+        .map(|c| &c["musicResponsiveListItemFlexColumnRenderer"]["text"])
+        .collect();
+    let title_runs = *columns.first()?;
+    let title = text(title_runs)?;
+    let detail: Vec<Value> = columns
+        .iter()
+        .skip(1)
+        .flat_map(|c| as_array(&c["runs"]).iter().cloned())
+        .collect();
+    let thumbs = thumbnails(&r["thumbnail"]);
+    let explicit = is_explicit(&r["badges"]);
+
+    let first_detail = columns.get(1).copied().unwrap_or(&Value::Null);
+    if let Some(c) = card(
+        &r["navigationEndpoint"],
+        &title,
+        first_detail,
+        &thumbs,
+        explicit,
+    ) {
+        return Some(c);
+    }
+
+    let play_button = &r["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]["musicPlayButtonRenderer"];
+    let video_id = r["playlistItemData"]["videoId"]
+        .as_str()
+        .or_else(|| title_runs["runs"][0]["navigationEndpoint"]["watchEndpoint"]["videoId"].as_str())
+        .or_else(|| play_button["playNavigationEndpoint"]["watchEndpoint"]["videoId"].as_str())?;
+
+    let fixed = as_array(&r["fixedColumns"][0]["musicResponsiveListItemFixedColumnRenderer"]["text"]["runs"]);
+    let mut all_detail = detail;
+    all_detail.extend(fixed.iter().cloned());
+
+    let watch = &title_runs["runs"][0]["navigationEndpoint"]["watchEndpoint"];
+    let watch_ref = if watch.is_null() {
+        &play_button["playNavigationEndpoint"]["watchEndpoint"]
+    } else {
+        watch
+    };
+    let byline = columns.get(1).map(|c| as_array(&c["runs"]));
+
+    let mut song = track(
+        video_id,
+        title,
+        &all_detail,
+        byline,
+        labelled,
+        thumbs,
+        explicit,
+        watch_ref,
+    );
+    song.set_video_id = r["playlistItemData"]["playlistSetVideoId"]
+        .as_str()
+        .map(str::to_string);
+    Some(ShelfItem::Track(song))
+}
+
+pub fn two_row_item(r: &Value) -> Option<ShelfItem> {
+    let title = text(&r["title"])?;
+    let nav = &r["navigationEndpoint"];
+    let thumbs = thumbnails(&r["thumbnailRenderer"]);
+    let explicit = is_explicit(&r["subtitleBadges"]);
+    if let Some(video_id) = nav["watchEndpoint"]["videoId"].as_str() {
+        return Some(ShelfItem::Track(track(
+            video_id,
+            title,
+            as_array(&r["subtitle"]["runs"]),
+            None,
+            false,
+            thumbs,
+            explicit,
+            &nav["watchEndpoint"],
+        )));
+    }
+    card(nav, &title, &r["subtitle"], &thumbs, explicit)
+}
+
+pub fn top_result(r: &Value) -> Option<ShelfItem> {
+    let title = text(&r["title"])?;
+    let title_nav = &r["title"]["runs"][0]["navigationEndpoint"];
+    let nav = if title_nav.is_null() {
+        &r["onTap"]
+    } else {
+        title_nav
+    };
+    let thumbs = thumbnails(&r["thumbnail"]);
+    let explicit = is_explicit(&r["subtitleBadges"]);
+    if let Some(video_id) = nav["watchEndpoint"]["videoId"].as_str() {
+        return Some(ShelfItem::Track(track(
+            video_id,
+            title,
+            as_array(&r["subtitle"]["runs"]),
+            None,
+            true,
+            thumbs,
+            explicit,
+            &nav["watchEndpoint"],
+        )));
+    }
+    card(nav, &title, &r["subtitle"], &thumbs, explicit)
+}
+
+pub fn card(
+    nav: &Value,
+    title: &str,
+    detail: &Value,
+    thumbs: &[Thumbnail],
+    explicit: bool,
+) -> Option<ShelfItem> {
+    let subtitle = text(detail).unwrap_or_default();
+    if let Some(playlist_id) = nav["watchPlaylistEndpoint"]["playlistId"].as_str() {
+        return Some(ShelfItem::Playlist(PlaylistCard {
+            browse_id: format!("VL{playlist_id}"),
+            title: title.to_string(),
+            subtitle,
+            thumbnails: thumbs.to_vec(),
+            is_editable: false,
+        }));
+    }
+    let id = nav["browseEndpoint"]["browseId"].as_str()?;
+    match page_type(nav)? {
+        "MUSIC_PAGE_TYPE_ALBUM" | "MUSIC_PAGE_TYPE_AUDIOBOOK" => {
+            Some(ShelfItem::Album(AlbumCard {
+                browse_id: id.to_string(),
+                title: title.to_string(),
+                subtitle,
+                artists: artist_links(as_array(&detail["runs"])),
+                thumbnails: thumbs.to_vec(),
+                is_explicit: explicit,
+            }))
+        }
+        "MUSIC_PAGE_TYPE_ARTIST"
+        | "MUSIC_PAGE_TYPE_USER_CHANNEL"
+        | "MUSIC_PAGE_TYPE_LIBRARY_ARTIST" => {
+            let trimmed = id.strip_prefix("MPLA").unwrap_or(id);
+            Some(ShelfItem::Artist(ArtistCard {
+                browse_id: trimmed.to_string(),
+                name: title.to_string(),
+                subtitle,
+                thumbnails: thumbs.to_vec(),
+            }))
+        }
+        "MUSIC_PAGE_TYPE_PLAYLIST" | "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE" => {
+            Some(ShelfItem::Playlist(PlaylistCard {
+                browse_id: id.to_string(),
+                title: title.to_string(),
+                subtitle,
+                thumbnails: thumbs.to_vec(),
+                is_editable: false,
+            }))
+        }
+        _ => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn track(
+    video_id: &str,
+    title: String,
+    detail: &[Value],
+    byline: Option<&[Value]>,
+    labelled: bool,
+    thumbnails: Vec<Thumbnail>,
+    is_explicit: bool,
+    watch: &Value,
+) -> Track {
+    let mut artists = artist_links(detail);
+    if artists.is_empty() {
+        let source = byline.unwrap_or(detail);
+        let mut segments = source.split(|r| {
+            r["text"]
+                .as_str()
+                .map(|s| s.trim() == "•")
+                .unwrap_or(false)
+        });
+        if labelled {
+            segments.next();
+        }
+        if let Some(names) = segments.next() {
+            artists = names
+                .iter()
+                .filter_map(|r| r["text"].as_str())
+                .filter(|s| s.chars().any(|c| c.is_alphanumeric()))
+                .map(|s| BrowseLink {
+                    name: s.to_string(),
+                    browse_id: None,
+                })
+                .collect();
+        }
+    }
+
+    let album = detail.iter().find_map(|run| {
+        if page_type(&run["navigationEndpoint"]) == Some("MUSIC_PAGE_TYPE_ALBUM") {
+            let name = run["text"].as_str()?.to_string();
+            Some(BrowseLink {
+                name,
+                browse_id: browse_id(run),
+            })
+        } else {
+            None
+        }
+    });
+
+    let duration = detail
+        .iter()
+        .find_map(|r| r["text"].as_str().and_then(parse_duration));
+    let plays = detail
+        .iter()
+        .filter_map(|r| r["text"].as_str())
+        .find(|s| s.ends_with(" plays") || s.ends_with(" play"))
+        .map(str::to_string);
+
+    let video_type = watch["watchEndpointMusicSupportedConfigs"]["watchEndpointMusicConfig"]
+        ["musicVideoType"]
+        .as_str();
+    let is_video = matches!(
+        video_type,
+        Some("MUSIC_VIDEO_TYPE_OMV") | Some("MUSIC_VIDEO_TYPE_UGC")
+    );
+
+    Track {
+        video_id: video_id.to_string(),
+        title,
+        artists,
+        album,
+        duration,
+        thumbnails,
+        is_explicit,
+        is_video,
+        set_video_id: None,
+        note: None,
+        plays,
+    }
+}
+
+pub fn text(v: &Value) -> Option<String> {
+    if let Some(s) = v["simpleText"].as_str() {
+        return if s.is_empty() {
+            None
+        } else {
+            Some(s.to_string())
+        };
+    }
+    let joined: String = as_array(&v["runs"])
+        .iter()
+        .filter_map(|r| r["text"].as_str())
+        .collect();
+    if joined.is_empty() {
+        None
+    } else {
+        Some(joined)
+    }
+}
+
+pub fn thumbnails(v: &Value) -> Vec<Thumbnail> {
+    thumbnail_list(&v["musicThumbnailRenderer"]["thumbnail"]["thumbnails"])
+}
+
+pub fn thumbnail_list(v: &Value) -> Vec<Thumbnail> {
+    as_array(v)
+        .iter()
+        .filter_map(|t| {
+            let raw = t["url"].as_str()?;
+            let url = if raw.starts_with("//") {
+                format!("https:{raw}")
+            } else {
+                raw.to_string()
+            };
+            Some(Thumbnail {
+                url,
+                width: t["width"].as_u64().unwrap_or(0) as u32,
+                height: t["height"].as_u64().unwrap_or(0) as u32,
+            })
+        })
+        .collect()
+}
+
+pub fn page_type(nav: &Value) -> Option<&str> {
+    nav["browseEndpoint"]["browseEndpointContextSupportedConfigs"]["browseEndpointContextMusicConfig"]
+        ["pageType"]
+        .as_str()
+}
+
+pub fn browse_id(run: &Value) -> Option<String> {
+    run["navigationEndpoint"]["browseEndpoint"]["browseId"]
+        .as_str()
+        .map(str::to_string)
+}
+
+pub fn artist_links(runs: &[Value]) -> Vec<BrowseLink> {
+    runs.iter()
+        .filter_map(|run| {
+            let ptype = page_type(&run["navigationEndpoint"])?;
+            if matches!(
+                ptype,
+                "MUSIC_PAGE_TYPE_ARTIST"
+                    | "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                    | "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+            ) {
+                let name = run["text"].as_str()?.to_string();
+                Some(BrowseLink {
+                    name,
+                    browse_id: browse_id(run),
+                })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+pub fn is_explicit(badges: &Value) -> bool {
+    as_array(badges).iter().any(|b| {
+        b["musicInlineBadgeRenderer"]["icon"]["iconType"].as_str() == Some("MUSIC_EXPLICIT_BADGE")
+    })
+}
+
+/// "5:55" or "1:02:03" -> seconds; None for anything else.
+pub fn parse_duration(s: &str) -> Option<f64> {
+    let parts: Vec<&str> = s.split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let mut total: u64 = 0;
+    for part in parts {
+        let n: u64 = part.parse().ok()?;
+        total = total * 60 + n;
+    }
+    Some(total as f64)
+}
+
+pub fn next_token(r: &Value) -> Option<String> {
+    r["continuations"][0]["nextContinuationData"]["continuation"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| item_token(as_array(&r["contents"])))
+}
+
+pub fn item_token(items: &[Value]) -> Option<String> {
+    items.iter().find_map(|item| {
+        item["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"]
+            .as_str()
+            .map(str::to_string)
+    })
+}
+
+pub fn episode(r: &Value) -> Option<ShelfItem> {
+    let video_id = r["onTap"]["watchEndpoint"]["videoId"].as_str()?;
+    let title = text(&r["title"])?;
+    let thumbs = thumbnails(&r["thumbnail"]);
+    let length = text(&r["playbackProgress"]["musicPlaybackProgressRenderer"]["durationText"]);
+    let is_video = thumbs.last().map(|t| t.width > t.height).unwrap_or(false);
+    Some(ShelfItem::Track(Track {
+        video_id: video_id.to_string(),
+        title,
+        artists: vec![],
+        album: None,
+        duration: length.as_deref().and_then(parse_spoken_duration),
+        thumbnails: thumbs,
+        is_explicit: false,
+        is_video,
+        set_video_id: None,
+        note: text(&r["subtitle"]),
+        plays: None,
+    }))
+}
+
+pub fn parse_spoken_duration(s: &str) -> Option<f64> {
+    let words: Vec<&str> = s.split(' ').collect();
+    let mut sum = 0.0;
+    let mut found = false;
+    for pair in words.windows(2) {
+        if let Ok(n) = pair[0].parse::<f64>() {
+            let unit = pair[1];
+            let mult = if unit.starts_with("hr") || unit.starts_with("hour") {
+                3600.0
+            } else if unit.starts_with("min") {
+                60.0
+            } else if unit.starts_with("sec") {
+                1.0
+            } else {
+                continue;
+            };
+            sum += n * mult;
+            found = true;
+        }
+    }
+    if found {
+        Some(sum)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> Value {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("../../reference/Tests/YTMKitTests/Fixtures");
+        path.push(format!("{name}.json"));
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("failed to read fixture {}: {e}", path.display()));
+        serde_json::from_str(&raw).expect("valid json fixture")
+    }
+
+    #[test]
+    fn home_first_page() {
+        let h = home(&fixture("home"));
+        assert_eq!(h.chips.len(), 10);
+        assert_eq!(h.chips[0].title, "Energize");
+        assert!(h.chips.iter().all(|c| !c.params.is_empty()));
+        let titles: Vec<_> = h.shelves.iter().filter_map(|s| s.title.as_deref()).collect();
+        assert_eq!(titles, vec!["Song mixes"]);
+        assert_eq!(h.continuation.as_deref(), Some("SCRUBBED_CONTINUATION_TOKEN"));
+
+        let ShelfItem::Track(song) = &h.shelves[0].items[0] else {
+            panic!("first item not a track");
+        };
+        assert_eq!(song.video_id, "fRyhqobl0sk");
+        assert_eq!(song.title, "All I Want for Christmas Is You");
+        assert_eq!(
+            song.artists,
+            vec![BrowseLink {
+                name: "Mariah Carey".into(),
+                browse_id: Some("UCKRnq8aBOCanYlffje7HyvA".into())
+            }]
+        );
+        assert_eq!(
+            song.album,
+            Some(BrowseLink {
+                name: "Merry Christmas".into(),
+                browse_id: Some("MPREb_JCxqCCAndci".into())
+            })
+        );
+        assert_eq!(song.duration, None);
+        assert_eq!(song.thumbnails[0].width, 60);
+    }
+
+    #[test]
+    fn home_continuation_page() {
+        let h = home_continuation(&fixture("home_continuation"));
+        assert!(h.chips.is_empty());
+        let titles: Vec<_> = h.shelves.iter().filter_map(|s| s.title.as_deref()).collect();
+        assert_eq!(titles, vec!["Trending songs for you", "Take it easy"]);
+        let ShelfItem::Playlist(mix) = &h.shelves[1].items[0] else {
+            panic!("not a playlist");
+        };
+        assert_eq!(
+            mix.browse_id,
+            "VLRDCLAK5uy_nDL8KeBrUagwyISwNmyEiSfYgz1gVCesg"
+        );
+        assert_eq!(mix.title, "Mellow Pop Classics");
+        assert!(mix.subtitle.contains("Ed Sheeran"));
+        assert!(!mix.thumbnails.is_empty());
+    }
+
+    #[test]
+    fn search_unfiltered() {
+        let results = search(&fixture("search"), false);
+        let Some(ShelfItem::Artist(queen)) = results.top_result else {
+            panic!("top result isn't an artist");
+        };
+        assert_eq!(queen.browse_id, "UCEPMVbUzImPl4p8k4LkGevA");
+        assert_eq!(queen.name, "Queen");
+        assert_eq!(results.continuation, None);
+
+        assert_eq!(results.sections.len(), 1);
+        assert_eq!(results.sections[0].title, None);
+        let items = &results.sections[0].items;
+
+        let ShelfItem::Album(album) = &items[0] else {
+            panic!("first row isn't an album");
+        };
+        assert_eq!(album.browse_id, "MPREb_m2xZZHGzRl1");
+        assert_eq!(album.subtitle, "Album • Queen • 2018");
+        assert_eq!(
+            album.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            vec!["Queen"]
+        );
+
+        let ShelfItem::Track(song) = &items[1] else {
+            panic!("second row isn't a track");
+        };
+        assert_eq!(song.video_id, "k_4DQcUrDnY");
+        assert_eq!(
+            song.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            vec!["Glee Cast"]
+        );
+        assert!(!song.is_video);
+
+        let tracks: Vec<&Track> = items
+            .iter()
+            .filter_map(|i| match i {
+                ShelfItem::Track(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        let video_ids: Vec<_> = tracks
+            .iter()
+            .filter(|t| t.is_video)
+            .map(|t| t.video_id.as_str())
+            .collect();
+        assert_eq!(video_ids, vec!["fJ9rUzIMcZQ", "ojhKHe8sDtg"]);
+        let episode = tracks
+            .iter()
+            .find(|t| t.video_id == "vF9LbtE8ASw")
+            .expect("podcast episode");
+        assert!(episode.artists[0]
+            .browse_id
+            .as_deref()
+            .unwrap()
+            .starts_with("MPSP"));
+
+        let playlists: Vec<_> = items
+            .iter()
+            .filter_map(|i| match i {
+                ShelfItem::Playlist(p) => Some(p.browse_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(playlists.contains(&"VLRDCLAK5uy_nZiG9ehz_MQoWQxY5yElsLHCcG0tv9PRg"));
+        assert!(playlists.iter().any(|p| p.starts_with("MPSP")));
+
+        let artists: Vec<_> = items
+            .iter()
+            .filter_map(|i| match i {
+                ShelfItem::Artist(a) => Some(a.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(artists, vec!["Freddie Mercury", "Angelina Jordan"]);
+    }
+
+    #[test]
+    fn search_filtered_songs() {
+        let results = search(&fixture("search_songs"), true);
+        assert_eq!(results.top_result, None);
+        assert_eq!(
+            results
+                .sections
+                .iter()
+                .filter_map(|s| s.title.as_deref())
+                .collect::<Vec<_>>(),
+            vec!["Songs"]
+        );
+        assert_eq!(
+            results.continuation.as_deref(),
+            Some("SCRUBBED_CONTINUATION_TOKEN")
+        );
+        let ShelfItem::Track(song) = &results.sections[0].items[0] else {
+            panic!("not a track");
+        };
+        assert_eq!(song.video_id, "BSTsnWoslP4");
+        assert_eq!(song.title, "Bohemian Rhapsody");
+        assert_eq!(
+            song.artists,
+            vec![BrowseLink {
+                name: "Queen".into(),
+                browse_id: Some("UCEPMVbUzImPl4p8k4LkGevA".into())
+            }]
+        );
+        assert_eq!(
+            song.album,
+            Some(BrowseLink {
+                name: "A Night At The Opera".into(),
+                browse_id: Some("MPREb_eEpQf8QskKl".into())
+            })
+        );
+        assert_eq!(song.duration, Some(355.0));
+    }
+
+    #[test]
+    fn search_more_results() {
+        let page = search_continuation(&fixture("search_continuation"));
+        assert_eq!(page.sections[0].items.len(), 3);
+        assert_eq!(
+            page.continuation.as_deref(),
+            Some("SCRUBBED_CONTINUATION_TOKEN")
+        );
+    }
+
+    #[test]
+    fn search_suggestions_fixture() {
+        let found = search_suggestions(&fixture("search_suggestions"));
+        assert_eq!(
+            found.queries,
+            vec![
+                "marshmello",
+                "marsh",
+                "marshmallow",
+                "marshmello alone",
+                "marsh home",
+                "marshmallow song"
+            ]
+        );
+        assert_eq!(found.hits.len(), 4);
+        let ShelfItem::Artist(marsh) = &found.hits[1] else {
+            panic!("second hit isn't an artist");
+        };
+        assert_eq!(marsh.browse_id, "UCXH-97suh6oj6H0OwtOi9DA");
+        assert_eq!(marsh.name, "Marsh");
+        assert_eq!(
+            marsh.thumbnails.iter().map(|t| t.width).collect::<Vec<_>>(),
+            vec![60, 120]
+        );
+        let ShelfItem::Track(song) = &found.hits[2] else {
+            panic!("third hit isn't a track");
+        };
+        assert_eq!(song.video_id, "OBs1Fb8adGQ");
+        assert_eq!(song.title, "Alone");
+        assert_eq!(
+            song.artists,
+            vec![BrowseLink {
+                name: "Marshmello".into(),
+                browse_id: Some("UCrxpwXq8wCTskOQq5d_KoqQ".into())
+            }]
+        );
+        assert_eq!(
+            song.album,
+            Some(BrowseLink {
+                name: "Alone".into(),
+                browse_id: Some("MPREb_bC5zlIyg6gS".into())
+            })
+        );
+        assert!(!song.is_video);
+
+        let ShelfItem::Track(video) = &found.hits[3] else {
+            panic!("fourth hit isn't a track");
+        };
+        assert_eq!(video.video_id, "5pJK0bmEn6Q");
+        assert_eq!(
+            video.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            vec!["Nox Vahn", "Marsh"]
+        );
+
+        assert_eq!(
+            search_suggestions(&Value::Null),
+            SearchSuggestions {
+                queries: vec![],
+                hits: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn garbage_is_empty_not_fatal() {
+        let junk = json!({
+            "contents": {
+                "tabbedSearchResultsRenderer": {
+                    "tabs": [{ "unknownRenderer": {} }]
+                }
+            }
+        });
+        assert_eq!(
+            search(&junk, false),
+            SearchResults {
+                top_result: None,
+                sections: vec![],
+                continuation: None,
+            }
+        );
+        assert!(home(&Value::Null).shelves.is_empty());
+        assert_eq!(
+            item(&json!({ "musicSomethingNewRenderer": { "title": "x" } }), false),
+            None
+        );
+    }
+
+    #[test]
+    fn durations_parse() {
+        assert_eq!(parse_duration("5:55"), Some(355.0));
+        assert_eq!(parse_duration("1:02:03"), Some(3723.0));
+        assert_eq!(parse_duration("2.7B plays"), None);
+        assert_eq!(parse_duration("Nov 29, 2025"), None);
+    }
+}
