@@ -10,6 +10,7 @@ import {
   HomeIcon,
   MusicNoteIcon,
   NextIcon,
+  PaletteIcon,
   PauseIcon,
   PlayIcon,
   PrevIcon,
@@ -17,6 +18,17 @@ import {
   SidebarIcon,
   VolumeIcon,
 } from "./icons";
+import {
+  DEFAULT_THEME_SETTINGS,
+  extractPaletteFromDataUrl,
+  hexToRgb,
+  loadThemeSettings,
+  saveThemeSettings,
+  THEME_PRESETS,
+  type ThemePalette,
+  type ThemePresetId,
+  type ThemeSettings,
+} from "./theme";
 import type {
   ArtistPage,
   BrowsePage,
@@ -121,6 +133,10 @@ export default function App() {
   const [nowPlayingTab, setNowPlayingTab] = useState<"upNext" | "info">("upNext");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
+  const [themePopoverOpen, setThemePopoverOpen] = useState(false);
+
+  const [themeSettings, setThemeSettings] = useState<ThemeSettings>(loadThemeSettings);
+  const [albumPalette, setAlbumPalette] = useState<ThemePalette | null>(null);
 
   const [homePage, setHomePage] = useState<HomePage | null>(null);
   const [activeChip, setActiveChip] = useState<string | null>(null);
@@ -156,6 +172,7 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const volBoxRef = useRef<HTMLDivElement | null>(null);
+  const themeBoxRef = useRef<HTMLDivElement | null>(null);
 
   const navigate = useCallback(
     (next: Route) => {
@@ -288,6 +305,9 @@ export default function App() {
       }
       if (volBoxRef.current && !volBoxRef.current.contains(target)) {
         setVolumePopoverOpen(false);
+      }
+      if (themeBoxRef.current && !themeBoxRef.current.contains(target)) {
+        setThemePopoverOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -476,6 +496,96 @@ export default function App() {
     () => (player.currentTrack ? bestThumb(player.currentTrack.thumbnails) : undefined),
     [player.currentTrack]
   );
+
+  const smallestArtwork = useMemo(
+    () =>
+      player.currentTrack
+        ? player.currentTrack.thumbnails[0]?.url ?? activeArtwork
+        : undefined,
+    [player.currentTrack, activeArtwork]
+  );
+
+  // Save theme settings whenever changed
+  useEffect(() => {
+    saveThemeSettings(themeSettings);
+  }, [themeSettings]);
+
+  // Extract dynamic palette from the current track's cover when dynamic mode is active
+  useEffect(() => {
+    const wantsAlbumArt =
+      themeSettings.followAlbumArt || themeSettings.presetId === "album-art";
+    if (!wantsAlbumArt || !smallestArtwork) {
+      if (!smallestArtwork) setAlbumPalette(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<string>("fetch_thumbnail_data_url", { url: smallestArtwork })
+      .then((dataUrl) => extractPaletteFromDataUrl(dataUrl))
+      .then((palette) => {
+        if (!cancelled) setAlbumPalette(palette);
+      })
+      .catch(() => {
+        // fallback cleanly to current preset if thumbnail fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [smallestArtwork, themeSettings.followAlbumArt, themeSettings.presetId]);
+
+  const effectivePalette: ThemePalette = useMemo(() => {
+    const dynamicActive =
+      (themeSettings.followAlbumArt || themeSettings.presetId === "album-art") &&
+      albumPalette !== null;
+    if (dynamicActive && albumPalette) {
+      return albumPalette;
+    }
+    if (themeSettings.presetId === "custom") {
+      return {
+        primary: themeSettings.customPrimary,
+        secondary: themeSettings.customSecondary,
+        deep: themeSettings.customDeep,
+      };
+    }
+    return (
+      THEME_PRESETS.find((p) => p.id === themeSettings.presetId)?.palette ??
+      THEME_PRESETS[0].palette
+    );
+  }, [themeSettings, albumPalette]);
+
+  const rootThemeStyle = useMemo(() => {
+    const p = hexToRgb(effectivePalette.primary);
+    const s = hexToRgb(effectivePalette.secondary);
+    const d = hexToRgb(effectivePalette.deep);
+    const clarity = themeSettings.glassClarity / 100;
+    const blurPx = Math.round(28 - clarity * 14); // 28px -> 14px crisp liquid glass
+    const tintAlpha = (0.14 - clarity * 0.08).toFixed(3); // 0.14 -> 0.06
+    return {
+      "--theme-primary": effectivePalette.primary,
+      "--theme-secondary": effectivePalette.secondary,
+      "--theme-deep": effectivePalette.deep,
+      "--theme-primary-rgb": `${p.r}, ${p.g}, ${p.b}`,
+      "--theme-secondary-rgb": `${s.r}, ${s.g}, ${s.b}`,
+      "--theme-deep-rgb": `${d.r}, ${d.g}, ${d.b}`,
+      "--glass-blur": `${blurPx}px`,
+      "--glass-tint-alpha": tintAlpha,
+    } as React.CSSProperties;
+  }, [effectivePalette, themeSettings.glassClarity]);
+
+  const selectPreset = (id: ThemePresetId) => {
+    const preset = THEME_PRESETS.find((p) => p.id === id);
+    setThemeSettings((prev) => ({
+      ...prev,
+      presetId: id,
+      followAlbumArt: id === "album-art" ? true : prev.followAlbumArt && id !== "custom" ? false : prev.followAlbumArt,
+      ...(preset
+        ? {
+            customPrimary: preset.palette.primary,
+            customSecondary: preset.palette.secondary,
+            customDeep: preset.palette.deep,
+          }
+        : {}),
+    }));
+  };
 
   const displayPosition = scrubbingSecs ?? player.positionSecs;
   const maxDuration = Math.max(player.durationSecs, 1);
@@ -717,9 +827,9 @@ export default function App() {
   };
 
   return (
-    <div className="app-root">
-      {/* Subtle ambient color glow from current artwork */}
-      {activeArtwork && (
+    <div className="app-root" style={rootThemeStyle}>
+      {/* Dynamic / Theme Ambient Backdrop */}
+      {activeArtwork && (themeSettings.followAlbumArt || themeSettings.presetId === "album-art") && (
         <div
           className="ambient-backdrop"
           style={{ backgroundImage: `url(${activeArtwork})` }}
@@ -728,9 +838,8 @@ export default function App() {
       <div className="ambient-scrim" />
 
       <div className={`shell-frame ${sidebarOpen ? "with-sidebar" : "no-sidebar"}`}>
-        {/* Floating Liquid Glass Sidebar */}
-        {sidebarOpen && (
-          <aside className="glass-sidebar">
+        {/* Smooth Collapsible Liquid Glass Sidebar */}
+        <aside className={`glass-sidebar ${sidebarOpen ? "open" : "collapsed"}`}>
             <div className="search-wrap" ref={searchBoxRef}>
               <form
                 className="sidebar-search"
@@ -852,10 +961,15 @@ export default function App() {
             </div>
 
             <div className="sidebar-footer">
-              <span className="status-pill">Golden Gate • {player.codec ?? "Ready"}</span>
+              <span className="status-pill">
+                {themeSettings.followAlbumArt || themeSettings.presetId === "album-art"
+                  ? "Album Art Sync"
+                  : THEME_PRESETS.find((p) => p.id === themeSettings.presetId)?.name ?? "Custom"}
+                {" • "}
+                {player.codec ?? "Ready"}
+              </span>
             </div>
           </aside>
-        )}
 
         {/* Main Content Area with Floating Glass Top Bar */}
         <div className="main-column">
@@ -1012,6 +1126,153 @@ export default function App() {
             </div>
 
             <div className="toolbar-right">
+              <div className="theme-box" ref={themeBoxRef}>
+                <button
+                  type="button"
+                  className="glass-circle"
+                  onClick={() => setThemePopoverOpen((v) => !v)}
+                  title="Theme & Colors"
+                >
+                  <PaletteIcon />
+                </button>
+
+                {themePopoverOpen && (
+                  <div className="theme-popover glass-panel">
+                    <div className="theme-pop-head">
+                      <span>Appearance</span>
+                      <button
+                        type="button"
+                        className="theme-reset-btn"
+                        onClick={() => setThemeSettings(DEFAULT_THEME_SETTINGS)}
+                      >
+                        Reset
+                      </button>
+                    </div>
+
+                    <div className="theme-toggle-row">
+                      <div>
+                        <div className="theme-toggle-title">Color from album art</div>
+                        <div className="theme-toggle-sub">
+                          Adapts background &amp; glow to current song
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={
+                          themeSettings.followAlbumArt || themeSettings.presetId === "album-art"
+                        }
+                        className={`glass-switch ${
+                          themeSettings.followAlbumArt || themeSettings.presetId === "album-art"
+                            ? "on"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setThemeSettings((prev) => ({
+                            ...prev,
+                            followAlbumArt: !(
+                              prev.followAlbumArt || prev.presetId === "album-art"
+                            ),
+                            presetId:
+                              prev.presetId === "album-art" ? "golden-gate" : prev.presetId,
+                          }))
+                        }
+                      >
+                        <span className="glass-switch-knob" />
+                      </button>
+                    </div>
+
+                    <div className="theme-section-label">Themes</div>
+                    <div className="theme-preset-grid">
+                      {THEME_PRESETS.map((preset) => {
+                        const selected = themeSettings.presetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className={`theme-preset-card ${selected ? "active" : ""}`}
+                            onClick={() => selectPreset(preset.id)}
+                          >
+                            <span
+                              className="theme-swatch"
+                              style={{
+                                background: `linear-gradient(135deg, ${preset.palette.primary}, ${preset.palette.secondary}, ${preset.palette.deep})`,
+                              }}
+                            />
+                            <span className="theme-preset-name">{preset.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="theme-section-label">Custom Colors</div>
+                    <div className="theme-color-pickers">
+                      <label className="color-pick">
+                        <span>Primary</span>
+                        <input
+                          type="color"
+                          value={effectivePalette.primary}
+                          onChange={(e) =>
+                            setThemeSettings((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              followAlbumArt: false,
+                              customPrimary: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="color-pick">
+                        <span>Glow</span>
+                        <input
+                          type="color"
+                          value={effectivePalette.secondary}
+                          onChange={(e) =>
+                            setThemeSettings((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              followAlbumArt: false,
+                              customSecondary: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="color-pick">
+                        <span>Base</span>
+                        <input
+                          type="color"
+                          value={effectivePalette.deep}
+                          onChange={(e) =>
+                            setThemeSettings((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              followAlbumArt: false,
+                              customDeep: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className="theme-clarity-row">
+                      <span>Liquid Glass Clarity</span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        value={themeSettings.glassClarity}
+                        onChange={(e) =>
+                          setThemeSettings((prev) => ({
+                            ...prev,
+                            glassClarity: Number(e.target.value),
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 className="glass-circle"

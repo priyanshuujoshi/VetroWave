@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use reqwest::Client;
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
@@ -64,6 +66,45 @@ impl YtmClient {
 
     pub fn http(&self) -> &Client {
         &self.http
+    }
+
+    /// Fetches a small HTTPS thumbnail as a base64 data URL so the frontend canvas
+    /// can sample dominant album-art colors without CORS tainting.
+    pub async fn fetch_image_data_url(&self, raw_url: &str) -> Result<String, YtmError> {
+        let parsed = url::Url::parse(raw_url)
+            .map_err(|_| YtmError::BadResponse("invalid thumbnail URL".into()))?;
+        if parsed.scheme() != "https" {
+            return Err(YtmError::BadResponse("thumbnail URL must be https".into()));
+        }
+        let resp = self
+            .http
+            .get(parsed)
+            .header("User-Agent", ClientProfile::SAFARI_UA)
+            .send()
+            .await
+            .map_err(|e| YtmError::Transport(e.to_string()))?;
+        if !resp.status().is_success() {
+            return Err(YtmError::Http {
+                status: resp.status().as_u16(),
+                message: String::new(),
+            });
+        }
+        let mime = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(';').next())
+            .filter(|s| s.starts_with("image/"))
+            .unwrap_or("image/jpeg")
+            .to_string();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| YtmError::Transport(e.to_string()))?;
+        if bytes.len() > 2 * 1024 * 1024 {
+            return Err(YtmError::BadResponse("thumbnail too large".into()));
+        }
+        Ok(format!("data:{mime};base64,{}", STANDARD.encode(&bytes)))
     }
 
     pub async fn home(&self, chip: Option<&MoodChip>) -> Result<HomePage, YtmError> {
@@ -429,5 +470,12 @@ mod tests {
         assert_eq!(client["gl"], "US");
         assert_eq!(client["timeZone"], "GMT");
         assert_eq!(client["utcOffsetMinutes"], 0);
+    }
+
+    #[tokio::test]
+    async fn fetch_image_data_url_rejects_non_https() {
+        let client = YtmClient::default();
+        assert!(client.fetch_image_data_url("http://example.com/a.jpg").await.is_err());
+        assert!(client.fetch_image_data_url("not-a-url").await.is_err());
     }
 }

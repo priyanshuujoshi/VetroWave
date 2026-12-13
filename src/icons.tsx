@@ -129,3 +129,15 @@ export function MusicNoteIcon() {
     </svg>
   );
 }
+
+export function PaletteIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 21 11.8C21 6.9 17 3 12 3z" />
+      <circle cx="7.5" cy="10.5" r="1" fill="currentColor" />
+      <circle cx="10.5" cy="7.5" r="1" fill="currentColor" />
+      <circle cx="14.5" cy="7.5" r="1" fill="currentColor" />
+      <circle cx="16.8" cy="10.8" r="1" fill="currentColor" />
+    </svg>
+  );
+}

@@ -122,6 +122,20 @@ fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
+async fn fetch_thumbnail_data_url(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.fetch_image_data_url(&url).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn search(
     state: State<'_, AppState>,
     query: String,
@@ -251,6 +265,7 @@ pub fn run() {
             collection_continuation,
             artist,
             toggle_fullscreen,
+            fetch_thumbnail_data_url,
             search,
             search_suggestions,
             search_continuation,
