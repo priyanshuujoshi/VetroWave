@@ -90,6 +90,7 @@ export interface ThemeSettings {
   customSecondary: string;
   customDeep: string;
   glassClarity: number; // 0..100
+  glassOpacity: number; // 0..100
 }
 
 const STORAGE_KEY = "ytms_theme_settings_v1";
@@ -100,7 +101,8 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   customPrimary: "#ff5a36",
   customSecondary: "#f59e0b",
   customDeep: "#153257",
-  glassClarity: 75,
+  glassClarity: 88,
+  glassOpacity: 25,
 };
 
 export function loadThemeSettings(): ThemeSettings {

@@ -557,8 +557,10 @@ export default function App() {
     const s = hexToRgb(effectivePalette.secondary);
     const d = hexToRgb(effectivePalette.deep);
     const clarity = themeSettings.glassClarity / 100;
-    const blurPx = Math.round(28 - clarity * 14); // 28px -> 14px crisp liquid glass
-    const tintAlpha = (0.14 - clarity * 0.08).toFixed(3); // 0.14 -> 0.06
+    const opacity = (themeSettings.glassOpacity ?? 25) / 100;
+    const blurPx = Math.round(24 - clarity * 19); // 24px frosted -> 5px crystal-clear iOS 26 Liquid Glass
+    const tintAlpha = (0.01 + opacity * 0.22).toFixed(3); // 0.01 ultra-clear -> 0.23 opaque tint
+    const refractScale = Math.round(6 + clarity * 14); // 6..20 displacement refraction
     return {
       "--theme-primary": effectivePalette.primary,
       "--theme-secondary": effectivePalette.secondary,
@@ -568,6 +570,7 @@ export default function App() {
       "--theme-deep-rgb": `${d.r}, ${d.g}, ${d.b}`,
       "--glass-blur": `${blurPx}px`,
       "--glass-tint-alpha": tintAlpha,
+      "--refract-scale": `${refractScale}`,
     } as React.CSSProperties;
   }, [effectivePalette, themeSettings.glassClarity]);
 
@@ -828,6 +831,36 @@ export default function App() {
 
   return (
     <div className="app-root" style={rootThemeStyle}>
+      {/* Inline SVG optical refraction filter for iOS 26 Liquid Glass */}
+      <svg className="svg-filters" aria-hidden="true">
+        <defs>
+          <filter
+            id="liquid-glass-lens"
+            x="-10%"
+            y="-10%"
+            width="120%"
+            height="120%"
+            colorInterpolationFilters="sRGB"
+          >
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.007 0.011"
+              numOctaves="2"
+              seed="5"
+              result="noise"
+            />
+            <feGaussianBlur in="noise" stdDeviation="2.5" result="softMap" />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="softMap"
+              scale={Math.round(6 + (themeSettings.glassClarity / 100) * 14)}
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
+
       {/* Dynamic / Theme Ambient Backdrop */}
       {activeArtwork && (themeSettings.followAlbumArt || themeSettings.presetId === "album-art") && (
         <div
@@ -1265,6 +1298,22 @@ export default function App() {
                           setThemeSettings((prev) => ({
                             ...prev,
                             glassClarity: Number(e.target.value),
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="theme-clarity-row">
+                      <span>Liquid Glass Opacity ({themeSettings.glassOpacity ?? 25}%)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={themeSettings.glassOpacity ?? 25}
+                        onChange={(e) =>
+                          setThemeSettings((prev) => ({
+                            ...prev,
+                            glassOpacity: Number(e.target.value),
                           }))
                         }
                       />
