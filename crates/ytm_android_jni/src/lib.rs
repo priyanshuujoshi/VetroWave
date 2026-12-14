@@ -2,16 +2,19 @@
 //!
 //! Security boundary: cookies, tokens, and user session details must never be logged here.
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::sys::{jboolean, jstring, JNI_TRUE};
 use jni::JNIEnv;
+use serde::Serialize;
 use serde_json::json;
 use tokio::runtime::Runtime;
+use ytm_core::error::YtmError;
 use ytm_core::innertube::YtmClient;
-use ytm_core::models::RequestContext;
+use ytm_core::models::{MoodChip, RequestContext, SearchFilter};
 use ytm_core::vault::set_app_data_dir_override;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -38,9 +41,61 @@ fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
 }
 
 fn get_string(env: &mut JNIEnv, input: &JString) -> Result<String, String> {
+    if input.is_null() {
+        return Ok(String::new());
+    }
     env.get_string(input)
         .map(|s| s.into())
         .map_err(|e| format!("Invalid JNI string: {e}"))
+}
+
+fn ok_envelope<T: Serialize>(data: &T) -> String {
+    json!({
+        "ok": true,
+        "data": data,
+    })
+    .to_string()
+}
+
+fn err_envelope(msg: &str) -> String {
+    json!({
+        "ok": false,
+        "error": msg,
+    })
+    .to_string()
+}
+
+fn run_async_json<T, Fut>(env: &JNIEnv, fut: Fut) -> jstring
+where
+    T: Serialize,
+    Fut: Future<Output = Result<T, YtmError>>,
+{
+    let payload = match runtime().block_on(fut) {
+        Ok(val) => ok_envelope(&val),
+        Err(err) => err_envelope(&err.to_string()),
+    };
+    to_jstring(env, &payload)
+}
+
+fn non_empty(s: &str) -> Option<&str> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+fn parse_search_filter(raw: &str) -> Option<SearchFilter> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "songs" => Some(SearchFilter::Songs),
+        "videos" => Some(SearchFilter::Videos),
+        "albums" => Some(SearchFilter::Albums),
+        "artists" => Some(SearchFilter::Artists),
+        "playlists" => Some(SearchFilter::Playlists),
+        "podcasts" => Some(SearchFilter::Podcasts),
+        _ => None,
+    }
 }
 
 #[no_mangle]
@@ -54,25 +109,14 @@ pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_init(
             set_app_data_dir_override(PathBuf::from(&dir));
             let _ = runtime();
             let _ = client();
-            let payload = json!({
-                "ok": true,
-                "data": {
-                    "initialized": true,
-                    "appDataDir": dir,
-                    "arch": std::env::consts::ARCH
-                }
-            })
-            .to_string();
+            let payload = ok_envelope(&json!({
+                "initialized": true,
+                "appDataDir": dir,
+                "arch": std::env::consts::ARCH
+            }));
             to_jstring(&env, &payload)
         }
-        Err(err) => {
-            let payload = json!({
-                "ok": false,
-                "error": err
-            })
-            .to_string();
-            to_jstring(&env, &payload)
-        }
+        Err(err) => to_jstring(&env, &err_envelope(&err)),
     }
 }
 
@@ -82,15 +126,232 @@ pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_coreInfo(
     _class: JClass,
 ) -> jstring {
     let info = ytm_core::core_info();
-    let payload = json!({
-        "ok": true,
-        "data": {
-            "crateName": info.crate_name,
-            "version": info.version,
-            "arch": std::env::consts::ARCH,
-            "os": std::env::consts::OS,
+    let payload = ok_envelope(&json!({
+        "crateName": info.crate_name,
+        "version": info.version,
+        "arch": std::env::consts::ARCH,
+        "os": std::env::consts::OS,
+    }));
+    to_jstring(&env, &payload)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_home(
+    mut env: JNIEnv,
+    _class: JClass,
+    chip_title: JString,
+    chip_params: JString,
+    continuation: JString,
+) -> jstring {
+    let title = match get_string(&mut env, &chip_title) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let params = match get_string(&mut env, &chip_params) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let cont = match get_string(&mut env, &continuation) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        if let Some(token) = non_empty(&cont) {
+            c.home_continuation(token).await
+        } else if let Some(p) = non_empty(&params) {
+            let chip = MoodChip {
+                title,
+                params: p.to_string(),
+            };
+            c.home(Some(&chip)).await
+        } else {
+            c.home(None).await
         }
     })
-    .to_string();
-    to_jstring(&env, &payload)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_browse(
+    mut env: JNIEnv,
+    _class: JClass,
+    browse_id: JString,
+    params: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &browse_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let p = match get_string(&mut env, &params) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        c.browse(id.trim(), non_empty(&p)).await
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_collection(
+    mut env: JNIEnv,
+    _class: JClass,
+    browse_id: JString,
+    continuation: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &browse_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let cont = match get_string(&mut env, &continuation) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    if let Some(token) = non_empty(&cont) {
+        let token = token.to_string();
+        run_async_json(&env, async move {
+            let (tracks, next) = c.collection_continuation(&token).await?;
+            Ok(json!({
+                "tracks": tracks,
+                "continuation": next,
+            }))
+        })
+    } else {
+        run_async_json(&env, async move { c.collection(id.trim()).await })
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_artist(
+    mut env: JNIEnv,
+    _class: JClass,
+    browse_id: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &browse_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.artist(id.trim()).await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_search(
+    mut env: JNIEnv,
+    _class: JClass,
+    query: JString,
+    filter: JString,
+    continuation: JString,
+) -> jstring {
+    let q = match get_string(&mut env, &query) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let f = match get_string(&mut env, &filter) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let cont = match get_string(&mut env, &continuation) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        if let Some(token) = non_empty(&cont) {
+            c.search_continuation(token).await
+        } else {
+            c.search(q.trim(), parse_search_filter(&f)).await
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_searchSuggestions(
+    mut env: JNIEnv,
+    _class: JClass,
+    query: JString,
+) -> jstring {
+    let q = match get_string(&mut env, &query) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.search_suggestions(q.trim()).await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_parseYouTubeUrl(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_url: JString,
+) -> jstring {
+    let raw = match get_string(&mut env, &raw_url) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let parsed = YtmClient::parse_youtube_url(&raw);
+    to_jstring(&env, &ok_envelope(&parsed))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_resolveLinkTrack(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &video_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.resolve_link_track(id.trim()).await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_resolveStream(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+    prefer_opus: jboolean,
+) -> jstring {
+    let id = match get_string(&mut env, &video_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let opus = prefer_opus == JNI_TRUE;
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        let stream = c.resolve_stream(id.trim(), opus).await?;
+        let codec_label = stream.codec_label().to_string();
+        Ok(json!({
+            "url": stream.url,
+            "hlsUrl": stream.hls_url,
+            "isLive": stream.is_live,
+            "isHls": stream.is_hls,
+            "mimeType": stream.mime_type,
+            "codecLabel": codec_label,
+            "bitrate": stream.bitrate,
+            "contentLength": stream.content_length,
+            "duration": stream.duration,
+            "loudnessDb": stream.loudness_db,
+            "expiresAt": stream.expires_at,
+            "userAgent": stream.user_agent,
+        }))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_watchNext(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &video_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.watch_next(id.trim()).await })
 }
