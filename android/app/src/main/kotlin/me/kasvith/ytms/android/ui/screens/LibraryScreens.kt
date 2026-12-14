@@ -30,12 +30,14 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -105,6 +107,9 @@ fun LibraryScreen(
   onCollectionClick: (String) -> Unit,
   onArtistClick: (String) -> Unit,
   onRemoveHistoryItem: (String) -> Unit,
+  onPauseDownload: (String) -> Unit,
+  onResumeDownload: (String) -> Unit,
+  onCancelDownload: (String) -> Unit,
   onDeleteDownload: (String) -> Unit,
 ) {
   val theme = LocalVetroTheme.current
@@ -403,22 +408,80 @@ fun LibraryScreen(
             }
           } else {
             items(active) { item ->
-              Row(
+              LiquidGlassContainer(
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Box(modifier = Modifier.weight(1f)) {
-                  TrackListRow(
-                    track = item.track,
-                    isPlayingNow = item.track.videoId == playingVideoId,
-                    onClick = {},
-                  )
-                }
-                if (item.status == DownloadStatus.Downloading) {
-                  CircularProgressIndicator(progress = { item.progress }, color = theme.palette.secondary, modifier = Modifier.size(22.dp))
-                } else {
-                  Text("Failed", color = Color(0xFFF43F5E), fontSize = 11.sp)
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    ArtThumb(url = item.track.bestArtUrl(), size = 44.dp, cornerRadius = 10.dp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                      Text(
+                        text = item.track.title,
+                        color = theme.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      val statusLabel =
+                        when (item.status) {
+                          DownloadStatus.Downloading -> "Downloading · ${(item.progress * 100).toInt()}%"
+                          DownloadStatus.Paused -> "Paused · ${(item.progress * 100).toInt()}%"
+                          DownloadStatus.Failed -> item.error ?: "Download failed"
+                          DownloadStatus.Completed -> "Saved"
+                        }
+                      Text(
+                        text = statusLabel,
+                        color = if (item.status == DownloadStatus.Failed) Color(0xFFFCA5A5) else theme.textSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    when (item.status) {
+                      DownloadStatus.Downloading -> {
+                        IconButton(onClick = { onPauseDownload(item.track.videoId) }, modifier = Modifier.size(34.dp)) {
+                          Icon(Icons.Rounded.Pause, contentDescription = "Pause download", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onCancelDownload(item.track.videoId) }, modifier = Modifier.size(34.dp)) {
+                          Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                        }
+                      }
+                      DownloadStatus.Paused -> {
+                        IconButton(onClick = { onResumeDownload(item.track.videoId) }, modifier = Modifier.size(34.dp)) {
+                          Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume download", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onCancelDownload(item.track.videoId) }, modifier = Modifier.size(34.dp)) {
+                          Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                        }
+                      }
+                      DownloadStatus.Failed -> {
+                        IconButton(onClick = { onResumeDownload(item.track.videoId) }, modifier = Modifier.size(34.dp)) {
+                          Icon(Icons.Rounded.Refresh, contentDescription = "Retry download", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onCancelDownload(item.track.videoId) }, modifier = Modifier.size(34.dp)) {
+                          Icon(Icons.Rounded.Close, contentDescription = "Remove failed download", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                        }
+                      }
+                      DownloadStatus.Completed -> Unit
+                    }
+                  }
+                  if (item.status == DownloadStatus.Downloading || item.status == DownloadStatus.Paused) {
+                    LinearProgressIndicator(
+                      progress = { item.progress },
+                      modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                      color = if (item.status == DownloadStatus.Paused) theme.textMuted else theme.palette.primary,
+                      trackColor = theme.rowBorder,
+                    )
+                  }
                 }
               }
             }

@@ -3,6 +3,7 @@ package me.kasvith.ytms.android.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -10,9 +11,15 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,12 +32,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import me.kasvith.ytms.android.bridge.NativeCore
 import me.kasvith.ytms.android.model.PlaybackTracking
+import me.kasvith.ytms.android.model.ResolvedStream
 import me.kasvith.ytms.android.model.Track
 import me.kasvith.ytms.android.offline.DownloadRepository
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+private data class CachedResolvedStream(
+  val stream: ResolvedStream,
+  val cachedAtMs: Long,
+)
 
 data class PlaybackUiState(
   val currentTrack: Track? = null,
@@ -39,6 +53,7 @@ data class PlaybackUiState(
   val codecLabel: String = "Opus",
   val isLive: Boolean = false,
   val isVideoMode: Boolean = false,
+  val isSwitchingMode: Boolean = false,
   val isOfflinePlayback: Boolean = false,
   val isPlaying: Boolean = false,
   val isBuffering: Boolean = false,
@@ -46,6 +61,10 @@ data class PlaybackUiState(
   val positionMs: Long = 0L,
   val durationMs: Long = 0L,
   val volume: Float = 1f,
+  val playbackSpeed: Float = 1.0f,
+  val selectedVideoMaxHeight: Int? = null,
+  val availableVideoHeights: List<Int> = emptyList(),
+  val activeVideoHeight: Int? = null,
   val autoplay: Boolean = true,
   val preferOpus: Boolean = true,
   val lyricsBrowseId: String? = null,
@@ -65,9 +84,13 @@ class PlayerController private constructor(private val appContext: Context) {
   private var mediaController: MediaController? = null
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var resolveJob: Job? = null
+  private var modeSwitchJob: Job? = null
+  private var prefetchVideoJob: Job? = null
   private var tickerJob: Job? = null
   private var watchNextJob: Job? = null
   private var trackingJob: Job? = null
+  private var stagingPlayer: ExoPlayer? = null
+  private val streamCache = ConcurrentHashMap<String, CachedResolvedStream>()
 
   private val playerListener =
     object : Player.Listener {
@@ -91,6 +114,30 @@ class PlayerController private constructor(private val appContext: Context) {
         }
         if (ended) {
           skipNext()
+        }
+      }
+
+      override fun onTracksChanged(tracks: Tracks) {
+        val heights = linkedSetOf<Int>()
+        var activeH: Int? = null
+        for (group in tracks.groups) {
+          if (group.type == C.TRACK_TYPE_VIDEO) {
+            for (i in 0 until group.length) {
+              val h = group.getTrackFormat(i).height
+              if (h > 0 && group.isTrackSupported(i)) {
+                heights += h
+                if (group.isTrackSelected(i)) {
+                  activeH = h
+                }
+              }
+            }
+          }
+        }
+        _state.update {
+          it.copy(
+            availableVideoHeights = heights.sortedDescending(),
+            activeVideoHeight = activeH,
+          )
         }
       }
 
@@ -119,8 +166,40 @@ class PlayerController private constructor(private val appContext: Context) {
       _mediaPlayerFlow.value = controller
       controller.addListener(playerListener)
       controller.volume = _state.value.volume
+      controller.setPlaybackSpeed(_state.value.playbackSpeed)
+      applyVideoQualityToController(controller, _state.value.selectedVideoMaxHeight)
     }
     return controller
+  }
+
+  private fun applyVideoQualityToController(controller: MediaController, maxHeight: Int?) {
+    val builder = controller.trackSelectionParameters.buildUpon()
+    builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+    if (maxHeight == null) {
+      builder.clearVideoSizeConstraints()
+      builder.setMaxVideoBitrate(Int.MAX_VALUE)
+    } else {
+      val matchingGroup =
+        controller.currentTracks.groups.firstOrNull { group ->
+          group.type == C.TRACK_TYPE_VIDEO &&
+            (0 until group.length).any { idx ->
+              group.isTrackSupported(idx) && group.getTrackFormat(idx).height == maxHeight
+            }
+        }
+      if (matchingGroup != null) {
+        val exactIndices =
+          (0 until matchingGroup.length).filter { idx ->
+            matchingGroup.isTrackSupported(idx) && matchingGroup.getTrackFormat(idx).height == maxHeight
+          }
+        if (exactIndices.isNotEmpty()) {
+          builder.addOverride(TrackSelectionOverride(matchingGroup.mediaTrackGroup, exactIndices))
+        }
+      }
+      builder.setMaxVideoSize((maxHeight * 16) / 9 + 64, maxHeight)
+      builder.setMinVideoSize(0, (maxHeight * 0.65f).toInt())
+      builder.setMaxVideoBitrate(Int.MAX_VALUE)
+    }
+    controller.trackSelectionParameters = builder.build()
   }
 
   fun hasNext(): Boolean {
@@ -154,21 +233,236 @@ class PlayerController private constructor(private val appContext: Context) {
     }
   }
 
+  private fun cacheKey(videoId: String, videoMode: Boolean, preferOpus: Boolean): String =
+    "$videoId:${if (videoMode) "video" else if (preferOpus) "opus" else "aac"}"
+
+  private fun getCachedStream(videoId: String, videoMode: Boolean, preferOpus: Boolean): ResolvedStream? {
+    val key = cacheKey(videoId, videoMode, preferOpus)
+    val entry = streamCache[key] ?: return null
+    if (System.currentTimeMillis() - entry.cachedAtMs > 15 * 60_000L) {
+      streamCache.remove(key)
+      return null
+    }
+    return entry.stream
+  }
+
+  private fun cacheStream(videoId: String, videoMode: Boolean, preferOpus: Boolean, stream: ResolvedStream) {
+    if (streamCache.size > 40) {
+      streamCache.clear()
+    }
+    streamCache[cacheKey(videoId, videoMode, preferOpus)] =
+      CachedResolvedStream(stream = stream, cachedAtMs = System.currentTimeMillis())
+  }
+
+  private suspend fun resolveStreamCached(
+    videoId: String,
+    videoMode: Boolean,
+    preferOpus: Boolean,
+  ): Result<ResolvedStream> {
+    getCachedStream(videoId, videoMode, preferOpus)?.let { return Result.success(it) }
+    val ensured = NativeCore.ensureInitialized(appContext)
+    if (!ensured.ok) {
+      return Result.failure(IllegalStateException(ensured.error ?: "Native core failed to initialize"))
+    }
+    val res =
+      if (videoMode) {
+        NativeCore.getVideoStream(videoId)
+      } else {
+        NativeCore.getStream(videoId, preferOpus = preferOpus)
+      }
+    res.onSuccess { cacheStream(videoId, videoMode, preferOpus, it) }
+    return res
+  }
+
+  private fun releaseStagingPlayer() {
+    stagingPlayer?.runCatching {
+      playWhenReady = false
+      stop()
+      release()
+    }
+    stagingPlayer = null
+  }
+
+  @OptIn(UnstableApi::class)
+  private suspend fun prebufferInStaging(item: MediaItem, seekPosMs: Long): Boolean {
+    releaseStagingPlayer()
+    val player =
+      ExoPlayer.Builder(appContext)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(StreamCacheProvider.mediaSourceDataSourceFactory(appContext)))
+        .build()
+    player.volume = 0f
+    player.playWhenReady = false
+    stagingPlayer = player
+    return try {
+      val ready =
+        withTimeoutOrNull(5_500L) {
+          suspendCancellableCoroutine<Boolean> { cont ->
+            val listener =
+              object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                  if (playbackState == Player.STATE_READY && cont.isActive) {
+                    cont.resume(true)
+                  }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                  if (cont.isActive) cont.resume(false)
+                }
+              }
+            player.addListener(listener)
+            player.setMediaItem(item)
+            if (seekPosMs > 0L) player.seekTo(seekPosMs)
+            player.prepare()
+            cont.invokeOnCancellation {
+              player.removeListener(listener)
+            }
+          }
+        } ?: false
+      ready
+    } finally {
+      releaseStagingPlayer()
+    }
+  }
+
+  private fun scheduleVideoPrefetch(track: Track) {
+    prefetchVideoJob?.cancel()
+    if (getCachedStream(track.videoId, videoMode = true, preferOpus = false) != null) return
+    prefetchVideoJob =
+      scope.launch {
+        delay(550L)
+        if (_state.value.currentTrack?.videoId != track.videoId) return@launch
+        resolveStreamCached(track.videoId, videoMode = true, preferOpus = false)
+      }
+  }
+
   fun setVideoMode(enabled: Boolean) {
     val s = _state.value
-    if (s.isVideoMode == enabled) return
+    if (s.isVideoMode == enabled && !s.isSwitchingMode) return
     val current = s.currentTrack
-    if (current == null) {
-      _state.update { it.copy(isVideoMode = enabled) }
+    val controller = mediaController
+    if (current == null || controller == null || controller.playbackState == Player.STATE_IDLE) {
+      if (current == null) {
+        _state.update { it.copy(isVideoMode = enabled, isSwitchingMode = false) }
+      } else {
+        playFromQueue(
+          queue = s.queue.ifEmpty { listOf(current) },
+          index = s.currentIndex.coerceAtLeast(0),
+          startPositionMs = s.positionMs,
+          loadWatchNext = false,
+          videoMode = enabled,
+        )
+      }
       return
     }
-    playFromQueue(
-      queue = s.queue.ifEmpty { listOf(current) },
-      index = s.currentIndex.coerceAtLeast(0),
-      startPositionMs = s.positionMs,
-      loadWatchNext = false,
-      videoMode = enabled,
-    )
+
+    // Keep the currently playing song/video running continuously while the target stream
+    // resolves and pre-buffers into our shared disk cache — zero multi-second audio drop!
+    modeSwitchJob?.cancel()
+    _state.update { it.copy(isVideoMode = enabled, isSwitchingMode = true, errorMessage = null) }
+    val wasPlaying = controller.isPlaying || controller.playWhenReady
+
+    modeSwitchJob =
+      scope.launch {
+        val metadata =
+          MediaMetadata.Builder()
+            .setTitle(current.title)
+            .setArtist(current.artistLine())
+            .setAlbumTitle(current.album?.name)
+            .apply {
+              current.bestArtUrl()?.let { setArtworkUri(Uri.parse(it)) }
+            }
+            .build()
+
+        val offlinePair = if (!enabled) DownloadRepository.localFileFor(appContext, current.videoId) else null
+        if (offlinePair != null) {
+          val (localFile, entry) = offlinePair
+          val item =
+            MediaItem.Builder()
+              .setMediaId(current.videoId)
+              .setUri(Uri.fromFile(localFile))
+              .setMediaMetadata(metadata)
+              .build()
+          val livePos = controller.currentPosition.coerceAtLeast(0L)
+          controller.setMediaItem(item)
+          if (livePos > 0L) controller.seekTo(livePos)
+          controller.prepare()
+          if (wasPlaying) controller.play()
+          _state.update {
+            it.copy(
+              codecLabel = "${entry.codecLabel} · Offline",
+              isLive = false,
+              isOfflinePlayback = true,
+              isSwitchingMode = false,
+              errorMessage = null,
+            )
+          }
+          return@launch
+        }
+
+        val stream =
+          resolveStreamCached(
+            videoId = current.videoId,
+            videoMode = enabled,
+            preferOpus = _state.value.preferOpus,
+          ).getOrElse { err ->
+            if (_state.value.currentTrack?.videoId == current.videoId) {
+              _state.update {
+                it.copy(
+                  isVideoMode = !enabled,
+                  isSwitchingMode = false,
+                  errorMessage = err.message ?: "Unable to switch mode",
+                )
+              }
+            }
+            return@launch
+          }
+
+        if (_state.value.currentTrack?.videoId != current.videoId || _state.value.isVideoMode != enabled) {
+          return@launch
+        }
+
+        val streamUri = stream.hlsUrl?.takeIf { stream.isHls && it.isNotBlank() } ?: stream.url
+        StreamHeaderRegistry.register(streamUri, stream.userAgent)
+
+        val itemBuilder =
+          MediaItem.Builder()
+            .setMediaId(current.videoId)
+            .setUri(streamUri)
+            .setMediaMetadata(metadata)
+        if (stream.isHls || streamUri.contains(".m3u8", ignoreCase = true)) {
+          itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        val targetItem = itemBuilder.build()
+
+        // Warm HLS manifests + initial video/audio chunks in shared SimpleCache while current audio stays uninterrupted
+        val warmPos = if (stream.isLive) 0L else controller.currentPosition.coerceAtLeast(0L)
+        prebufferInStaging(targetItem, warmPos)
+
+        if (_state.value.currentTrack?.videoId != current.videoId || _state.value.isVideoMode != enabled) {
+          return@launch
+        }
+
+        // Sample exact live playback position right at handover so video & music stay synced
+        val livePos = if (stream.isLive) 0L else controller.currentPosition.coerceAtLeast(0L)
+        val streamDurationMs =
+          ((stream.duration ?: current.duration ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+
+        controller.setMediaItem(targetItem)
+        if (livePos > 0L) controller.seekTo(livePos)
+        controller.prepare()
+        if (wasPlaying) controller.play()
+
+        _state.update {
+          it.copy(
+            codecLabel = stream.codecLabel,
+            isLive = stream.isLive,
+            isOfflinePlayback = false,
+            isSwitchingMode = false,
+            durationMs = streamDurationMs,
+            positionMs = livePos,
+          )
+        }
+      }
   }
 
   private fun playFromQueue(
@@ -180,6 +474,9 @@ class PlayerController private constructor(private val appContext: Context) {
   ) {
     val track = queue.getOrNull(index) ?: return
     resolveJob?.cancel()
+    modeSwitchJob?.cancel()
+    prefetchVideoJob?.cancel()
+    releaseStagingPlayer()
     trackingJob?.cancel()
     if (loadWatchNext) {
       watchNextJob?.cancel()
@@ -192,6 +489,7 @@ class PlayerController private constructor(private val appContext: Context) {
         queue = queue,
         currentIndex = index,
         isVideoMode = videoMode,
+        isSwitchingMode = false,
         isOfflinePlayback = false,
         isResolvingStream = true,
         isBuffering = true,
@@ -250,27 +548,11 @@ class PlayerController private constructor(private val appContext: Context) {
           if (startPositionMs > 0L) controller.seekTo(startPositionMs)
           controller.prepare()
           controller.play()
+          scheduleVideoPrefetch(track)
           return@launch
         }
 
-        val ensured = NativeCore.ensureInitialized(appContext)
-        if (!ensured.ok) {
-          _state.update {
-            it.copy(
-              isResolvingStream = false,
-              isBuffering = false,
-              errorMessage = ensured.error ?: "Native core failed to initialize",
-            )
-          }
-          return@launch
-        }
-
-        val streamRes =
-          if (videoMode) {
-            NativeCore.getVideoStream(track.videoId)
-          } else {
-            NativeCore.getStream(track.videoId, preferOpus = _state.value.preferOpus)
-          }
+        val streamRes = resolveStreamCached(track.videoId, videoMode = videoMode, preferOpus = _state.value.preferOpus)
         val stream = streamRes.getOrElse { err ->
           _state.update {
             it.copy(
@@ -315,6 +597,10 @@ class PlayerController private constructor(private val appContext: Context) {
         }
         controller.prepare()
         controller.play()
+
+        if (!videoMode && !stream.isLive) {
+          scheduleVideoPrefetch(track)
+        }
 
         stream.tracking?.let { tracking ->
           schedulePlaybackTracking(track.videoId, tracking)
@@ -385,6 +671,17 @@ class PlayerController private constructor(private val appContext: Context) {
     mediaController?.volume = clamped
   }
 
+  fun setPlaybackSpeed(speed: Float) {
+    val clamped = speed.coerceIn(0.5f, 2.0f)
+    _state.update { it.copy(playbackSpeed = clamped) }
+    mediaController?.setPlaybackSpeed(clamped)
+  }
+
+  fun setVideoQuality(maxHeightOrNull: Int?) {
+    _state.update { it.copy(selectedVideoMaxHeight = maxHeightOrNull) }
+    mediaController?.let { applyVideoQualityToController(it, maxHeightOrNull) }
+  }
+
   fun skipNext() {
     val s = _state.value
     val nextIdx = s.currentIndex + 1
@@ -417,6 +714,9 @@ class PlayerController private constructor(private val appContext: Context) {
 
   fun stopOnAppClosed() {
     resolveJob?.cancel()
+    modeSwitchJob?.cancel()
+    prefetchVideoJob?.cancel()
+    releaseStagingPlayer()
     watchNextJob?.cancel()
     trackingJob?.cancel()
     stopTicker()
@@ -429,6 +729,7 @@ class PlayerController private constructor(private val appContext: Context) {
         isPlaying = false,
         isBuffering = false,
         isResolvingStream = false,
+        isSwitchingMode = false,
       )
     }
   }

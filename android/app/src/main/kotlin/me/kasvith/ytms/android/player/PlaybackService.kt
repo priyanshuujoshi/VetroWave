@@ -1,6 +1,7 @@
 package me.kasvith.ytms.android.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -8,21 +9,39 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import java.io.File
 import me.kasvith.ytms.android.MainActivity
 
-class PlaybackService : MediaSessionService() {
-  private var mediaSession: MediaSession? = null
+@OptIn(UnstableApi::class)
+object StreamCacheProvider {
+  @Volatile private var cache: SimpleCache? = null
 
-  @OptIn(UnstableApi::class)
-  override fun onCreate() {
-    super.onCreate()
+  fun getCache(context: Context): SimpleCache {
+    return cache ?: synchronized(this) {
+      cache ?: run {
+        val dir = File(context.applicationContext.cacheDir, "media_stream_cache").apply { mkdirs() }
+        SimpleCache(
+          dir,
+          LeastRecentlyUsedCacheEvictor(96L * 1024L * 1024L),
+          StandaloneDatabaseProvider(context.applicationContext),
+        ).also { cache = it }
+      }
+    }
+  }
 
+  fun mediaSourceDataSourceFactory(context: Context): DataSource.Factory {
     val baseHttpFactory =
       DefaultHttpDataSource.Factory()
         .setAllowCrossProtocolRedirects(true)
@@ -41,6 +60,25 @@ class PlaybackService : MediaSessionService() {
         }
       }
 
+    val cacheFactory =
+      CacheDataSource.Factory()
+        .setCache(getCache(context))
+        .setUpstreamDataSourceFactory(resolvingFactory)
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+    return DefaultDataSource.Factory(context.applicationContext, cacheFactory)
+  }
+}
+
+class PlaybackService : MediaSessionService() {
+  private var mediaSession: MediaSession? = null
+
+  @OptIn(UnstableApi::class)
+  override fun onCreate() {
+    super.onCreate()
+
+    val mediaDataSourceFactory = StreamCacheProvider.mediaSourceDataSourceFactory(this)
+
     val audioAttributes =
       AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
@@ -49,7 +87,7 @@ class PlaybackService : MediaSessionService() {
 
     val exoPlayer =
       ExoPlayer.Builder(this)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
         .setAudioAttributes(audioAttributes, true)
         .setHandleAudioBecomingNoisy(true)
         .build()

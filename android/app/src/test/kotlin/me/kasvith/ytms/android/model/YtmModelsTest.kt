@@ -1,6 +1,9 @@
 package me.kasvith.ytms.android.model
 
+import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.json.Json
+import me.kasvith.ytms.android.offline.DownloadStatus
+import me.kasvith.ytms.android.player.PlaybackUiState
 import me.kasvith.ytms.android.ui.theme.AppCustomSettings
 import me.kasvith.ytms.android.ui.theme.GlassMode
 import me.kasvith.ytms.android.ui.theme.ResolvedThemeVisuals
@@ -170,7 +173,7 @@ class YtmModelsTest {
 
   @Test
   fun pcThemePresets_andGlassModes_resolveCleanly() {
-    assertEquals(15, THEME_PRESETS.size)
+    assertEquals(24, THEME_PRESETS.size)
     val lightSettings = AppCustomSettings(presetId = "sakura-rose", glassMode = "clear", glassOpacity = 40)
     val lightVisuals = ResolvedThemeVisuals.build(lightSettings, null)
     assertFalse(lightVisuals.isDark)
@@ -180,5 +183,21 @@ class YtmModelsTest {
     val solidVisuals = ResolvedThemeVisuals.build(solidSettings, null)
     assertTrue(solidVisuals.isDark)
     assertEquals(GlassMode.Off, solidVisuals.glassMode)
+
+    // Default Liquid Glass is crystal-clear transparent without theme color tinting
+    val defaultSettings = AppCustomSettings()
+    val defaultVisuals = ResolvedThemeVisuals.build(defaultSettings, null)
+    assertEquals(GlassMode.Clear, defaultVisuals.glassMode)
+    assertEquals(Color.White, defaultVisuals.surfaceTint)
+    assertEquals(defaultVisuals.dockBaseColor.red, defaultVisuals.dockBaseColor.blue, 0.001f)
+  }
+
+  @Test
+  fun downloadAndVideoControlsState_defaultsCleanly() {
+    assertTrue(DownloadStatus.entries.contains(DownloadStatus.Paused))
+    val playback = PlaybackUiState()
+    assertEquals(1.0f, playback.playbackSpeed, 0.001f)
+    assertEquals(null, playback.selectedVideoMaxHeight)
+    assertFalse(playback.isSwitchingMode)
   }
 }

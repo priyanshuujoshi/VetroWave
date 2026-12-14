@@ -28,7 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -37,11 +40,15 @@ import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -265,8 +272,14 @@ fun NowPlayingFullScreen(
   related: RelatedPage?,
   relatedLoading: Boolean,
   downloadEntry: DownloadEntry?,
-  onDownloadOrDelete: () -> Unit,
+  onStartDownload: () -> Unit,
+  onPauseDownload: () -> Unit,
+  onResumeDownload: () -> Unit,
+  onCancelDownload: () -> Unit,
+  onDeleteDownload: () -> Unit,
   onSetVideoMode: (Boolean) -> Unit,
+  onSetPlaybackSpeed: (Float) -> Unit,
+  onSetVideoQuality: (Int?) -> Unit,
   onToggleAutoplay: (Boolean) -> Unit,
   isSignedIn: Boolean,
   currentRating: String,
@@ -289,6 +302,7 @@ fun NowPlayingFullScreen(
 
   var isDragging by remember { mutableStateOf(false) }
   var dragProgress by remember { mutableFloatStateOf(0f) }
+  var showVideoSettingsMenu by remember { mutableStateOf(false) }
 
   val liveProgress =
     if (state.durationMs > 0L) {
@@ -403,22 +417,52 @@ fun NowPlayingFullScreen(
                 ) {
                   DownloadPillButton(
                     entry = downloadEntry,
-                    onClick = onDownloadOrDelete,
+                    onStart = onStartDownload,
+                    onPause = onPauseDownload,
+                    onResume = onResumeDownload,
+                    onCancel = onCancelDownload,
+                    onDelete = onDeleteDownload,
                   )
-                  Box(
-                    modifier =
-                      Modifier
-                        .clip(CircleShape)
-                        .background(theme.rowBg)
-                        .border(0.75.dp, theme.rowBorder, CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                  ) {
-                    Text(
-                      text = if (state.isLive) "LIVE" else state.codecLabel,
-                      color = if (state.isLive) Color(0xFFFB7185) else theme.textSecondary,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.SemiBold,
-                    )
+                  if (state.isVideoMode) {
+                    Box {
+                      LiquidGlassContainer(
+                        shape = CircleShape,
+                        elevatedDock = true,
+                        modifier = Modifier.size(32.dp).clickable { showVideoSettingsMenu = true },
+                      ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                          Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Video quality & speed",
+                            tint = theme.textPrimary,
+                            modifier = Modifier.size(16.dp),
+                          )
+                        }
+                      }
+                      VideoSettingsDropdown(
+                        expanded = showVideoSettingsMenu,
+                        onDismiss = { showVideoSettingsMenu = false },
+                        state = state,
+                        onSetPlaybackSpeed = onSetPlaybackSpeed,
+                        onSetVideoQuality = onSetVideoQuality,
+                      )
+                    }
+                  } else {
+                    Box(
+                      modifier =
+                        Modifier
+                          .clip(CircleShape)
+                          .background(theme.rowBg)
+                          .border(0.75.dp, theme.rowBorder, CircleShape)
+                          .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                      Text(
+                        text = if (state.isLive) "LIVE" else state.codecLabel,
+                        color = if (state.isLive) Color(0xFFFB7185) else theme.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                    }
                   }
                 }
               }
@@ -427,7 +471,7 @@ fun NowPlayingFullScreen(
             // Cover Art OR Live ExoPlayer Video PlayerView
             item {
               Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (state.isVideoMode && mediaPlayer != null) {
+                if (state.isVideoMode && mediaPlayer != null && !state.isSwitchingMode) {
                   Box(
                     modifier =
                       Modifier
@@ -457,6 +501,42 @@ fun NowPlayingFullScreen(
                       },
                       modifier = Modifier.fillMaxSize(),
                     )
+                    // Gear settings trigger directly on bottom-right of video viewport
+                    Box(
+                      modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                    ) {
+                      val qualityBadge =
+                        state.selectedVideoMaxHeight?.let { "${it}p" }
+                          ?: state.activeVideoHeight?.let { "Auto ${it}p" }
+                          ?: "Auto"
+                      val speedBadge =
+                        if (kotlin.math.abs(state.playbackSpeed - 1f) < 0.01f) "1x"
+                        else String.format(java.util.Locale.US, "%.2gx", state.playbackSpeed)
+                      LiquidGlassContainer(
+                        shape = CircleShape,
+                        elevatedDock = true,
+                        modifier = Modifier.clickable { showVideoSettingsMenu = true },
+                      ) {
+                        Row(
+                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Video quality and speed",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                          )
+                          Text(
+                            text = "$qualityBadge · $speedBadge",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                          )
+                        }
+                      }
+                    }
                   }
                 } else {
                   Box(
@@ -466,7 +546,7 @@ fun NowPlayingFullScreen(
                         .clip(RoundedCornerShape(28.dp))
                         .background(
                           Brush.linearGradient(
-                            listOf(theme.palette.secondary.copy(alpha = 0.28f), theme.palette.primary.copy(alpha = 0.22f))
+                            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
                           )
                         )
                         .border(1.25.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(28.dp)),
@@ -478,6 +558,30 @@ fun NowPlayingFullScreen(
                       contentScale = ContentScale.Crop,
                       modifier = Modifier.fillMaxSize(),
                     )
+                    if (state.isSwitchingMode) {
+                      LiquidGlassContainer(
+                        shape = CircleShape,
+                        elevatedDock = true,
+                      ) {
+                        Row(
+                          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                          CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp),
+                          )
+                          Text(
+                            text = if (state.isVideoMode) "Preparing video…" else "Preparing audio…",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                          )
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -775,10 +879,232 @@ private fun ModeSegmentPill(
   }
 }
 
+private val VIDEO_SPEED_STEPS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+private val DEFAULT_QUALITY_STEPS = listOf(1080, 720, 480, 360)
+
+@Composable
+private fun VideoSettingsDropdown(
+  expanded: Boolean,
+  onDismiss: () -> Unit,
+  state: PlaybackUiState,
+  onSetPlaybackSpeed: (Float) -> Unit,
+  onSetVideoQuality: (Int?) -> Unit,
+) {
+  val theme = LocalVetroTheme.current
+  val speedIdx =
+    VIDEO_SPEED_STEPS.indices.minByOrNull { kotlin.math.abs(VIDEO_SPEED_STEPS[it] - state.playbackSpeed) } ?: 2
+  val availableQualities =
+    if (state.availableVideoHeights.isNotEmpty()) state.availableVideoHeights.sortedDescending()
+    else DEFAULT_QUALITY_STEPS
+  // Ascending list for Decrease / Increase buttons: Auto -> lowest -> highest
+  val qualityOrder: List<Int?> = listOf(null) + availableQualities.sorted()
+  val currentQualityIdx = qualityOrder.indexOf(state.selectedVideoMaxHeight).let { if (it >= 0) it else 0 }
+
+  DropdownMenu(
+    expanded = expanded,
+    onDismissRequest = onDismiss,
+    containerColor = if (theme.isDark) Color(0xF012151D) else Color(0xF5F8FAFC),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      // Speed Control (- / + and presets)
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Playback Speed", color = theme.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, CircleShape)
+                .clickable(enabled = speedIdx > 0) {
+                  onSetPlaybackSpeed(VIDEO_SPEED_STEPS[(speedIdx - 1).coerceAtLeast(0)])
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Remove,
+              contentDescription = "Decrease speed",
+              tint = if (speedIdx > 0) theme.textPrimary else theme.textMuted,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+          Text(
+            text = String.format(java.util.Locale.US, "%.2gx", state.playbackSpeed),
+            color = theme.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp),
+          )
+          Box(
+            modifier =
+              Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, CircleShape)
+                .clickable(enabled = speedIdx < VIDEO_SPEED_STEPS.lastIndex) {
+                  onSetPlaybackSpeed(VIDEO_SPEED_STEPS[(speedIdx + 1).coerceAtMost(VIDEO_SPEED_STEPS.lastIndex)])
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Add,
+              contentDescription = "Increase speed",
+              tint = if (speedIdx < VIDEO_SPEED_STEPS.lastIndex) theme.textPrimary else theme.textMuted,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+            val selected = kotlin.math.abs(state.playbackSpeed - spd) < 0.02f
+            Box(
+              modifier =
+                Modifier
+                  .clip(CircleShape)
+                  .background(if (selected) theme.palette.primary else theme.rowBg)
+                  .border(0.75.dp, theme.rowBorder, CircleShape)
+                  .clickable { onSetPlaybackSpeed(spd) }
+                  .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = String.format(java.util.Locale.US, "%.2gx", spd),
+                color = if (selected) Color.White else theme.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+        }
+      }
+
+      // Quality Control (- / + and presets)
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val activeLabel =
+          state.selectedVideoMaxHeight?.let { "${it}p" }
+            ?: state.activeVideoHeight?.let { "Auto (${it}p)" }
+            ?: "Auto"
+        Text("Video Quality · $activeLabel", color = theme.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          val canDecrease =
+            if (state.selectedVideoMaxHeight == null) qualityOrder.size > 1
+            else currentQualityIdx > 1
+          Box(
+            modifier =
+              Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, CircleShape)
+                .clickable(enabled = canDecrease) {
+                  val target =
+                    if (state.selectedVideoMaxHeight == null) qualityOrder.getOrNull(1)
+                    else qualityOrder[(currentQualityIdx - 1).coerceAtLeast(1)]
+                  onSetVideoQuality(target)
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Remove,
+              contentDescription = "Decrease quality",
+              tint = if (canDecrease) theme.textPrimary else theme.textMuted,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+          Text(
+            text = state.selectedVideoMaxHeight?.let { "${it}p" } ?: "Auto",
+            color = theme.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp),
+          )
+          val canIncrease = currentQualityIdx < qualityOrder.lastIndex && currentQualityIdx > 0
+          val canResetAuto = state.selectedVideoMaxHeight != null
+          Box(
+            modifier =
+              Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, CircleShape)
+                .clickable(enabled = canIncrease || !canResetAuto) {
+                  if (currentQualityIdx in 1 until qualityOrder.lastIndex) {
+                    onSetVideoQuality(qualityOrder[currentQualityIdx + 1])
+                  } else if (state.selectedVideoMaxHeight == null && availableQualities.isNotEmpty()) {
+                    onSetVideoQuality(availableQualities.max())
+                  }
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Add,
+              contentDescription = "Increase quality",
+              tint = if (canIncrease || state.selectedVideoMaxHeight == null) theme.textPrimary else theme.textMuted,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          val autoSelected = state.selectedVideoMaxHeight == null
+          Box(
+            modifier =
+              Modifier
+                .clip(CircleShape)
+                .background(if (autoSelected) theme.palette.primary else theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, CircleShape)
+                .clickable { onSetVideoQuality(null) }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Text(
+              text = "Auto",
+              color = if (autoSelected) Color.White else theme.textSecondary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+          availableQualities.take(4).forEach { h ->
+            val selected = state.selectedVideoMaxHeight == h
+            Box(
+              modifier =
+                Modifier
+                  .clip(CircleShape)
+                  .background(if (selected) theme.palette.primary else theme.rowBg)
+                  .border(0.75.dp, theme.rowBorder, CircleShape)
+                  .clickable { onSetVideoQuality(h) }
+                  .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = "${h}p",
+                color = if (selected) Color.White else theme.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 @Composable
 private fun DownloadPillButton(
   entry: DownloadEntry?,
-  onClick: () -> Unit,
+  onStart: () -> Unit,
+  onPause: () -> Unit,
+  onResume: () -> Unit,
+  onCancel: () -> Unit,
+  onDelete: () -> Unit,
 ) {
   val theme = LocalVetroTheme.current
   val status = entry?.status
@@ -789,8 +1115,9 @@ private fun DownloadPillButton(
         .background(
           when (status) {
             DownloadStatus.Completed -> Color(0x334ADE80)
-            DownloadStatus.Downloading -> theme.palette.secondary.copy(alpha = 0.25f)
-            else -> theme.rowBg
+            DownloadStatus.Downloading, DownloadStatus.Paused -> theme.rowBg
+            DownloadStatus.Failed -> Color(0x33F43F5E)
+            null -> theme.rowBg
           }
         )
         .border(
@@ -798,8 +1125,12 @@ private fun DownloadPillButton(
           if (status == DownloadStatus.Completed) Color(0x804ADE80) else theme.rowBorder,
           CircleShape,
         )
-        .clickable(onClick = onClick)
-        .padding(horizontal = 10.dp, vertical = 6.dp),
+        .then(
+          if (status == null) Modifier.clickable(onClick = onStart)
+          else if (status == DownloadStatus.Failed) Modifier.clickable(onClick = onResume)
+          else Modifier
+        )
+        .padding(horizontal = 9.dp, vertical = 5.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(5.dp),
   ) {
@@ -807,17 +1138,60 @@ private fun DownloadPillButton(
       DownloadStatus.Downloading -> {
         CircularProgressIndicator(
           progress = { entry.progress },
-          color = theme.palette.secondary,
+          color = theme.textPrimary,
           strokeWidth = 2.dp,
-          modifier = Modifier.size(14.dp),
+          modifier = Modifier.size(13.dp),
         )
         Text("${(entry.progress * 100).toInt()}%", color = theme.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Icon(
+          imageVector = Icons.Rounded.Pause,
+          contentDescription = "Pause download",
+          tint = theme.textPrimary,
+          modifier = Modifier.size(16.dp).clip(CircleShape).clickable(onClick = onPause),
+        )
+        Icon(
+          imageVector = Icons.Rounded.Close,
+          contentDescription = "Cancel download",
+          tint = theme.textMuted,
+          modifier = Modifier.size(15.dp).clip(CircleShape).clickable(onClick = onCancel),
+        )
+      }
+      DownloadStatus.Paused -> {
+        Text("Paused ${(entry.progress * 100).toInt()}%", color = theme.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Icon(
+          imageVector = Icons.Rounded.PlayArrow,
+          contentDescription = "Resume download",
+          tint = theme.textPrimary,
+          modifier = Modifier.size(16.dp).clip(CircleShape).clickable(onClick = onResume),
+        )
+        Icon(
+          imageVector = Icons.Rounded.Close,
+          contentDescription = "Cancel download",
+          tint = theme.textMuted,
+          modifier = Modifier.size(15.dp).clip(CircleShape).clickable(onClick = onCancel),
+        )
       }
       DownloadStatus.Completed -> {
         Icon(Icons.Rounded.CheckCircle, contentDescription = "Downloaded", tint = Color(0xFF4ADE80), modifier = Modifier.size(15.dp))
         Text("Saved", color = Color(0xFF4ADE80), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Icon(
+          imageVector = Icons.Rounded.DeleteOutline,
+          contentDescription = "Delete download",
+          tint = Color(0xFFFCA5A5),
+          modifier = Modifier.size(15.dp).clip(CircleShape).clickable(onClick = onDelete),
+        )
       }
-      else -> {
+      DownloadStatus.Failed -> {
+        Icon(Icons.Rounded.Refresh, contentDescription = "Retry download", tint = Color(0xFFFCA5A5), modifier = Modifier.size(14.dp))
+        Text("Retry", color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Icon(
+          imageVector = Icons.Rounded.Close,
+          contentDescription = "Cancel failed download",
+          tint = theme.textMuted,
+          modifier = Modifier.size(15.dp).clip(CircleShape).clickable(onClick = onCancel),
+        )
+      }
+      null -> {
         Icon(Icons.Rounded.Download, contentDescription = "Download", tint = theme.textPrimary, modifier = Modifier.size(15.dp))
         Text("Save", color = theme.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
       }

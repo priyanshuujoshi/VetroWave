@@ -721,6 +721,9 @@ fun YtmsApp(onThemeDarkChanged: (Boolean) -> Unit = {}) {
                     }
                   }
                 },
+                onPauseDownload = { videoId -> DownloadRepository.pauseDownload(context, videoId) },
+                onResumeDownload = { videoId -> DownloadRepository.resumeDownload(context, videoId) },
+                onCancelDownload = { videoId -> DownloadRepository.cancelDownload(context, videoId) },
                 onDeleteDownload = { videoId ->
                   scope.launch { DownloadRepository.removeDownload(context, videoId) }
                 },
@@ -800,8 +803,8 @@ fun YtmsApp(onThemeDarkChanged: (Boolean) -> Unit = {}) {
                   colors =
                     listOf(
                       Color.Transparent,
-                      themeVisuals.backdropStops.last().copy(alpha = 0.78f),
-                      themeVisuals.backdropStops.last().copy(alpha = 0.96f),
+                      themeVisuals.backdropStops.last().copy(alpha = 0.42f),
+                      themeVisuals.backdropStops.last().copy(alpha = 0.72f),
                     )
                 )
               )
@@ -889,14 +892,24 @@ fun YtmsApp(onThemeDarkChanged: (Boolean) -> Unit = {}) {
             related = relatedData,
             relatedLoading = relatedLoading,
             downloadEntry = dlEntry,
-            onDownloadOrDelete = {
-              if (dlEntry?.status == DownloadStatus.Completed) {
-                scope.launch { DownloadRepository.removeDownload(context, currentTrack.videoId) }
-              } else {
-                DownloadRepository.startDownload(context, currentTrack, customSettings.preferOpus)
-              }
+            onStartDownload = {
+              DownloadRepository.startDownload(context, currentTrack, customSettings.preferOpus)
+            },
+            onPauseDownload = {
+              DownloadRepository.pauseDownload(context, currentTrack.videoId)
+            },
+            onResumeDownload = {
+              DownloadRepository.resumeDownload(context, currentTrack.videoId)
+            },
+            onCancelDownload = {
+              DownloadRepository.cancelDownload(context, currentTrack.videoId)
+            },
+            onDeleteDownload = {
+              scope.launch { DownloadRepository.removeDownload(context, currentTrack.videoId) }
             },
             onSetVideoMode = { player.setVideoMode(it) },
+            onSetPlaybackSpeed = { player.setPlaybackSpeed(it) },
+            onSetVideoQuality = { player.setVideoQuality(it) },
             onToggleAutoplay = { enabled ->
               updateSettings(customSettings.copy(autoplay = enabled))
             },
@@ -973,8 +986,8 @@ private fun FloatingGlassNavBar(
           if (selected) {
             Brush.linearGradient(
               listOf(
-                theme.palette.primary.copy(alpha = 0.34f),
-                theme.palette.secondary.copy(alpha = 0.24f),
+                Color.White.copy(alpha = if (theme.isDark) 0.20f else 0.54f),
+                Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.24f),
               )
             )
           } else {
@@ -989,7 +1002,7 @@ private fun FloatingGlassNavBar(
               .background(pillBrush)
               .then(
                 if (selected) {
-                  Modifier.border(0.75.dp, theme.rowBorder, CircleShape)
+                  Modifier.border(0.9.dp, Color.White.copy(alpha = if (theme.isDark) 0.48f else 0.78f), CircleShape)
                 } else {
                   Modifier
                 }

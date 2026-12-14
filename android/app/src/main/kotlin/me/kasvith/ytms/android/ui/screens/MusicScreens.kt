@@ -1,5 +1,10 @@
 package me.kasvith.ytms.android.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +31,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -39,7 +46,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +57,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -359,6 +370,43 @@ fun SearchFeedScreen(
   onBrowseButtonClick: (BrowseButton) -> Unit,
 ) {
   val theme = LocalVetroTheme.current
+  val context = LocalContext.current
+  var voiceSearchError by remember { mutableStateOf<String?>(null) }
+
+  val speechLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      if (result.resultCode == Activity.RESULT_OK) {
+        val spoken =
+          result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+            ?.trim()
+        if (!spoken.isNullOrBlank()) {
+          voiceSearchError = null
+          onSelectFilter("songs")
+          onQueryChange(spoken)
+          onSubmitSearch(spoken)
+        }
+      }
+    }
+
+  fun launchVoiceSongSearch() {
+    val intent =
+      Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak or sing lyrics, song title, or artist")
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+      }
+    if (intent.resolveActivity(context.packageManager) != null) {
+      voiceSearchError = null
+      runCatching { speechLauncher.launch(intent) }.onFailure { err ->
+        voiceSearchError = err.message ?: "Unable to launch voice song search."
+      }
+    } else {
+      voiceSearchError = "Google Speech recognition is unavailable on this device. Type remembered lyrics above."
+    }
+  }
+
   Column(modifier = Modifier.fillMaxSize()) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -413,6 +461,12 @@ fun SearchFeedScreen(
               modifier = Modifier.size(20.dp).clickable { onQueryChange("") },
             )
           }
+          Icon(
+            imageVector = Icons.Rounded.GraphicEq,
+            contentDescription = "Voice & Lyrics Song Search",
+            tint = theme.palette.secondary,
+            modifier = Modifier.size(22.dp).clip(CircleShape).clickable { launchVoiceSongSearch() },
+          )
         }
       }
 
@@ -658,25 +712,80 @@ fun SearchFeedScreen(
         }
       } else {
         item {
-          LiquidGlassContainer(
-            shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Column(
-              modifier = Modifier.padding(20.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
+            LiquidGlassContainer(
+              shape = RoundedCornerShape(22.dp),
+              highlighted = true,
+              modifier = Modifier.fillMaxWidth().clickable { launchVoiceSongSearch() },
             ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                Box(
+                  modifier =
+                    Modifier
+                      .size(48.dp)
+                      .clip(CircleShape)
+                      .background(
+                        Brush.linearGradient(listOf(theme.palette.primary, theme.palette.secondary))
+                      ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = "Song Search",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                  )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Text(
+                    text = "Song Search · Voice & Lyrics",
+                    color = theme.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Text(
+                    text = "Tap to speak or sing a line of lyrics, title, or artist via Google Voice & YouTube Music.",
+                    color = theme.textSecondary,
+                    fontSize = 12.sp,
+                  )
+                }
+              }
+            }
+            if (voiceSearchError != null) {
               Text(
-                text = "Search YouTube Music",
-                color = theme.textPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
+                text = voiceSearchError ?: "",
+                color = Color(0xFFFCA5A5),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
               )
-              Text(
-                text = "Search any song, artist, album, playlist, podcast, or paste a youtube.com / youtu.be link directly.",
-                color = theme.textSecondary,
-                fontSize = 13.sp,
-              )
+            }
+            LiquidGlassContainer(
+              shape = RoundedCornerShape(22.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Text(
+                  text = "Search YouTube Music",
+                  color = theme.textPrimary,
+                  fontSize = 16.sp,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                  text = "Search any song, remembered lyrics, artist, album, podcast, or paste a youtube.com / youtu.be link directly.",
+                  color = theme.textSecondary,
+                  fontSize = 13.sp,
+                )
+              }
             }
           }
         }

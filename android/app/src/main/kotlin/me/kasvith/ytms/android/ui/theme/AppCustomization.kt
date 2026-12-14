@@ -46,6 +46,7 @@ data class ThemePalette(
   val secondary: Color,
   val deep: Color,
   val mode: ThemeMode,
+  val tertiary: Color = secondary,
 )
 
 data class ThemePreset(
@@ -53,10 +54,138 @@ data class ThemePreset(
   val name: String,
   val description: String,
   val palette: ThemePalette,
+  val isAura: Boolean = false,
 )
 
 val THEME_PRESETS: List<ThemePreset> =
   listOf(
+    // Curated Aura Gradient combinations from user palette
+    ThemePreset(
+      id = "aurora-ember",
+      name = "Ember Spectrum",
+      description = "Obsidian black pierced by ember orange, cobalt indigo & crimson horizon",
+      palette =
+        ThemePalette(
+          primary = Color(0xFFF97316),
+          secondary = Color(0xFF4F46E5),
+          deep = Color(0xFF060405),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFF528B6F),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "arctic-horizon",
+      name = "Arctic Horizon",
+      description = "Midnight black melting into royal sapphire & seafoam aurora mint",
+      palette =
+        ThemePalette(
+          primary = Color(0xFF0EA5E9),
+          secondary = Color(0xFF5EEAD4),
+          deep = Color(0xFF040914),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFF1D4ED8),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "cobalt-cloud",
+      name = "Cobalt Cloud",
+      description = "Electric royal blue swirling across bright icy morning mist",
+      palette =
+        ThemePalette(
+          primary = Color(0xFF0044E5),
+          secondary = Color(0xFF60A5FA),
+          deep = Color(0xFFDBEAFE),
+          mode = ThemeMode.Light,
+          tertiary = Color(0xFF2563EB),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "neon-prism",
+      name = "Neon Prism",
+      description = "Chartreuse lime & electric purple glowing out of dark twilight",
+      palette =
+        ThemePalette(
+          primary = Color(0xFF8B5CF6),
+          secondary = Color(0xFF84CC16),
+          deep = Color(0xFF0D0E18),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFF6D28D9),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "prismatic-mist",
+      name = "Prismatic Mist",
+      description = "Muted sage-teal, rust amber & twilight cobalt blend",
+      palette =
+        ThemePalette(
+          primary = Color(0xFFEA580C),
+          secondary = Color(0xFF64B596),
+          deep = Color(0xFF0B0E17),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFF2563EB),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "indigo-sunset",
+      name = "Indigo Sunset",
+      description = "Deep cobalt blue through orchid violet into warm peach amber",
+      palette =
+        ThemePalette(
+          primary = Color(0xFFFB923C),
+          secondary = Color(0xFF818CF8),
+          deep = Color(0xFF0A1445),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFFA855F7),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "solar-eclipse",
+      name = "Solar Eclipse",
+      description = "Obsidian sky igniting into violet, tangerine & sunlit gold",
+      palette =
+        ThemePalette(
+          primary = Color(0xFFF97316),
+          secondary = Color(0xFFFACC15),
+          deep = Color(0xFF140724),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFF7E22CE),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "prism-ridges",
+      name = "Prism Ridges",
+      description = "Ultramarine wave ridges fading through emerald into fiery crimson gold",
+      palette =
+        ThemePalette(
+          primary = Color(0xFFDC2626),
+          secondary = Color(0xFF0044FF),
+          deep = Color(0xFF080D1F),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFFF59E0B),
+        ),
+      isAura = true,
+    ),
+    ThemePreset(
+      id = "citrine-ocean",
+      name = "Citrine Ocean",
+      description = "Sunlit gold cresting over emerald teal & deep cerulean night",
+      palette =
+        ThemePalette(
+          primary = Color(0xFFFACC15),
+          secondary = Color(0xFF0284C7),
+          deep = Color(0xFF061626),
+          mode = ThemeMode.Dark,
+          tertiary = Color(0xFF10B981),
+        ),
+      isAura = true,
+    ),
     ThemePreset(
       id = "vetrowave-classic",
       name = "VetroWave Classic",
@@ -151,15 +280,15 @@ val THEME_PRESETS: List<ThemePreset> =
 
 @Serializable
 data class AppCustomSettings(
-  val presetId: String = "vetrowave-classic",
+  val presetId: String = "aurora-ember",
   val followAlbumArt: Boolean = false,
   val customPrimaryArgb: Long = 0xFFFF3B30,
   val customSecondaryArgb: Long = 0xFF38BDF8,
   val customDeepArgb: Long = 0xFF0D2244,
   val customModeIsDark: Boolean = true,
-  val glassMode: String = "frosted",
+  val glassMode: String = "clear",
   val glassClarity: Int = 88, // 0..100
-  val glassOpacity: Int = 28, // 0..100
+  val glassOpacity: Int = 20, // 0..100
   val playerBarStyle: String = "floating",
   val lyricsSource: String = "auto",
   val lyricsTextSize: String = "medium",
@@ -241,35 +370,35 @@ data class ResolvedThemeVisuals(
           borderAlpha = if (isDark) 0.16f else 0.14f
         }
         GlassMode.Clear -> {
-          fillTop = (0.10f + opacity * 0.22f).coerceIn(0.08f, 0.34f)
-          fillBottom = (0.05f + opacity * 0.12f).coerceIn(0.04f, 0.22f)
-          borderAlpha = (0.28f + clarity * 0.34f).coerceIn(0.24f, 0.65f)
+          fillTop = (0.07f + opacity * 0.14f).coerceIn(0.05f, 0.22f)
+          fillBottom = (0.02f + opacity * 0.06f).coerceIn(0.01f, 0.10f)
+          borderAlpha = (0.34f + clarity * 0.36f).coerceIn(0.28f, 0.72f)
         }
         GlassMode.Frosted -> {
-          fillTop = (0.14f + opacity * 0.42f).coerceIn(0.14f, 0.62f)
-          fillBottom = (0.09f + opacity * 0.28f).coerceIn(0.08f, 0.44f)
-          borderAlpha = (0.22f + clarity * 0.30f).coerceIn(0.20f, 0.55f)
+          fillTop = (0.12f + opacity * 0.28f).coerceIn(0.10f, 0.42f)
+          fillBottom = (0.05f + opacity * 0.16f).coerceIn(0.04f, 0.24f)
+          borderAlpha = (0.26f + clarity * 0.32f).coerceIn(0.22f, 0.60f)
         }
       }
 
       val surfaceTint =
         if (mode == GlassMode.Off) {
-          if (isDark) Color(0xFF131926) else Color(0xFFFFFFFF)
+          if (isDark) Color(0xFF13161E) else Color(0xFFFFFFFF)
         } else {
           Color.White
         }
 
-      val dockAlpha =
-        when (mode) {
-          GlassMode.Off -> 0.98f
-          GlassMode.Clear -> (0.76f + opacity * 0.16f).coerceIn(0.74f, 0.92f)
-          GlassMode.Frosted -> (0.84f + opacity * 0.12f).coerceIn(0.82f, 0.96f)
-        }
+      // Keep glass docks strictly neutral (never tinted with theme colors)
       val dockBaseColor =
-        if (isDark) {
-          blendColor(Color(0xFF070B16), palette.deep, 0.35f).copy(alpha = dockAlpha)
-        } else {
-          blendColor(Color(0xFFF8FAFC), palette.deep, 0.22f).copy(alpha = dockAlpha)
+        when {
+          mode == GlassMode.Off && isDark -> Color(0xFF10131A).copy(alpha = 0.97f)
+          mode == GlassMode.Off && !isDark -> Color(0xFFF8FAFC).copy(alpha = 0.97f)
+          mode == GlassMode.Clear && isDark ->
+            Color.Black.copy(alpha = (0.24f + opacity * 0.14f).coerceIn(0.20f, 0.40f))
+          mode == GlassMode.Clear && !isDark ->
+            Color.White.copy(alpha = (0.22f + opacity * 0.16f).coerceIn(0.18f, 0.42f))
+          isDark -> Color.Black.copy(alpha = (0.42f + opacity * 0.18f).coerceIn(0.38f, 0.64f))
+          else -> Color.White.copy(alpha = (0.44f + opacity * 0.22f).coerceIn(0.40f, 0.68f))
         }
 
       val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
@@ -278,15 +407,19 @@ data class ResolvedThemeVisuals(
 
       val rowBg =
         when {
-          mode == GlassMode.Off && isDark -> Color(0xFF171E2E)
+          mode == GlassMode.Off && isDark -> Color(0xFF14161D)
           mode == GlassMode.Off && !isDark -> Color(0xFFF8FAFC)
-          isDark -> Color(0xFF0C1426).copy(alpha = (0.48f + opacity * 0.28f).coerceIn(0.45f, 0.78f))
-          else -> Color.White.copy(alpha = (0.58f + opacity * 0.28f).coerceIn(0.55f, 0.88f))
+          mode == GlassMode.Clear && isDark ->
+            Color.White.copy(alpha = (0.04f + opacity * 0.08f).coerceIn(0.03f, 0.14f))
+          mode == GlassMode.Clear && !isDark ->
+            Color.White.copy(alpha = (0.24f + opacity * 0.18f).coerceIn(0.20f, 0.46f))
+          isDark -> Color.Black.copy(alpha = (0.26f + opacity * 0.20f).coerceIn(0.22f, 0.50f))
+          else -> Color.White.copy(alpha = (0.44f + opacity * 0.24f).coerceIn(0.40f, 0.72f))
         }
 
       val rowBorder =
         if (isDark) Color.White.copy(alpha = borderAlpha * 0.42f)
-        else Color(0xFF94A3B8).copy(alpha = 0.28f)
+        else Color.White.copy(alpha = 0.62f)
 
       val stops =
         if (isDark) {

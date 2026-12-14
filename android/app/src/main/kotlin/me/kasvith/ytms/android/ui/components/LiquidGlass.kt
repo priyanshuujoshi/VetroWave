@@ -39,7 +39,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -86,9 +89,6 @@ object YtmsColors {
 
 @Composable
 fun VetroWaveMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
-  val theme = LocalVetroTheme.current
-  val primary = theme.palette.primary
-  val secondary = theme.palette.secondary
   Canvas(modifier = modifier.size(size)) {
     val w = this.size.width
     val h = this.size.height
@@ -100,7 +100,7 @@ fun VetroWaveMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
       }
     drawPath(
       path = leftPath,
-      brush = Brush.linearGradient(listOf(secondary, Color(0xFF6366F1))),
+      brush = Brush.linearGradient(listOf(Color(0xFF818CF8), Color(0xFF4F46E5), Color(0xFF6EE7B7))),
       style = Stroke(width = w * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 
@@ -111,12 +111,12 @@ fun VetroWaveMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
       }
     drawPath(
       path = rightPath,
-      brush = Brush.linearGradient(listOf(primary, Color(0xFFA855F7))),
+      brush = Brush.linearGradient(listOf(Color(0xFFFBBF24), Color(0xFFF97316), Color(0xFFDC2626))),
       style = Stroke(width = w * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 
     drawCircle(
-      color = Color.White,
+      color = Color(0xFFFDBA74),
       radius = w * 0.09f,
       center = Offset(w * 0.50f, h * 0.27f),
     )
@@ -135,29 +135,41 @@ fun LiquidGlassBackdrop(
   val stop3 by animateColorAsState(theme.backdropStops[3], tween(480), label = "stop3")
   val primary by animateColorAsState(theme.palette.primary, tween(480), label = "primary")
   val secondary by animateColorAsState(theme.palette.secondary, tween(480), label = "secondary")
+  val tertiary by animateColorAsState(theme.palette.tertiary, tween(480), label = "tertiary")
 
   val vertical = Brush.verticalGradient(colors = listOf(stop0, stop1, stop2, stop3))
-  val topLeftGlow =
+  val topRightBloom =
     Brush.radialGradient(
       colors =
         listOf(
-          secondary.copy(alpha = if (theme.isDark) 0.28f else 0.34f),
-          secondary.copy(alpha = 0.08f),
+          primary.copy(alpha = if (theme.isDark) 0.34f else 0.32f),
+          primary.copy(alpha = 0.09f),
           Color.Transparent,
         ),
-      center = Offset(180f, 120f),
-      radius = 900f,
+      center = Offset(940f, 140f),
+      radius = 880f,
     )
-  val bottomRightGlow =
+  val midLeftBloom =
     Brush.radialGradient(
       colors =
         listOf(
-          primary.copy(alpha = if (theme.isDark) 0.18f else 0.20f),
-          primary.copy(alpha = 0.05f),
+          secondary.copy(alpha = if (theme.isDark) 0.32f else 0.38f),
+          tertiary.copy(alpha = if (theme.isDark) 0.14f else 0.16f),
           Color.Transparent,
         ),
-      center = Offset(920f, 1750f),
-      radius = 850f,
+      center = Offset(160f, 820f),
+      radius = 920f,
+    )
+  val bottomHorizonBloom =
+    Brush.radialGradient(
+      colors =
+        listOf(
+          primary.copy(alpha = if (theme.isDark) 0.28f else 0.24f),
+          tertiary.copy(alpha = 0.10f),
+          Color.Transparent,
+        ),
+      center = Offset(580f, 1860f),
+      radius = 960f,
     )
 
   Box(
@@ -165,8 +177,9 @@ fun LiquidGlassBackdrop(
       modifier
         .fillMaxSize()
         .background(vertical)
-        .background(topLeftGlow)
-        .background(bottomRightGlow),
+        .background(topRightBloom)
+        .background(midLeftBloom)
+        .background(bottomHorizonBloom),
     content = content,
   )
 }
@@ -187,14 +200,14 @@ fun LiquidGlassContainer(
 
   val fill =
     if (theme.glassMode == GlassMode.Off) {
-      Brush.linearGradient(colors = listOf(tintBase, blendColor(tintBase, theme.palette.deep, 0.18f)))
+      Brush.linearGradient(colors = listOf(tintBase, blendColor(tintBase, Color(0xFF0B0D13), 0.18f)))
     } else if (highlighted) {
       Brush.linearGradient(
         colors =
           listOf(
-            tintBase.copy(alpha = (topAlpha * 0.9f).coerceAtMost(0.42f)),
-            theme.palette.secondary.copy(alpha = (botAlpha * 0.7f).coerceAtMost(0.24f)),
-            theme.palette.primary.copy(alpha = (botAlpha * 0.45f).coerceAtMost(0.18f)),
+            Color.White.copy(alpha = topAlpha),
+            Color.White.copy(alpha = topAlpha * 0.35f),
+            Color.White.copy(alpha = botAlpha),
           ),
         start = Offset.Zero,
         end = Offset(700f, 700f),
@@ -203,9 +216,9 @@ fun LiquidGlassContainer(
       Brush.linearGradient(
         colors =
           listOf(
-            tintBase.copy(alpha = (topAlpha * 0.85f).coerceAtMost(0.45f)),
-            tintBase.copy(alpha = (botAlpha * 0.7f).coerceAtMost(0.32f)),
-            theme.palette.secondary.copy(alpha = (botAlpha * 0.4f).coerceAtMost(0.16f)),
+            Color.White.copy(alpha = topAlpha * 0.88f),
+            Color.White.copy(alpha = botAlpha * 0.45f),
+            Color.White.copy(alpha = topAlpha * 0.30f),
           ),
         start = Offset.Zero,
         end = Offset(700f, 700f),
@@ -219,21 +232,23 @@ fun LiquidGlassContainer(
       Brush.linearGradient(
         colors =
           listOf(
-            Color.White.copy(alpha = (strokeAlpha * 1.25f).coerceAtMost(0.85f)),
-            theme.palette.secondary.copy(alpha = strokeAlpha * 0.65f),
-            theme.palette.primary.copy(alpha = strokeAlpha * 0.75f),
+            Color.White.copy(alpha = (strokeAlpha * 1.25f).coerceAtMost(0.92f)),
+            Color.White.copy(alpha = strokeAlpha * 0.20f),
+            Color.White.copy(alpha = strokeAlpha * 0.78f),
           )
       )
     } else {
       Brush.linearGradient(
         colors =
           listOf(
-            Color.White.copy(alpha = strokeAlpha * 0.9f),
-            Color.White.copy(alpha = strokeAlpha * 0.25f),
-            theme.palette.secondary.copy(alpha = strokeAlpha * 0.5f),
+            Color.White.copy(alpha = (strokeAlpha * 0.98f).coerceAtMost(0.86f)),
+            Color.White.copy(alpha = strokeAlpha * 0.16f),
+            Color.White.copy(alpha = strokeAlpha * 0.62f),
           )
       )
     }
+
+  val isCircular = shape == CircleShape
 
   Box(
     modifier =
@@ -241,7 +256,54 @@ fun LiquidGlassContainer(
         .clip(shape)
         .then(if (elevatedDock) Modifier.background(theme.dockBaseColor) else Modifier)
         .background(fill)
-        .border(1.dp, stroke, shape),
+        .then(
+          if (theme.glassMode != GlassMode.Off) {
+            Modifier.drawWithContent {
+              drawContent()
+              // iOS 26/27 convex meniscus optical specular sheen + crisp inner lens rim (colorless)
+              val w = size.width
+              val h = size.height
+              val r = if (isCircular) minOf(w, h) * 0.5f else 24.dp.toPx().coerceAtMost(minOf(w, h) * 0.5f)
+              val meniscusBrush =
+                Brush.verticalGradient(
+                  colors =
+                    listOf(
+                      Color.White.copy(alpha = (topAlpha * 0.85f).coerceAtMost(0.24f)),
+                      Color.Transparent,
+                    ),
+                  startY = 0f,
+                  endY = h * 0.42f,
+                )
+              drawRoundRect(
+                brush = meniscusBrush,
+                topLeft = Offset(1f, 1f),
+                size = Size((w - 2f).coerceAtLeast(0f), (h * 0.44f).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(r, r),
+              )
+              val innerShadowBrush =
+                Brush.linearGradient(
+                  colors =
+                    listOf(
+                      Color.White.copy(alpha = (strokeAlpha * 0.24f).coerceAtMost(0.22f)),
+                      Color.Transparent,
+                      Color.Black.copy(alpha = if (theme.isDark) 0.24f else 0.06f),
+                    ),
+                  start = Offset.Zero,
+                  end = Offset(w, h),
+                )
+              drawRoundRect(
+                brush = innerShadowBrush,
+                topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
+                size = Size((w - 4.dp.toPx()).coerceAtLeast(0f), (h - 4.dp.toPx()).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius((r - 2.dp.toPx()).coerceAtLeast(0f), (r - 2.dp.toPx()).coerceAtLeast(0f)),
+                style = Stroke(width = 1.dp.toPx()),
+              )
+            }
+          } else {
+            Modifier
+          }
+        )
+        .border(1.1.dp, stroke, shape),
     content = content,
   )
 }

@@ -182,16 +182,32 @@ fun AppearanceSettingsDialog(
               }
 
               Text(
-                text = "Dark & Light Themes",
+                text = "Aura Gradient Themes",
                 color = theme.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
               )
 
-              val darkPresets = THEME_PRESETS.filter { it.palette.mode == ThemeMode.Dark }
-              val lightPresets = THEME_PRESETS.filter { it.palette.mode == ThemeMode.Light }
+              val auraPresets = THEME_PRESETS.filter { it.isAura }
+              val darkPresets = THEME_PRESETS.filter { !it.isAura && it.palette.mode == ThemeMode.Dark }
+              val lightPresets = THEME_PRESETS.filter { !it.isAura && it.palette.mode == ThemeMode.Light }
 
-              Text(text = "Dark", color = theme.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+              ) {
+                items(auraPresets) { preset ->
+                  PresetSwatchCard(
+                    preset = preset,
+                    selected = settings.presetId == preset.id && !settings.followAlbumArt,
+                    onClick = {
+                      onUpdate(settings.copy(presetId = preset.id, followAlbumArt = false))
+                    },
+                  )
+                }
+              }
+
+              Text(text = "Classic Dark", color = theme.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
               LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 2.dp),
@@ -446,7 +462,7 @@ private fun PresetSwatchCard(
   val borderColor = if (selected) theme.palette.primary else theme.rowBorder
   val swatchBrush =
     Brush.linearGradient(
-      colors = listOf(preset.palette.deep, preset.palette.secondary, preset.palette.primary)
+      colors = listOf(preset.palette.deep, preset.palette.secondary, preset.palette.tertiary, preset.palette.primary)
     )
 
   Column(
