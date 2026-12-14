@@ -825,7 +825,7 @@ fun AccountSheetDialog(
                 fontWeight = FontWeight.SemiBold,
               )
               Text(
-                text = "Native Jetpack Compose + Media3 + Rust Core. Built from open-source MIT ytms protocol research by Kasvith and bundled yt-dlp/ejs solver.",
+                text = "Built by Priya & Antigravity. Native Jetpack Compose, Media3, and Rust Core (MIT & third-party open-source notices included in source).",
                 color = theme.textSecondary,
                 fontSize = 12.sp,
               )

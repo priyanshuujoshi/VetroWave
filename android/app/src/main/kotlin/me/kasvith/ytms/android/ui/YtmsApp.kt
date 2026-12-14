@@ -528,7 +528,7 @@ fun YtmsApp(onThemeDarkChanged: (Boolean) -> Unit = {}) {
     }
   }
 
-  val bottomPadding = if (playbackState.currentTrack != null) 164.dp else 94.dp
+  val bottomPadding = if (playbackState.currentTrack != null) 182.dp else 108.dp
 
   CompositionLocalProvider(LocalVetroTheme provides themeVisuals) {
     LiquidGlassBackdrop {
@@ -789,18 +789,30 @@ fun YtmsApp(onThemeDarkChanged: (Boolean) -> Unit = {}) {
           }
         }
 
-        // Floating Liquid Glass dock (Mini Player + Bottom Navigation Bar)
+        // Floating Liquid Glass dock (Mini Player + Bottom Navigation Bar) with legibility fade scrim
         Column(
           modifier =
             Modifier
               .align(Alignment.BottomCenter)
+              .fillMaxWidth()
+              .background(
+                Brush.verticalGradient(
+                  colors =
+                    listOf(
+                      Color.Transparent,
+                      themeVisuals.backdropStops.last().copy(alpha = 0.78f),
+                      themeVisuals.backdropStops.last().copy(alpha = 0.96f),
+                    )
+                )
+              )
               .windowInsetsPadding(WindowInsets.navigationBars)
-              .padding(horizontal = 16.dp, vertical = 10.dp),
+              .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           if (playbackState.errorMessage != null) {
             LiquidGlassContainer(
               shape = CircleShape,
+              elevatedDock = true,
               modifier = Modifier.fillMaxWidth().clickable { player.clearError() },
             ) {
               Text(
@@ -949,7 +961,7 @@ private fun FloatingGlassNavBar(
   onSelectTab: (TopTab) -> Unit,
 ) {
   val theme = LocalVetroTheme.current
-  LiquidGlassContainer(shape = CircleShape, highlighted = false) {
+  LiquidGlassContainer(shape = CircleShape, highlighted = false, elevatedDock = true) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceEvenly,

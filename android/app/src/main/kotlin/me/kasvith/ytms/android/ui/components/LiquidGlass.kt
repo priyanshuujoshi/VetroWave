@@ -176,6 +176,7 @@ fun LiquidGlassContainer(
   modifier: Modifier = Modifier,
   shape: Shape = RoundedCornerShape(24.dp),
   highlighted: Boolean = false,
+  elevatedDock: Boolean = false,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val theme = LocalVetroTheme.current
@@ -191,9 +192,9 @@ fun LiquidGlassContainer(
       Brush.linearGradient(
         colors =
           listOf(
-            tintBase.copy(alpha = (topAlpha * 1.2f).coerceAtMost(0.86f)),
-            theme.palette.secondary.copy(alpha = (botAlpha * 0.9f).coerceAtMost(0.32f)),
-            theme.palette.primary.copy(alpha = (botAlpha * 0.55f).coerceAtMost(0.24f)),
+            tintBase.copy(alpha = (topAlpha * 0.9f).coerceAtMost(0.42f)),
+            theme.palette.secondary.copy(alpha = (botAlpha * 0.7f).coerceAtMost(0.24f)),
+            theme.palette.primary.copy(alpha = (botAlpha * 0.45f).coerceAtMost(0.18f)),
           ),
         start = Offset.Zero,
         end = Offset(700f, 700f),
@@ -202,9 +203,9 @@ fun LiquidGlassContainer(
       Brush.linearGradient(
         colors =
           listOf(
-            tintBase.copy(alpha = topAlpha),
-            tintBase.copy(alpha = botAlpha),
-            theme.palette.secondary.copy(alpha = (botAlpha * 0.5f).coerceAtMost(0.20f)),
+            tintBase.copy(alpha = (topAlpha * 0.85f).coerceAtMost(0.45f)),
+            tintBase.copy(alpha = (botAlpha * 0.7f).coerceAtMost(0.32f)),
+            theme.palette.secondary.copy(alpha = (botAlpha * 0.4f).coerceAtMost(0.16f)),
           ),
         start = Offset.Zero,
         end = Offset(700f, 700f),
@@ -218,24 +219,29 @@ fun LiquidGlassContainer(
       Brush.linearGradient(
         colors =
           listOf(
-            Color.White.copy(alpha = (strokeAlpha * 1.35f).coerceAtMost(0.9f)),
-            theme.palette.secondary.copy(alpha = strokeAlpha * 0.7f),
-            theme.palette.primary.copy(alpha = strokeAlpha * 0.8f),
+            Color.White.copy(alpha = (strokeAlpha * 1.25f).coerceAtMost(0.85f)),
+            theme.palette.secondary.copy(alpha = strokeAlpha * 0.65f),
+            theme.palette.primary.copy(alpha = strokeAlpha * 0.75f),
           )
       )
     } else {
       Brush.linearGradient(
         colors =
           listOf(
-            Color.White.copy(alpha = strokeAlpha),
+            Color.White.copy(alpha = strokeAlpha * 0.9f),
             Color.White.copy(alpha = strokeAlpha * 0.25f),
-            theme.palette.secondary.copy(alpha = strokeAlpha * 0.55f),
+            theme.palette.secondary.copy(alpha = strokeAlpha * 0.5f),
           )
       )
     }
 
   Box(
-    modifier = modifier.clip(shape).background(fill).border(1.dp, stroke, shape),
+    modifier =
+      modifier
+        .clip(shape)
+        .then(if (elevatedDock) Modifier.background(theme.dockBaseColor) else Modifier)
+        .background(fill)
+        .border(1.dp, stroke, shape),
     content = content,
   )
 }
@@ -340,8 +346,12 @@ fun TrackListRow(
   modifier: Modifier = Modifier,
 ) {
   val theme = LocalVetroTheme.current
-  val bgColor = if (isPlayingNow) theme.palette.primary.copy(alpha = 0.22f) else theme.rowBg
-  val borderColor = if (isPlayingNow) theme.palette.primary.copy(alpha = 0.55f) else theme.rowBorder
+  val bgColor =
+    if (isPlayingNow) theme.palette.primary.copy(alpha = if (theme.isDark) 0.30f else 0.20f)
+    else theme.rowBg
+  val borderColor =
+    if (isPlayingNow) theme.palette.primary.copy(alpha = 0.85f)
+    else theme.rowBorder
 
   Row(
     modifier =
@@ -349,7 +359,7 @@ fun TrackListRow(
         .fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
         .background(bgColor)
-        .border(0.75.dp, borderColor, RoundedCornerShape(16.dp))
+        .border(if (isPlayingNow) 1.25.dp else 0.75.dp, borderColor, RoundedCornerShape(16.dp))
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -357,10 +367,10 @@ fun TrackListRow(
   ) {
     if (index != null) {
       Text(
-        text = index.toString(),
+        text = if (isPlayingNow) "▶" else index.toString(),
         color = if (isPlayingNow) theme.palette.primary else theme.textMuted,
         fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         modifier = Modifier.width(22.dp),
       )
     }
@@ -378,17 +388,28 @@ fun TrackListRow(
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
           text = track.title,
           color = if (isPlayingNow) theme.palette.primary else theme.textPrimary,
           fontSize = 14.sp,
-          fontWeight = FontWeight.SemiBold,
+          fontWeight = if (isPlayingNow) FontWeight.Bold else FontWeight.SemiBold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f, fill = false),
         )
+        if (isPlayingNow) {
+          Box(
+            modifier =
+              Modifier
+                .clip(CircleShape)
+                .background(theme.palette.primary)
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+          ) {
+            Text("PLAYING", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+          }
+        }
         if (track.isExplicit) {
           Icon(
             imageVector = Icons.Rounded.Explicit,
@@ -516,7 +537,7 @@ fun ShelfView(
           modifier = Modifier.padding(horizontal = 16.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          allTracks.take(8).forEachIndexed { idx, track ->
+          allTracks.take(16).forEachIndexed { idx, track ->
             TrackListRow(
               track = track,
               index = idx + 1,

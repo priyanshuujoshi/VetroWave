@@ -141,6 +141,7 @@ fun FloatingGlassMiniPlayer(
   LiquidGlassContainer(
     shape = shape,
     highlighted = true,
+    elevatedDock = true,
     modifier = modifier.fillMaxWidth().clickable(onClick = onExpand),
   ) {
     Column {

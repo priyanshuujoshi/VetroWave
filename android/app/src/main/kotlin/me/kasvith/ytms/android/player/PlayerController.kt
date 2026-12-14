@@ -415,6 +415,24 @@ class PlayerController private constructor(private val appContext: Context) {
     _state.update { it.copy(errorMessage = null) }
   }
 
+  fun stopOnAppClosed() {
+    resolveJob?.cancel()
+    watchNextJob?.cancel()
+    trackingJob?.cancel()
+    stopTicker()
+    mediaController?.run {
+      playWhenReady = false
+      stop()
+    }
+    _state.update {
+      it.copy(
+        isPlaying = false,
+        isBuffering = false,
+        isResolvingStream = false,
+      )
+    }
+  }
+
   private fun startTicker() {
     tickerJob?.cancel()
     tickerJob =

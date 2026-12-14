@@ -120,10 +120,14 @@ class PlaybackService : MediaSessionService() {
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
   override fun onTaskRemoved(rootIntent: Intent?) {
-    val player = mediaSession?.player
-    if (player == null || !player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
-      stopSelf()
+    PlayerController.get(this).stopOnAppClosed()
+    mediaSession?.player?.run {
+      playWhenReady = false
+      stop()
     }
+    stopForeground(STOP_FOREGROUND_REMOVE)
+    stopSelf()
+    super.onTaskRemoved(rootIntent)
   }
 
   override fun onDestroy() {

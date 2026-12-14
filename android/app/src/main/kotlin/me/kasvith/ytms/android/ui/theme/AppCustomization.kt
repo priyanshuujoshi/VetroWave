@@ -218,6 +218,7 @@ data class ResolvedThemeVisuals(
   val textSecondary: Color,
   val textMuted: Color,
   val surfaceTint: Color,
+  val dockBaseColor: Color,
   val rowBg: Color,
   val rowBorder: Color,
   val backdropStops: List<Color>,
@@ -237,16 +238,16 @@ data class ResolvedThemeVisuals(
         GlassMode.Off -> {
           fillTop = 0.96f
           fillBottom = 0.94f
-          borderAlpha = if (isDark) 0.14f else 0.12f
+          borderAlpha = if (isDark) 0.16f else 0.14f
         }
         GlassMode.Clear -> {
-          fillTop = (0.08f + opacity * 0.24f).coerceIn(0.06f, 0.34f)
-          fillBottom = (0.04f + opacity * 0.12f).coerceIn(0.03f, 0.22f)
+          fillTop = (0.10f + opacity * 0.22f).coerceIn(0.08f, 0.34f)
+          fillBottom = (0.05f + opacity * 0.12f).coerceIn(0.04f, 0.22f)
           borderAlpha = (0.28f + clarity * 0.34f).coerceIn(0.24f, 0.65f)
         }
         GlassMode.Frosted -> {
-          fillTop = (0.14f + opacity * 0.48f).coerceIn(0.14f, 0.68f)
-          fillBottom = (0.09f + opacity * 0.32f).coerceIn(0.08f, 0.50f)
+          fillTop = (0.14f + opacity * 0.42f).coerceIn(0.14f, 0.62f)
+          fillBottom = (0.09f + opacity * 0.28f).coerceIn(0.08f, 0.44f)
           borderAlpha = (0.22f + clarity * 0.30f).coerceIn(0.20f, 0.55f)
         }
       }
@@ -255,23 +256,36 @@ data class ResolvedThemeVisuals(
         if (mode == GlassMode.Off) {
           if (isDark) Color(0xFF131926) else Color(0xFFFFFFFF)
         } else {
-          if (isDark) Color.White else Color.White
+          Color.White
+        }
+
+      val dockAlpha =
+        when (mode) {
+          GlassMode.Off -> 0.98f
+          GlassMode.Clear -> (0.76f + opacity * 0.16f).coerceIn(0.74f, 0.92f)
+          GlassMode.Frosted -> (0.84f + opacity * 0.12f).coerceIn(0.82f, 0.96f)
+        }
+      val dockBaseColor =
+        if (isDark) {
+          blendColor(Color(0xFF070B16), palette.deep, 0.35f).copy(alpha = dockAlpha)
+        } else {
+          blendColor(Color(0xFFF8FAFC), palette.deep, 0.22f).copy(alpha = dockAlpha)
         }
 
       val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-      val textSecondary = if (isDark) Color(0xC7E2E8F0) else Color(0xCC334155)
-      val textMuted = if (isDark) Color(0x8A94A3B8) else Color(0x9964748B)
+      val textSecondary = if (isDark) Color(0xD9E2E8F0) else Color(0xD9334155)
+      val textMuted = if (isDark) Color(0x9E94A3B8) else Color(0xA664748B)
 
       val rowBg =
         when {
           mode == GlassMode.Off && isDark -> Color(0xFF171E2E)
           mode == GlassMode.Off && !isDark -> Color(0xFFF8FAFC)
-          isDark -> Color.White.copy(alpha = (fillBottom * 0.72f).coerceIn(0.05f, 0.24f))
-          else -> Color.White.copy(alpha = (0.46f + opacity * 0.36f).coerceIn(0.42f, 0.85f))
+          isDark -> Color(0xFF0C1426).copy(alpha = (0.48f + opacity * 0.28f).coerceIn(0.45f, 0.78f))
+          else -> Color.White.copy(alpha = (0.58f + opacity * 0.28f).coerceIn(0.55f, 0.88f))
         }
 
       val rowBorder =
-        if (isDark) Color.White.copy(alpha = borderAlpha * 0.45f)
+        if (isDark) Color.White.copy(alpha = borderAlpha * 0.42f)
         else Color(0xFF94A3B8).copy(alpha = 0.28f)
 
       val stops =
@@ -303,6 +317,7 @@ data class ResolvedThemeVisuals(
         textSecondary = textSecondary,
         textMuted = textMuted,
         surfaceTint = surfaceTint,
+        dockBaseColor = dockBaseColor,
         rowBg = rowBg,
         rowBorder = rowBorder,
         backdropStops = stops,
