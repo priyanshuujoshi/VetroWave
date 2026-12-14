@@ -64,7 +64,7 @@ Every surface, transition, and control was iterated around three design goals:
   </tr>
   <tr>
     <td align="center" width="25%">
-      <img src="screenshots/now_playing.png" alt="Now Playing Screen" width="220" /><br />
+      <img src="screenshots/now-playing.png" alt="Now Playing Screen" width="220" /><br />
       <b>Now Playing</b><br />
       <sub>Sculpted 3D Play/Pause crystal sphere, dynamic colors &amp; Up Next queue sheet</sub>
     </td>
