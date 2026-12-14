@@ -72,4 +72,54 @@ class YtmModelsTest {
     assertEquals("0:00", formatMillis(0L))
     assertEquals("2:05", formatMillis(125_000L))
   }
+
+  @Test
+  fun accountAndHistory_deserializeFromRustPayloads() {
+    val accountJson =
+      """
+      {
+        "info": {
+          "name": "Priya",
+          "handle": "@priya",
+          "photo": "https://example.com/p.jpg",
+          "isPremium": true
+        },
+        "accounts": {
+          "accountId": "1001",
+          "channels": [
+            { "pageId": "pg1", "name": "Priya", "handle": "@priya" }
+          ]
+        }
+      }
+      """.trimIndent()
+    val bundle = json.decodeFromString(AccountBundle.serializer(), accountJson)
+    assertEquals("Priya", bundle.info.name)
+    assertEquals(true, bundle.info.isPremium)
+    assertEquals("pg1", bundle.accounts.channels.first().pageId)
+
+    val historyJson =
+      """
+      [
+        {
+          "title": "Today",
+          "items": [
+            {
+              "track": {
+                "videoId": "vid1",
+                "title": "Midnight City",
+                "artists": [],
+                "thumbnails": [],
+                "isExplicit": false,
+                "isVideo": false
+              },
+              "feedbackToken": "fb_tok_1"
+            }
+          ]
+        }
+      ]
+      """.trimIndent()
+    val sections = json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(HistorySection.serializer()), historyJson)
+    assertEquals("Today", sections.first().title)
+    assertEquals("fb_tok_1", sections.first().items.first().feedbackToken)
+  }
 }

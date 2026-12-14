@@ -239,6 +239,12 @@ data class SearchSuggestions(
 )
 
 @Serializable
+data class PlaybackTracking(
+  val playbackUrl: String = "",
+  val watchtimeUrl: String? = null,
+)
+
+@Serializable
 data class ResolvedStream(
   val url: String = "",
   val hlsUrl: String? = null,
@@ -252,6 +258,61 @@ data class ResolvedStream(
   val loudnessDb: Double? = null,
   val expiresAt: Long? = null,
   val userAgent: String = "",
+  val tracking: PlaybackTracking? = null,
+)
+
+@Serializable
+data class AccountInfo(
+  val name: String = "",
+  val handle: String? = null,
+  val photo: String? = null,
+  val isPremium: Boolean? = null,
+)
+
+@Serializable
+data class BrandChannel(
+  val pageId: String = "",
+  val name: String = "",
+  val handle: String? = null,
+  val photo: String? = null,
+)
+
+@Serializable
+data class AccountList(
+  val accountId: String? = null,
+  val channels: List<BrandChannel> = emptyList(),
+)
+
+@Serializable
+data class AccountBundle(
+  val info: AccountInfo = AccountInfo(),
+  val accounts: AccountList = AccountList(),
+)
+
+@Serializable
+data class LibrarySort(
+  val title: String = "",
+  val token: String = "",
+)
+
+@Serializable
+data class LibraryPage(
+  val items: List<ShelfItem> = emptyList(),
+  val sorts: List<LibrarySort> = emptyList(),
+  val sort: LibrarySort? = null,
+  val continuation: String? = null,
+)
+
+@Serializable
+data class HistoryItem(
+  val track: Track = Track(),
+  val feedbackToken: String? = null,
+)
+
+@Serializable
+data class HistorySection(
+  val title: String = "",
+  val items: List<HistoryItem> = emptyList(),
 )
 
 @Serializable

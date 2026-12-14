@@ -26,6 +26,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.kasvith.ytms.android.bridge.NativeCore
+import me.kasvith.ytms.android.model.PlaybackTracking
 import me.kasvith.ytms.android.model.Track
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -55,6 +56,7 @@ class PlayerController private constructor(private val appContext: Context) {
   private var resolveJob: Job? = null
   private var tickerJob: Job? = null
   private var watchNextJob: Job? = null
+  private var trackingJob: Job? = null
 
   private val playerListener =
     object : Player.Listener {
@@ -147,6 +149,7 @@ class PlayerController private constructor(private val appContext: Context) {
   ) {
     val track = queue.getOrNull(index) ?: return
     resolveJob?.cancel()
+    trackingJob?.cancel()
     if (loadWatchNext) {
       watchNextJob?.cancel()
     }
@@ -244,6 +247,10 @@ class PlayerController private constructor(private val appContext: Context) {
         controller.prepare()
         controller.play()
 
+        stream.tracking?.let { tracking ->
+          schedulePlaybackTracking(track.videoId, tracking)
+        }
+
         if (loadWatchNext) {
           watchNextJob = launch {
             NativeCore.getWatchNext(track.videoId).onSuccess { next ->
@@ -256,6 +263,18 @@ class PlayerController private constructor(private val appContext: Context) {
               }
             }
           }
+        }
+      }
+  }
+
+  private fun schedulePlaybackTracking(videoId: String, tracking: PlaybackTracking) {
+    trackingJob =
+      scope.launch {
+        delay(5_000L)
+        if (_state.value.currentTrack?.videoId == videoId && _state.value.isPlaying) {
+          val secs = (_state.value.positionMs / 1000.0).coerceAtLeast(5.0)
+          NativeCore.reportPlayback(tracking, secs)
+          NativeCore.syncRotatedCookies(appContext)
         }
       }
   }

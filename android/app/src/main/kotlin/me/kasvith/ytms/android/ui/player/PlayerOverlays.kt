@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +25,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +62,9 @@ import me.kasvith.ytms.android.ui.components.YtmsColors
 @Composable
 fun FloatingGlassMiniPlayer(
   state: PlaybackUiState,
+  isSignedIn: Boolean,
+  isLiked: Boolean,
+  onToggleLike: () -> Unit,
   onExpand: () -> Unit,
   onTogglePlayPause: () -> Unit,
   onSkipNext: () -> Unit,
@@ -85,7 +89,7 @@ fun FloatingGlassMiniPlayer(
       Row(
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         ArtThumb(url = track.bestArtUrl(), size = 40.dp, cornerRadius = 20.dp, isCircle = true)
 
@@ -111,6 +115,17 @@ fun FloatingGlassMiniPlayer(
               fontSize = 11.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        if (isSignedIn) {
+          IconButton(onClick = onToggleLike, modifier = Modifier.size(34.dp)) {
+            Icon(
+              imageVector = Icons.Rounded.ThumbUp,
+              contentDescription = if (isLiked) "Unlike" else "Like",
+              tint = if (isLiked) YtmsColors.AccentCrimson else YtmsColors.GlassTextSecondary,
+              modifier = Modifier.size(18.dp),
             )
           }
         }
@@ -165,6 +180,9 @@ fun FloatingGlassMiniPlayer(
 @Composable
 fun NowPlayingFullScreen(
   state: PlaybackUiState,
+  isSignedIn: Boolean,
+  currentRating: String,
+  onRate: (String) -> Unit,
   onDismiss: () -> Unit,
   onTogglePlayPause: () -> Unit,
   onSeekTo: (Long) -> Unit,
@@ -235,7 +253,49 @@ fun NowPlayingFullScreen(
             )
           }
 
-          Spacer(modifier = Modifier.width(38.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (isSignedIn) {
+              val isDisliked = currentRating == "dislike"
+              val isLiked = currentRating == "like"
+              Box(
+                modifier =
+                  Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (isDisliked) Color(0x40FFFFFF) else Color(0x20FFFFFF))
+                    .clickable { onRate(if (isDisliked) "indifferent" else "dislike") },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.ThumbDown,
+                  contentDescription = "Dislike",
+                  tint = if (isDisliked) Color.White else YtmsColors.GlassTextSecondary,
+                  modifier = Modifier.size(17.dp),
+                )
+              }
+              Box(
+                modifier =
+                  Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (isLiked) Color(0x4DF43F5E) else Color(0x20FFFFFF))
+                    .border(
+                      1.dp,
+                      if (isLiked) Color(0x80FB7185) else Color(0x33FFFFFF),
+                      CircleShape,
+                    )
+                    .clickable { onRate(if (isLiked) "indifferent" else "like") },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.ThumbUp,
+                  contentDescription = "Like",
+                  tint = if (isLiked) Color(0xFFFECDD3) else Color.White,
+                  modifier = Modifier.size(17.dp),
+                )
+              }
+            }
+          }
         }
       }
 

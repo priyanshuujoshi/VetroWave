@@ -1,5 +1,6 @@
 package me.kasvith.ytms.android.ui
 
+import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,12 +54,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.kasvith.ytms.android.auth.AndroidSecureVault
+import me.kasvith.ytms.android.auth.GoogleSignInDialog
 import me.kasvith.ytms.android.bridge.NativeCore
+import me.kasvith.ytms.android.model.AccountBundle
 import me.kasvith.ytms.android.model.ArtistPage
 import me.kasvith.ytms.android.model.BrowseButton
 import me.kasvith.ytms.android.model.BrowsePage
 import me.kasvith.ytms.android.model.CollectionPage
+import me.kasvith.ytms.android.model.HistorySection
 import me.kasvith.ytms.android.model.HomePage
+import me.kasvith.ytms.android.model.LibraryPage
+import me.kasvith.ytms.android.model.LibrarySort
 import me.kasvith.ytms.android.model.MoodChip
 import me.kasvith.ytms.android.model.SearchResults
 import me.kasvith.ytms.android.model.SearchSuggestions
@@ -69,16 +78,20 @@ import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
 import me.kasvith.ytms.android.ui.components.YtmsColors
 import me.kasvith.ytms.android.ui.player.FloatingGlassMiniPlayer
 import me.kasvith.ytms.android.ui.player.NowPlayingFullScreen
+import me.kasvith.ytms.android.ui.screens.AccountSheetDialog
 import me.kasvith.ytms.android.ui.screens.ArtistDetailScreen
 import me.kasvith.ytms.android.ui.screens.BrowseDetailScreen
 import me.kasvith.ytms.android.ui.screens.CollectionDetailScreen
 import me.kasvith.ytms.android.ui.screens.ExploreFeedScreen
 import me.kasvith.ytms.android.ui.screens.HomeFeedScreen
+import me.kasvith.ytms.android.ui.screens.LibraryScreen
+import me.kasvith.ytms.android.ui.screens.LibraryTabSection
 import me.kasvith.ytms.android.ui.screens.SearchFeedScreen
 
 enum class TopTab(val label: String, val icon: ImageVector) {
   Home("Home", Icons.Rounded.Home),
   Explore("Explore", Icons.Rounded.Explore),
+  Library("Library", Icons.Rounded.LibraryMusic),
   Search("Search", Icons.Rounded.Search),
 }
 
@@ -101,6 +114,14 @@ fun YtmsApp() {
   val backStack = remember { mutableStateListOf<DetailRoute>() }
   var nowPlayingExpanded by remember { mutableStateOf(false) }
 
+  // Auth & Vault state
+  var accountBundle by remember { mutableStateOf<AccountBundle?>(null) }
+  var activePageId by remember { mutableStateOf<String?>(null) }
+  var isAuthBusy by remember { mutableStateOf(false) }
+  var authError by remember { mutableStateOf<String?>(null) }
+  var showSignInDialog by remember { mutableStateOf(false) }
+  var showAccountSheet by remember { mutableStateOf(false) }
+
   // Home state
   var homePage by remember { mutableStateOf<HomePage?>(null) }
   var homeChip by remember { mutableStateOf<MoodChip?>(null) }
@@ -112,6 +133,19 @@ fun YtmsApp() {
   var explorePage by remember { mutableStateOf<BrowsePage?>(null) }
   var exploreLoading by remember { mutableStateOf(false) }
   var exploreError by remember { mutableStateOf<String?>(null) }
+
+  // Library state
+  var librarySection by remember { mutableStateOf(LibraryTabSection.Liked) }
+  var likedSongs by remember { mutableStateOf<List<Track>?>(null) }
+  var libraryPages by remember { mutableStateOf<Map<LibraryTabSection, LibraryPage>>(emptyMap()) }
+  var historySections by remember { mutableStateOf<List<HistorySection>?>(null) }
+  var libraryLoading by remember { mutableStateOf(false) }
+  var libraryLoadingMore by remember { mutableStateOf(false) }
+  var libraryError by remember { mutableStateOf<String?>(null) }
+
+  // Ratings & subscriptions cache
+  val trackRatings = remember { mutableStateMapOf<String, String>() }
+  val subscribedChannels = remember { mutableStateMapOf<String, Boolean>() }
 
   // Search state
   var searchQuery by remember { mutableStateOf("") }
@@ -133,6 +167,8 @@ fun YtmsApp() {
   var detailLoadingMore by remember { mutableStateOf(false) }
   var detailError by remember { mutableStateOf<String?>(null) }
 
+  val isSignedIn = accountBundle != null
+
   fun loadHome(chip: MoodChip?) {
     scope.launch {
       homeLoading = true
@@ -141,6 +177,7 @@ fun YtmsApp() {
       NativeCore.getHome(chip).onSuccess {
         homePage = it
         homeChip = chip
+        NativeCore.syncRotatedCookies(context)
       }.onFailure {
         homeError = it.message ?: "Failed to load Home"
       }
@@ -159,6 +196,102 @@ fun YtmsApp() {
         exploreError = it.message ?: "Failed to load Explore"
       }
       exploreLoading = false
+    }
+  }
+
+  fun loadLibrarySection(sec: LibraryTabSection, sort: LibrarySort? = null) {
+    if (!isSignedIn && accountBundle == null) return
+    scope.launch {
+      libraryLoading = true
+      libraryError = null
+      when (sec) {
+        LibraryTabSection.Liked ->
+          NativeCore.getLikedSongs().onSuccess { tracks ->
+            likedSongs = tracks
+            tracks.forEach { trackRatings[it.videoId] = "like" }
+          }.onFailure {
+            libraryError = it.message ?: "Failed to load Liked Songs"
+          }
+        LibraryTabSection.History ->
+          NativeCore.getHistory().onSuccess { sections ->
+            historySections = sections
+          }.onFailure {
+            libraryError = it.message ?: "Failed to load History"
+          }
+        LibraryTabSection.Playlists,
+        LibraryTabSection.Albums,
+        LibraryTabSection.Artists ->
+          NativeCore.getLibrary(sec.coreSection, sort = sort).onSuccess { page ->
+            libraryPages = libraryPages + (sec to page)
+          }.onFailure {
+            libraryError = it.message ?: "Failed to load ${sec.label}"
+          }
+      }
+      NativeCore.syncRotatedCookies(context)
+      libraryLoading = false
+    }
+  }
+
+  fun clearUserCachedLibrary() {
+    likedSongs = null
+    libraryPages = emptyMap()
+    historySections = null
+    trackRatings.clear()
+    subscribedChannels.clear()
+    libraryError = null
+  }
+
+  fun applySignedInCookies(cookies: String, authUser: Int = 0, pageId: String? = null) {
+    scope.launch {
+      isAuthBusy = true
+      authError = null
+      NativeCore.ensureInitialized(context)
+      NativeCore.setSession(context, cookies, authUser, pageId).onSuccess { bundle ->
+        accountBundle = bundle
+        activePageId = pageId ?: bundle.accounts.channels.firstOrNull()?.pageId
+        showSignInDialog = false
+        clearUserCachedLibrary()
+        loadHome(homeChip)
+        if (activeTab == TopTab.Library) {
+          loadLibrarySection(librarySection)
+        }
+      }.onFailure { err ->
+        authError = err.message ?: "Sign-in session could not be verified"
+      }
+      isAuthBusy = false
+    }
+  }
+
+  fun switchChannel(pageId: String?) {
+    scope.launch {
+      val stored = AndroidSecureVault.loadSession(context) ?: return@launch
+      isAuthBusy = true
+      authError = null
+      NativeCore.setSession(context, stored.cookies, stored.authUser, pageId).onSuccess { bundle ->
+        accountBundle = bundle
+        activePageId = pageId
+        clearUserCachedLibrary()
+        loadHome(null)
+        loadLibrarySection(librarySection)
+      }.onFailure { err ->
+        authError = err.message ?: "Channel switch failed"
+      }
+      isAuthBusy = false
+    }
+  }
+
+  fun performSignOut() {
+    scope.launch {
+      isAuthBusy = true
+      NativeCore.signOut(context)
+      runCatching { CookieManager.getInstance().removeAllCookies(null) }
+      accountBundle = null
+      activePageId = null
+      authError = null
+      clearUserCachedLibrary()
+      showAccountSheet = false
+      loadHome(null)
+      isAuthBusy = false
     }
   }
 
@@ -200,8 +333,33 @@ fun YtmsApp() {
 
   LaunchedEffect(Unit) {
     NativeCore.ensureInitialized(context)
+    val saved = AndroidSecureVault.loadSession(context)
+    if (saved != null) {
+      NativeCore.setSession(context, saved.cookies, saved.authUser, saved.pageId)
+        .onSuccess { bundle ->
+          accountBundle = bundle
+          activePageId = saved.pageId
+        }
+        .onFailure {
+          AndroidSecureVault.clearSession(context)
+        }
+    }
     loadHome(null)
     loadExplore()
+  }
+
+  LaunchedEffect(activeTab, librarySection, isSignedIn) {
+    if (activeTab == TopTab.Library && isSignedIn) {
+      val needsLoad =
+        when (librarySection) {
+          LibraryTabSection.Liked -> likedSongs == null
+          LibraryTabSection.History -> historySections == null
+          else -> !libraryPages.containsKey(librarySection)
+        }
+      if (needsLoad && !libraryLoading) {
+        loadLibrarySection(librarySection)
+      }
+    }
   }
 
   val topDetail = backStack.lastOrNull()
@@ -248,6 +406,20 @@ fun YtmsApp() {
   }
   val openSeeAll: (SeeAll) -> Unit = { seeAll ->
     backStack.add(DetailRoute.Browse(seeAll.browseId, seeAll.params, "More"))
+  }
+
+  val rateCurrentTrack: (String, String) -> Unit = { videoId, rating ->
+    val previous = trackRatings[videoId] ?: "indifferent"
+    trackRatings[videoId] = rating
+    scope.launch {
+      NativeCore.rate(videoId, rating).onFailure {
+        trackRatings[videoId] = previous
+      }.onSuccess {
+        if (librarySection == LibraryTabSection.Liked) {
+          likedSongs = null
+        }
+      }
+    }
   }
 
   val bottomPadding = if (playbackState.currentTrack != null) 164.dp else 94.dp
@@ -297,6 +469,17 @@ fun YtmsApp() {
               error = detailError,
               bottomOverlayPadding = bottomPadding,
               playingVideoId = playbackState.currentTrack?.videoId,
+              isSignedIn = isSignedIn,
+              isSubscribed = artistDetail?.channelId?.let { subscribedChannels[it] } ?: false,
+              onToggleSubscribe = { channelId, subscribe ->
+                val prev = subscribedChannels[channelId] ?: false
+                subscribedChannels[channelId] = subscribe
+                scope.launch {
+                  NativeCore.subscribe(channelId, subscribe).onFailure {
+                    subscribedChannels[channelId] = prev
+                  }
+                }
+              },
               onBack = { backStack.removeAt(backStack.lastIndex) },
               onRetry = { detailReloadTick++ },
               onTrackClick = playTrackHandler,
@@ -334,6 +517,9 @@ fun YtmsApp() {
               error = homeError,
               bottomOverlayPadding = bottomPadding,
               playingVideoId = playbackState.currentTrack?.videoId,
+              isSignedIn = isSignedIn,
+              accountPhotoUrl = accountBundle?.info?.photo,
+              onOpenAccountSheet = { showAccountSheet = true },
               onSelectChip = { chip -> loadHome(chip) },
               onRefresh = { loadHome(homeChip) },
               onLoadMore = {
@@ -364,12 +550,66 @@ fun YtmsApp() {
               error = exploreError,
               bottomOverlayPadding = bottomPadding,
               playingVideoId = playbackState.currentTrack?.videoId,
+              isSignedIn = isSignedIn,
+              accountPhotoUrl = accountBundle?.info?.photo,
+              onOpenAccountSheet = { showAccountSheet = true },
               onRefresh = { loadExplore() },
               onTrackClick = playTrackHandler,
               onCollectionClick = openCollection,
               onArtistClick = openArtist,
               onBrowseButtonClick = openBrowseButton,
               onSeeAllClick = openSeeAll,
+            )
+
+          TopTab.Library ->
+            LibraryScreen(
+              isSignedIn = isSignedIn,
+              account = accountBundle,
+              section = librarySection,
+              likedSongs = likedSongs,
+              libraryPage = libraryPages[librarySection],
+              historySections = historySections,
+              isLoading = libraryLoading,
+              isLoadingMore = libraryLoadingMore,
+              error = libraryError,
+              bottomOverlayPadding = bottomPadding,
+              playingVideoId = playbackState.currentTrack?.videoId,
+              onSelectSection = { librarySection = it },
+              onSelectSort = { sort -> loadLibrarySection(librarySection, sort) },
+              onLoadMoreLibrary = {
+                val page = libraryPages[librarySection] ?: return@LibraryScreen
+                val token = page.continuation ?: return@LibraryScreen
+                scope.launch {
+                  libraryLoadingMore = true
+                  NativeCore.getLibrary(librarySection.coreSection, continuation = token).onSuccess { more ->
+                    libraryPages =
+                      libraryPages +
+                        (librarySection to
+                          page.copy(
+                            items = page.items + more.items,
+                            continuation = more.continuation,
+                          ))
+                  }
+                  libraryLoadingMore = false
+                }
+              },
+              onRefresh = { loadLibrarySection(librarySection) },
+              onSignInClick = { showSignInDialog = true },
+              onOpenAccountSheet = { showAccountSheet = true },
+              onTrackClick = playTrackHandler,
+              onCollectionClick = openCollection,
+              onArtistClick = openArtist,
+              onRemoveHistoryItem = { token ->
+                scope.launch {
+                  NativeCore.removeHistoryItem(token).onSuccess {
+                    historySections =
+                      historySections?.mapNotNull { sec ->
+                        val filtered = sec.items.filterNot { it.feedbackToken == token }
+                        if (filtered.isEmpty()) null else sec.copy(items = filtered)
+                      }
+                  }
+                }
+              },
             )
 
           TopTab.Search ->
@@ -458,9 +698,19 @@ fun YtmsApp() {
           }
         }
 
-        if (playbackState.currentTrack != null) {
+        val currentTrack = playbackState.currentTrack
+        if (currentTrack != null) {
+          val rating = trackRatings[currentTrack.videoId] ?: "indifferent"
           FloatingGlassMiniPlayer(
             state = playbackState,
+            isSignedIn = isSignedIn,
+            isLiked = rating == "like",
+            onToggleLike = {
+              rateCurrentTrack(
+                currentTrack.videoId,
+                if (rating == "like") "indifferent" else "like",
+              )
+            },
             onExpand = { nowPlayingExpanded = true },
             onTogglePlayPause = { player.togglePlayPause() },
             onSkipNext = { player.skipNext() },
@@ -477,20 +727,51 @@ fun YtmsApp() {
       }
     }
 
+    val currentTrack = playbackState.currentTrack
     AnimatedVisibility(
-      visible = nowPlayingExpanded && playbackState.currentTrack != null,
+      visible = nowPlayingExpanded && currentTrack != null,
       enter = slideInVertically { it } + fadeIn(),
       exit = slideOutVertically { it } + fadeOut(),
     ) {
-      NowPlayingFullScreen(
-        state = playbackState,
-        onDismiss = { nowPlayingExpanded = false },
-        onTogglePlayPause = { player.togglePlayPause() },
-        onSeekTo = { player.seekTo(it) },
-        onSetVolume = { player.setVolume(it) },
-        onSkipNext = { player.skipNext() },
-        onSkipPrevious = { player.skipPrevious() },
-        onSelectQueueIndex = { player.playQueueIndex(it) },
+      if (currentTrack != null) {
+        val rating = trackRatings[currentTrack.videoId] ?: "indifferent"
+        NowPlayingFullScreen(
+          state = playbackState,
+          isSignedIn = isSignedIn,
+          currentRating = rating,
+          onRate = { newRating -> rateCurrentTrack(currentTrack.videoId, newRating) },
+          onDismiss = { nowPlayingExpanded = false },
+          onTogglePlayPause = { player.togglePlayPause() },
+          onSeekTo = { player.seekTo(it) },
+          onSetVolume = { player.setVolume(it) },
+          onSkipNext = { player.skipNext() },
+          onSkipPrevious = { player.skipPrevious() },
+          onSelectQueueIndex = { player.playQueueIndex(it) },
+        )
+      }
+    }
+
+    if (showAccountSheet) {
+      AccountSheetDialog(
+        isSignedIn = isSignedIn,
+        account = accountBundle,
+        activePageId = activePageId,
+        isBusy = isAuthBusy,
+        authError = authError,
+        onDismiss = { showAccountSheet = false },
+        onSignInClick = {
+          showAccountSheet = false
+          showSignInDialog = true
+        },
+        onSwitchChannel = { pageId -> switchChannel(pageId) },
+        onSignOutClick = { performSignOut() },
+      )
+    }
+
+    if (showSignInDialog) {
+      GoogleSignInDialog(
+        onDismiss = { showSignInDialog = false },
+        onCookiesCaptured = { cookies -> applySignedInCookies(cookies) },
       )
     }
   }
@@ -516,7 +797,7 @@ private fun FloatingGlassNavBar(
             Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
           }
 
-        Row(
+        Column(
           modifier =
             Modifier
               .weight(1f)
@@ -530,9 +811,9 @@ private fun FloatingGlassNavBar(
                 }
               )
               .clickable { onSelectTab(tab) }
-              .padding(vertical = 9.dp),
-          horizontalArrangement = Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
+              .padding(vertical = 7.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           Icon(
             imageVector = tab.icon,
@@ -541,9 +822,9 @@ private fun FloatingGlassNavBar(
             modifier = Modifier.size(19.dp),
           )
           Text(
-            text = " ${tab.label}",
+            text = tab.label,
             color = if (selected) Color.White else YtmsColors.GlassTextSecondary,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
           )
         }

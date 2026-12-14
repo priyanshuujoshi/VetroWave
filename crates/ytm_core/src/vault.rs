@@ -125,12 +125,26 @@ pub fn dpapi_unprotect(ciphertext: &[u8]) -> Result<Vec<u8>, YtmError> {
     Ok(decrypted)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+pub fn dpapi_protect(_plaintext: &[u8]) -> Result<Vec<u8>, YtmError> {
+    Err(YtmError::BadResponse(
+        "Use AndroidKeyStore vault on Android".into(),
+    ))
+}
+
+#[cfg(target_os = "android")]
+pub fn dpapi_unprotect(_ciphertext: &[u8]) -> Result<Vec<u8>, YtmError> {
+    Err(YtmError::BadResponse(
+        "Use AndroidKeyStore vault on Android".into(),
+    ))
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 pub fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, YtmError> {
     Ok(plaintext.to_vec())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 pub fn dpapi_unprotect(ciphertext: &[u8]) -> Result<Vec<u8>, YtmError> {
     Ok(ciphertext.to_vec())
 }

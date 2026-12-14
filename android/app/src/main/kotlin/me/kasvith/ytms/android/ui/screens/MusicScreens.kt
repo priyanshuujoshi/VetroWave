@@ -97,6 +97,9 @@ fun HomeFeedScreen(
   error: String?,
   bottomOverlayPadding: Dp,
   playingVideoId: String?,
+  isSignedIn: Boolean,
+  accountPhotoUrl: String?,
+  onOpenAccountSheet: () -> Unit,
   onSelectChip: (MoodChip?) -> Unit,
   onRefresh: () -> Unit,
   onLoadMore: () -> Unit,
@@ -129,8 +132,8 @@ fun HomeFeedScreen(
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
-            text = greeting,
-            color = YtmsColors.GlassTextMuted,
+            text = "VETROWAVE · $greeting",
+            color = Color(0xFF7DD3FC),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.2.sp,
@@ -144,21 +147,28 @@ fun HomeFeedScreen(
           )
         }
 
-        Box(
-          modifier =
-            Modifier
-              .size(40.dp)
-              .clip(CircleShape)
-              .background(Color(0x24FFFFFF))
-              .border(1.dp, Color(0x45FFFFFF), CircleShape)
-              .clickable(onClick = onRefresh),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (isLoading) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-          } else {
-            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier =
+              Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color(0x24FFFFFF))
+                .border(1.dp, Color(0x45FFFFFF), CircleShape)
+                .clickable(onClick = onRefresh),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (isLoading) {
+              CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            } else {
+              Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
           }
+          AccountAvatarPill(
+            photoUrl = accountPhotoUrl,
+            isSignedIn = isSignedIn,
+            onClick = onOpenAccountSheet,
+          )
         }
       }
     }
@@ -215,6 +225,9 @@ fun ExploreFeedScreen(
   error: String?,
   bottomOverlayPadding: Dp,
   playingVideoId: String?,
+  isSignedIn: Boolean,
+  accountPhotoUrl: String?,
+  onOpenAccountSheet: () -> Unit,
   onRefresh: () -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCollectionClick: (String) -> Unit,
@@ -249,21 +262,28 @@ fun ExploreFeedScreen(
           fontWeight = FontWeight.Bold,
           letterSpacing = (-0.5).sp,
         )
-        Box(
-          modifier =
-            Modifier
-              .size(40.dp)
-              .clip(CircleShape)
-              .background(Color(0x24FFFFFF))
-              .border(1.dp, Color(0x45FFFFFF), CircleShape)
-              .clickable(onClick = onRefresh),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (isLoading) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-          } else {
-            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier =
+              Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color(0x24FFFFFF))
+                .border(1.dp, Color(0x45FFFFFF), CircleShape)
+                .clickable(onClick = onRefresh),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (isLoading) {
+              CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            } else {
+              Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
           }
+          AccountAvatarPill(
+            photoUrl = accountPhotoUrl,
+            isSignedIn = isSignedIn,
+            onClick = onOpenAccountSheet,
+          )
         }
       }
     }
@@ -887,6 +907,9 @@ fun ArtistDetailScreen(
   error: String?,
   bottomOverlayPadding: Dp,
   playingVideoId: String?,
+  isSignedIn: Boolean,
+  isSubscribed: Boolean,
+  onToggleSubscribe: (String, Boolean) -> Unit,
   onBack: () -> Unit,
   onRetry: () -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
@@ -966,14 +989,26 @@ fun ArtistDetailScreen(
             Text(text = subLine, color = YtmsColors.GlassTextSecondary, fontSize = 13.sp)
           }
 
-          if (artist.songsPlaylist != null) {
-            ActionGlassPill(
-              icon = Icons.Rounded.PlayArrow,
-              label = "All Songs",
-              primary = true,
-              enabled = true,
-              onClick = { onCollectionClick(artist.songsPlaylist) },
-            )
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (artist.songsPlaylist != null) {
+              ActionGlassPill(
+                icon = Icons.Rounded.PlayArrow,
+                label = "All Songs",
+                primary = true,
+                enabled = true,
+                onClick = { onCollectionClick(artist.songsPlaylist) },
+              )
+            }
+            if (isSignedIn && artist.channelId != null) {
+              GlassPillChip(
+                label = if (isSubscribed) "Subscribed" else "Subscribe",
+                selected = !isSubscribed,
+                onClick = { onToggleSubscribe(artist.channelId, !isSubscribed) },
+              )
+            }
           }
         }
       }

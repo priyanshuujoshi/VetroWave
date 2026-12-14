@@ -4,21 +4,25 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring, JNI_TRUE};
+use jni::sys::{jboolean, jdouble, jint, jstring, JNI_TRUE};
 use jni::JNIEnv;
 use serde::Serialize;
 use serde_json::json;
 use tokio::runtime::Runtime;
 use ytm_core::error::YtmError;
 use ytm_core::innertube::YtmClient;
-use ytm_core::models::{MoodChip, RequestContext, SearchFilter};
+use ytm_core::models::{
+    LibrarySection, LibrarySort, MoodChip, PlaybackTracking, Rating, RequestContext, SearchFilter,
+};
+use ytm_core::session::YouTubeSession;
 use ytm_core::vault::set_app_data_dir_override;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CLIENT: OnceLock<Arc<YtmClient>> = OnceLock::new();
+static ROTATED_COOKIES: OnceLock<StdMutex<Option<String>>> = OnceLock::new();
 
 fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
@@ -31,6 +35,10 @@ fn runtime() -> &'static Runtime {
 
 fn client() -> &'static Arc<YtmClient> {
     CLIENT.get_or_init(|| Arc::new(YtmClient::new(RequestContext::default())))
+}
+
+fn rotated_cookies_slot() -> &'static StdMutex<Option<String>> {
+    ROTATED_COOKIES.get_or_init(|| StdMutex::new(None))
 }
 
 fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
@@ -98,6 +106,22 @@ fn parse_search_filter(raw: &str) -> Option<SearchFilter> {
     }
 }
 
+fn parse_library_section(raw: &str) -> LibrarySection {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "albums" => LibrarySection::Albums,
+        "artists" => LibrarySection::Artists,
+        _ => LibrarySection::Playlists,
+    }
+}
+
+fn parse_rating(raw: &str) -> Rating {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "like" => Rating::Like,
+        "dislike" => Rating::Dislike,
+        _ => Rating::Indifferent,
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_init(
     mut env: JNIEnv,
@@ -133,6 +157,254 @@ pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_coreInfo(
         "os": std::env::consts::OS,
     }));
     to_jstring(&env, &payload)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_takeRotatedCookies(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let rotated = rotated_cookies_slot()
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take());
+    to_jstring(&env, &ok_envelope(&rotated))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_setSession(
+    mut env: JNIEnv,
+    _class: JClass,
+    cookies: JString,
+    auth_user: jint,
+    page_id: JString,
+) -> jstring {
+    let cookie_str = match get_string(&mut env, &cookies) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let page = match get_string(&mut env, &page_id) {
+        Ok(v) => non_empty(&v).map(str::to_string),
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    if cookie_str.trim().is_empty() {
+        return to_jstring(&env, &err_envelope("No session cookies found"));
+    }
+
+    let c = Arc::clone(client());
+    let auth_u = auth_user.max(0) as u32;
+    let session = Arc::new(YouTubeSession::new(
+        &cookie_str,
+        auth_u,
+        page,
+        c.http().clone(),
+        Arc::new(|updated| {
+            if let Ok(mut guard) = rotated_cookies_slot().lock() {
+                *guard = Some(updated.to_string());
+            }
+        }),
+    ));
+
+    run_async_json(&env, async move {
+        c.set_auth(Some(session)).await;
+        match tokio::try_join!(c.account(), c.account_list()) {
+            Ok((info, accounts)) => Ok(json!({
+                "info": info,
+                "accounts": accounts,
+            })),
+            Err(err) => {
+                c.set_auth(None).await;
+                Err(err)
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_signOut(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    if let Ok(mut guard) = rotated_cookies_slot().lock() {
+        *guard = None;
+    }
+    let c = Arc::clone(client());
+    runtime().block_on(async move {
+        c.set_auth(None).await;
+    });
+    to_jstring(&env, &ok_envelope(&json!({ "signedOut": true })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_accountInfo(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        let (info, accounts) = tokio::try_join!(c.account(), c.account_list())?;
+        Ok(json!({
+            "info": info,
+            "accounts": accounts,
+        }))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_likedSongs(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.liked_songs().await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_library(
+    mut env: JNIEnv,
+    _class: JClass,
+    section: JString,
+    sort_title: JString,
+    sort_token: JString,
+    continuation: JString,
+) -> jstring {
+    let sec_str = match get_string(&mut env, &section) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let s_title = match get_string(&mut env, &sort_title) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let s_token = match get_string(&mut env, &sort_token) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let cont = match get_string(&mut env, &continuation) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        if let Some(token) = non_empty(&cont) {
+            c.library_continuation(token).await
+        } else if let Some(tok) = non_empty(&s_token) {
+            let sort = LibrarySort {
+                title: s_title,
+                token: tok.to_string(),
+            };
+            c.library(parse_library_section(&sec_str), Some(&sort)).await
+        } else {
+            c.library(parse_library_section(&sec_str), None).await
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_playlists(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.playlists().await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_history(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.history().await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_removeFromHistory(
+    mut env: JNIEnv,
+    _class: JClass,
+    feedback_token: JString,
+) -> jstring {
+    let token = match get_string(&mut env, &feedback_token) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        c.remove_from_history(token.trim()).await?;
+        Ok(json!({ "removed": true }))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_rateTrack(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+    rating: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &video_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let r = match get_string(&mut env, &rating) {
+        Ok(v) => parse_rating(&v),
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        c.rate(id.trim(), r).await?;
+        Ok(json!({ "rated": true }))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_subscribeChannel(
+    mut env: JNIEnv,
+    _class: JClass,
+    channel_id: JString,
+    subscribed: jboolean,
+) -> jstring {
+    let id = match get_string(&mut env, &channel_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let sub = subscribed == JNI_TRUE;
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        c.subscribe(id.trim(), sub).await?;
+        Ok(json!({ "subscribed": sub }))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_reportPlayback(
+    mut env: JNIEnv,
+    _class: JClass,
+    playback_url: JString,
+    watchtime_url: JString,
+    played_secs: jdouble,
+) -> jstring {
+    let pb = match get_string(&mut env, &playback_url) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let wt = match get_string(&mut env, &watchtime_url) {
+        Ok(v) => non_empty(&v).map(str::to_string),
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    if pb.trim().is_empty() {
+        return to_jstring(&env, &ok_envelope(&json!({ "reported": false })));
+    }
+    let tracking = PlaybackTracking {
+        playback_url: pb,
+        watchtime_url: wt,
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        c.report_playback(&tracking, played_secs.max(0.0)).await?;
+        Ok(json!({ "reported": true }))
+    })
 }
 
 #[no_mangle]
@@ -338,6 +610,7 @@ pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_resolveStr
             "loudnessDb": stream.loudness_db,
             "expiresAt": stream.expires_at,
             "userAgent": stream.user_agent,
+            "tracking": stream.tracking,
         }))
     })
 }

@@ -26,6 +26,9 @@ class MainScreenTest {
     composeTestRule.setContent {
       FloatingGlassMiniPlayer(
         state = PlaybackUiState(currentTrack = sampleTrack, codecLabel = "Opus", isPlaying = true),
+        isSignedIn = true,
+        isLiked = false,
+        onToggleLike = {},
         onExpand = {},
         onTogglePlayPause = {},
         onSkipNext = {},
