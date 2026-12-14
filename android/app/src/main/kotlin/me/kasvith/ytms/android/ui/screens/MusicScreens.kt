@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -443,7 +444,7 @@ fun SearchFeedScreen(
         letterSpacing = (-0.5).sp,
       )
 
-      LiquidGlassContainer(shape = CircleShape, highlighted = true) {
+      LiquidGlassContainer(shape = CircleShape, highlighted = false) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -470,7 +471,7 @@ fun SearchFeedScreen(
               onValueChange = onQueryChange,
               singleLine = true,
               textStyle = TextStyle(color = theme.textPrimary, fontSize = 14.sp),
-              cursorBrush = SolidColor(theme.palette.secondary),
+              cursorBrush = SolidColor(theme.textPrimary),
               keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
               keyboardActions = KeyboardActions(onSearch = { onSubmitSearch(query) }),
               modifier = Modifier.fillMaxWidth(),
@@ -484,12 +485,19 @@ fun SearchFeedScreen(
               modifier = Modifier.size(20.dp).clickable { onQueryChange("") },
             )
           }
-          Icon(
-            imageVector = Icons.Rounded.GraphicEq,
-            contentDescription = "Voice & Lyrics Song Search",
-            tint = theme.palette.secondary,
-            modifier = Modifier.size(22.dp).clip(CircleShape).clickable { launchVoiceSongSearch() },
-          )
+          LiquidGlassContainer(
+            shape = CircleShape,
+            modifier = Modifier.size(30.dp).clickable { launchVoiceSongSearch() },
+          ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = "Voice & Lyrics Song Search",
+                tint = theme.textPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+          }
         }
       }
 
@@ -699,38 +707,52 @@ fun SearchFeedScreen(
           }
         }
 
-        items(suggestions.queries) { suggestion ->
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(theme.rowBg)
-                .border(0.75.dp, theme.rowBorder, RoundedCornerShape(14.dp))
-                .clickable { onSubmitSearch(suggestion) }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Search,
-              contentDescription = null,
-              tint = theme.textMuted,
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = suggestion,
-              color = theme.textPrimary,
-              fontSize = 14.sp,
-              modifier = Modifier.weight(1f),
-            )
-            Icon(
-              imageVector = Icons.Rounded.NorthWest,
-              contentDescription = null,
-              tint = theme.textMuted,
-              modifier = Modifier.size(16.dp),
-            )
+        if (suggestions.queries.isNotEmpty()) {
+          item {
+            LiquidGlassContainer(
+              shape = RoundedCornerShape(22.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+              Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                suggestions.queries.forEachIndexed { idx, suggestion ->
+                  Row(
+                    modifier =
+                      Modifier
+                        .fillMaxWidth()
+                        .clickable { onSubmitSearch(suggestion) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Search,
+                      contentDescription = null,
+                      tint = theme.textMuted,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                      text = suggestion,
+                      color = theme.textPrimary,
+                      fontSize = 14.sp,
+                      modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                      imageVector = Icons.Rounded.NorthWest,
+                      contentDescription = null,
+                      tint = theme.textMuted,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                  if (idx < suggestions.queries.lastIndex) {
+                    HorizontalDivider(
+                      modifier = Modifier.padding(horizontal = 14.dp),
+                      thickness = 0.5.dp,
+                      color = Color.White.copy(alpha = if (theme.isDark) 0.10f else 0.36f),
+                    )
+                  }
+                }
+              }
+            }
           }
         }
       } else {
@@ -749,22 +771,19 @@ fun SearchFeedScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
               ) {
-                Box(
-                  modifier =
-                    Modifier
-                      .size(48.dp)
-                      .clip(CircleShape)
-                      .background(
-                        Brush.linearGradient(listOf(theme.palette.primary, theme.palette.secondary))
-                      ),
-                  contentAlignment = Alignment.Center,
+                LiquidGlassContainer(
+                  shape = CircleShape,
+                  highlighted = true,
+                  modifier = Modifier.size(48.dp),
                 ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = "Song Search",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp),
-                  )
+                  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = Icons.Rounded.Mic,
+                      contentDescription = "Song Search",
+                      tint = theme.textPrimary,
+                      modifier = Modifier.size(22.dp),
+                    )
+                  }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                   Text(
@@ -865,35 +884,33 @@ private fun EntityRowCard(
   onClick: () -> Unit,
 ) {
   val theme = LocalVetroTheme.current
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .background(theme.rowBg)
-        .border(0.75.dp, theme.rowBorder, RoundedCornerShape(16.dp))
-        .clickable(onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  LiquidGlassContainer(
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
   ) {
-    ArtThumb(url = artUrl, size = 50.dp, cornerRadius = 12.dp, isCircle = isCircle)
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(
-        text = title,
-        color = theme.textPrimary,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = subtitle,
-        color = theme.textSecondary,
-        fontSize = 12.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      ArtThumb(url = artUrl, size = 50.dp, cornerRadius = 12.dp, isCircle = isCircle)
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = title,
+          color = theme.textPrimary,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = subtitle,
+          color = theme.textSecondary,
+          fontSize = 12.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
   }
 }

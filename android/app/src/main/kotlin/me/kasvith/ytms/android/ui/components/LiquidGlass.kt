@@ -620,24 +620,47 @@ fun TrackListRow(
   track: Track,
   index: Int? = null,
   isPlayingNow: Boolean = false,
+  inGlassSheet: Boolean = false,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val theme = LocalVetroTheme.current
-  val bgColor =
-    if (isPlayingNow) theme.palette.primary.copy(alpha = if (theme.isDark) 0.30f else 0.20f)
-    else theme.rowBg
+  val bgBrush =
+    if (isPlayingNow) {
+      Brush.linearGradient(
+        listOf(
+          Color.White.copy(alpha = if (theme.isDark) 0.19f else 0.68f),
+          Color.White.copy(alpha = if (theme.isDark) 0.08f else 0.40f),
+        )
+      )
+    } else if (inGlassSheet) {
+      Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+    } else {
+      Brush.linearGradient(
+        listOf(
+          Color.White.copy(alpha = if (theme.isDark) 0.08f else 0.42f),
+          Color.White.copy(alpha = if (theme.isDark) 0.03f else 0.20f),
+        )
+      )
+    }
   val borderColor =
-    if (isPlayingNow) theme.palette.primary.copy(alpha = 0.85f)
-    else theme.rowBorder
+    if (isPlayingNow) Color.White.copy(alpha = if (theme.isDark) 0.62f else 0.92f)
+    else if (inGlassSheet) Color.Transparent
+    else Color.White.copy(alpha = if (theme.isDark) 0.18f else 0.55f)
 
   Row(
     modifier =
       modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
-        .background(bgColor)
-        .border(if (isPlayingNow) 1.25.dp else 0.75.dp, borderColor, RoundedCornerShape(16.dp))
+        .background(bgBrush)
+        .then(
+          if (isPlayingNow || !inGlassSheet) {
+            Modifier.border(if (isPlayingNow) 1.dp else 0.75.dp, borderColor, RoundedCornerShape(16.dp))
+          } else {
+            Modifier
+          }
+        )
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -646,7 +669,7 @@ fun TrackListRow(
     if (index != null) {
       Text(
         text = if (isPlayingNow) "▶" else index.toString(),
-        color = if (isPlayingNow) theme.palette.primary else theme.textMuted,
+        color = if (isPlayingNow) theme.textPrimary else theme.textMuted,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.width(22.dp),
@@ -670,7 +693,7 @@ fun TrackListRow(
       ) {
         Text(
           text = track.title,
-          color = if (isPlayingNow) theme.palette.primary else theme.textPrimary,
+          color = theme.textPrimary,
           fontSize = 14.sp,
           fontWeight = if (isPlayingNow) FontWeight.Bold else FontWeight.SemiBold,
           maxLines = 1,
@@ -682,10 +705,11 @@ fun TrackListRow(
             modifier =
               Modifier
                 .clip(CircleShape)
-                .background(theme.palette.primary)
+                .background(Color.White.copy(alpha = if (theme.isDark) 0.22f else 0.75f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.65f), CircleShape)
                 .padding(horizontal = 6.dp, vertical = 1.dp)
           ) {
-            Text("PLAYING", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text("PLAYING", color = theme.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
           }
         }
         if (track.isExplicit) {
@@ -719,13 +743,20 @@ fun TrackListRow(
         Modifier
           .size(30.dp)
           .clip(CircleShape)
-          .background(if (isPlayingNow) theme.palette.primary else theme.rowBorder.copy(alpha = 0.35f)),
+          .background(
+            Color.White.copy(
+              alpha =
+                if (isPlayingNow) (if (theme.isDark) 0.24f else 0.75f)
+                else (if (theme.isDark) 0.10f else 0.42f)
+            )
+          )
+          .border(0.75.dp, Color.White.copy(alpha = if (isPlayingNow) 0.65f else 0.28f), CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
         imageVector = Icons.Rounded.PlayArrow,
         contentDescription = "Play",
-        tint = if (isPlayingNow || theme.isDark) Color.White else theme.textPrimary,
+        tint = theme.textPrimary,
         modifier = Modifier.size(18.dp),
       )
     }

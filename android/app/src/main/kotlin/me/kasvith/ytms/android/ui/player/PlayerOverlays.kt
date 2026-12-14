@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -68,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -95,6 +98,7 @@ import me.kasvith.ytms.android.ui.components.ArtThumb
 import me.kasvith.ytms.android.ui.components.GlassPillChip
 import me.kasvith.ytms.android.ui.components.LiquidGlassBackdrop
 import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
+import me.kasvith.ytms.android.ui.components.LiquidGlassMorphPillBar
 import me.kasvith.ytms.android.ui.components.ShelfView
 import me.kasvith.ytms.android.ui.components.TrackListRow
 import me.kasvith.ytms.android.ui.theme.LocalVetroTheme
@@ -320,64 +324,62 @@ fun NowPlayingFullScreen(
 
   LiquidGlassBackdrop {
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-      // Top Pill Bar: Minimize | Tabs (Up Next, Lyrics, Comments, Related) | Appearance
+      // Top Pill Bar: Minimize | Morphing 4-Tab Lens (Up Next, Lyrics, Comments, Related) | Appearance
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Box(
-          modifier =
-            Modifier
-              .size(36.dp)
-              .clip(CircleShape)
-              .background(theme.rowBg)
-              .border(1.dp, theme.rowBorder, CircleShape)
-              .clickable(onClick = onDismiss),
-          contentAlignment = Alignment.Center,
+        LiquidGlassContainer(
+          shape = CircleShape,
+          modifier = Modifier.size(38.dp).clickable(onClick = onDismiss),
         ) {
-          Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = theme.textPrimary)
-        }
-
-        LiquidGlassContainer(shape = CircleShape, modifier = Modifier.weight(1f)) {
-          Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            NowPlayingTab.entries.forEach { tab ->
-              val sel = tab == activeTab
-              Box(
-                modifier =
-                  Modifier
-                    .clip(CircleShape)
-                    .background(if (sel) theme.palette.primary else Color.Transparent)
-                    .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Text(
-                  text = tab.label,
-                  color = if (sel) Color.White else theme.textSecondary,
-                  fontSize = 12.sp,
-                  fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                  maxLines = 1,
-                )
-              }
-            }
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = theme.textPrimary)
           }
         }
 
-        Box(
-          modifier =
-            Modifier
-              .size(36.dp)
-              .clip(CircleShape)
-              .background(theme.rowBg)
-              .border(1.dp, theme.rowBorder, CircleShape)
-              .clickable(onClick = onOpenAppearance),
-          contentAlignment = Alignment.Center,
+        val npTabs = NowPlayingTab.entries
+        LiquidGlassMorphPillBar(
+          itemCount = npTabs.size,
+          selectedIndex = activeTab.ordinal,
+          onSelectIndex = { idx -> onSelectTab(npTabs[idx]) },
+          elevatedDock = false,
+          horizontalPadding = 4.dp,
+          verticalPadding = 3.dp,
+          modifier = Modifier.weight(1f),
+        ) { idx, proximity, lift ->
+          val tab = npTabs[idx]
+          val sel = idx == activeTab.ordinal
+          val scale = 1f + 0.08f * proximity * lift
+          Box(
+            modifier =
+              Modifier
+                .weight(1f)
+                .padding(vertical = 7.dp)
+                .graphicsLayer {
+                  scaleX = scale
+                  scaleY = scale
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = tab.label,
+              color = if (sel || proximity > 0.45f) theme.textPrimary else theme.textSecondary,
+              fontSize = 11.sp,
+              fontWeight = if (sel || proximity > 0.45f) FontWeight.SemiBold else FontWeight.Medium,
+              maxLines = 1,
+            )
+          }
+        }
+
+        LiquidGlassContainer(
+          shape = CircleShape,
+          modifier = Modifier.size(38.dp).clickable(onClick = onOpenAppearance),
         ) {
-          Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+          }
         }
       }
 
@@ -385,28 +387,51 @@ fun NowPlayingFullScreen(
         NowPlayingTab.UpNext -> {
           LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
-            // Song / Video Mode toggle + Download + Codec badge
+            // Morphing Song / Video Mode toggle + Download + Gear/Codec badge
             item {
               Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                LiquidGlassContainer(shape = CircleShape) {
-                  Row(modifier = Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    ModeSegmentPill(
-                      icon = Icons.Rounded.MusicNote,
-                      label = "Song",
-                      selected = !state.isVideoMode,
-                      onClick = { onSetVideoMode(false) },
+                LiquidGlassMorphPillBar(
+                  itemCount = 2,
+                  selectedIndex = if (state.isVideoMode) 1 else 0,
+                  onSelectIndex = { idx -> onSetVideoMode(idx == 1) },
+                  elevatedDock = false,
+                  horizontalPadding = 4.dp,
+                  verticalPadding = 3.dp,
+                  modifier = Modifier.width(154.dp),
+                ) { idx, proximity, lift ->
+                  val isVideoBtn = idx == 1
+                  val selected = state.isVideoMode == isVideoBtn
+                  val scale = 1f + 0.10f * proximity * lift
+                  Row(
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .padding(vertical = 6.dp)
+                        .graphicsLayer {
+                          scaleX = scale
+                          scaleY = scale
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(
+                      imageVector = if (isVideoBtn) Icons.Rounded.OndemandVideo else Icons.Rounded.MusicNote,
+                      contentDescription = if (isVideoBtn) "Video" else "Song",
+                      tint = if (selected || proximity > 0.45f) theme.textPrimary else theme.textSecondary,
+                      modifier = Modifier.size(14.dp),
                     )
-                    ModeSegmentPill(
-                      icon = Icons.Rounded.OndemandVideo,
-                      label = "Video",
-                      selected = state.isVideoMode,
-                      onClick = { onSetVideoMode(true) },
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                      text = if (isVideoBtn) "Video" else "Song",
+                      color = if (selected || proximity > 0.45f) theme.textPrimary else theme.textSecondary,
+                      fontSize = 12.sp,
+                      fontWeight = if (selected || proximity > 0.45f) FontWeight.SemiBold else FontWeight.Medium,
                     )
                   }
                 }
@@ -448,20 +473,15 @@ fun NowPlayingFullScreen(
                       )
                     }
                   } else {
-                    Box(
-                      modifier =
-                        Modifier
-                          .clip(CircleShape)
-                          .background(theme.rowBg)
-                          .border(0.75.dp, theme.rowBorder, CircleShape)
-                          .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                      Text(
-                        text = if (state.isLive) "LIVE" else state.codecLabel,
-                        color = if (state.isLive) Color(0xFFFB7185) else theme.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                      )
+                    LiquidGlassContainer(shape = CircleShape) {
+                      Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Text(
+                          text = if (state.isLive) "LIVE" else state.codecLabel,
+                          color = if (state.isLive) Color(0xFFFB7185) else theme.textSecondary,
+                          fontSize = 11.sp,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                      }
                     }
                   }
                 }
@@ -614,34 +634,33 @@ fun NowPlayingFullScreen(
                 if (isSignedIn) {
                   val isDisliked = currentRating == "dislike"
                   val isLiked = currentRating == "like"
-                  Box(
-                    modifier =
-                      Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (isDisliked) theme.palette.secondary.copy(alpha = 0.28f) else theme.rowBg)
-                        .border(0.75.dp, theme.rowBorder, CircleShape)
-                        .clickable { onRate(if (isDisliked) "indifferent" else "dislike") },
-                    contentAlignment = Alignment.Center,
+                  LiquidGlassContainer(
+                    shape = CircleShape,
+                    highlighted = isDisliked,
+                    modifier = Modifier.size(38.dp).clickable { onRate(if (isDisliked) "indifferent" else "dislike") },
                   ) {
-                    Icon(Icons.Rounded.ThumbDown, "Dislike", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      Icon(
+                        Icons.Rounded.ThumbDown,
+                        "Dislike",
+                        tint = if (isDisliked) theme.palette.secondary else theme.textPrimary,
+                        modifier = Modifier.size(17.dp),
+                      )
+                    }
                   }
-                  Box(
-                    modifier =
-                      Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (isLiked) theme.palette.primary else theme.rowBg)
-                        .border(0.75.dp, if (isLiked) Color.White.copy(alpha = 0.5f) else theme.rowBorder, CircleShape)
-                        .clickable { onRate(if (isLiked) "indifferent" else "like") },
-                    contentAlignment = Alignment.Center,
+                  LiquidGlassContainer(
+                    shape = CircleShape,
+                    highlighted = isLiked,
+                    modifier = Modifier.size(38.dp).clickable { onRate(if (isLiked) "indifferent" else "like") },
                   ) {
-                    Icon(
-                      Icons.Rounded.ThumbUp,
-                      "Like",
-                      tint = if (isLiked) Color.White else theme.textPrimary,
-                      modifier = Modifier.size(18.dp),
-                    )
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      Icon(
+                        Icons.Rounded.ThumbUp,
+                        "Like",
+                        tint = if (isLiked) theme.palette.primary else theme.textPrimary,
+                        modifier = Modifier.size(17.dp),
+                      )
+                    }
                   }
                 }
               }
@@ -673,9 +692,9 @@ fun NowPlayingFullScreen(
                   },
                   colors =
                     SliderDefaults.colors(
-                      thumbColor = theme.palette.primary,
-                      activeTrackColor = if (state.isLive) Color(0xFFEF4444) else theme.palette.primary,
-                      inactiveTrackColor = theme.rowBorder,
+                      thumbColor = Color.White,
+                      activeTrackColor = if (state.isLive) Color(0xFFEF4444) else theme.textPrimary,
+                      inactiveTrackColor = Color.White.copy(alpha = if (theme.isDark) 0.18f else 0.45f),
                     ),
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -690,48 +709,56 @@ fun NowPlayingFullScreen(
               }
             }
 
-            // Transport Controls
+            // 3D Liquid Glass Transport Controls
             item {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                IconButton(onClick = onSkipPrevious, modifier = Modifier.size(52.dp)) {
-                  Icon(Icons.Rounded.SkipPrevious, "Previous", tint = theme.textPrimary, modifier = Modifier.size(36.dp))
-                }
-
-                Box(
-                  modifier =
-                    Modifier
-                      .size(68.dp)
-                      .clip(CircleShape)
-                      .background(theme.palette.primary)
-                      .border(1.25.dp, Color.White.copy(alpha = 0.55f), CircleShape)
-                      .clickable(onClick = onTogglePlayPause),
-                  contentAlignment = Alignment.Center,
+                LiquidGlassContainer(
+                  shape = CircleShape,
+                  modifier = Modifier.size(50.dp).clickable(onClick = onSkipPrevious),
                 ) {
-                  if (state.isResolvingStream || state.isBuffering) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
-                  } else {
-                    Icon(
-                      imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                      contentDescription = if (state.isPlaying) "Pause" else "Play",
-                      tint = Color.White,
-                      modifier = Modifier.size(38.dp),
-                    )
+                  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.SkipPrevious, "Previous", tint = theme.textPrimary, modifier = Modifier.size(28.dp))
                   }
                 }
 
-                IconButton(onClick = onSkipNext, modifier = Modifier.size(52.dp)) {
-                  Icon(Icons.Rounded.SkipNext, "Next", tint = theme.textPrimary, modifier = Modifier.size(36.dp))
+                LiquidGlassContainer(
+                  shape = CircleShape,
+                  highlighted = true,
+                  elevatedDock = true,
+                  modifier = Modifier.size(72.dp).clickable(onClick = onTogglePlayPause),
+                ) {
+                  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (state.isResolvingStream || state.isBuffering) {
+                      CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
+                    } else {
+                      Icon(
+                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        tint = theme.textPrimary,
+                        modifier = Modifier.size(38.dp),
+                      )
+                    }
+                  }
+                }
+
+                LiquidGlassContainer(
+                  shape = CircleShape,
+                  modifier = Modifier.size(50.dp).clickable(onClick = onSkipNext),
+                ) {
+                  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.SkipNext, "Next", tint = theme.textPrimary, modifier = Modifier.size(28.dp))
+                  }
                 }
               }
             }
 
             // Volume & Autoplay
             item {
-              LiquidGlassContainer(shape = RoundedCornerShape(18.dp)) {
+              LiquidGlassContainer(shape = RoundedCornerShape(22.dp)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -750,9 +777,9 @@ fun NowPlayingFullScreen(
                       modifier = Modifier.weight(1f),
                       colors =
                         SliderDefaults.colors(
-                          thumbColor = theme.palette.secondary,
-                          activeTrackColor = theme.palette.secondary,
-                          inactiveTrackColor = theme.rowBorder,
+                          thumbColor = Color.White,
+                          activeTrackColor = theme.textPrimary,
+                          inactiveTrackColor = Color.White.copy(alpha = if (theme.isDark) 0.18f else 0.45f),
                         ),
                     )
                   }
@@ -780,18 +807,32 @@ fun NowPlayingFullScreen(
                 Text(
                   text = "Up Next (${state.queue.size})",
                   color = theme.textPrimary,
-                  fontSize = 17.sp,
+                  fontSize = 18.sp,
                   fontWeight = FontWeight.Bold,
                   modifier = Modifier.padding(top = 4.dp),
                 )
               }
-              itemsIndexed(state.queue) { index, queueTrack ->
-                TrackListRow(
-                  track = queueTrack,
-                  index = index + 1,
-                  isPlayingNow = index == state.currentIndex,
-                  onClick = { onSelectQueueIndex(index) },
-                )
+              item {
+                LiquidGlassContainer(shape = RoundedCornerShape(22.dp)) {
+                  Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    state.queue.forEachIndexed { index, queueTrack ->
+                      TrackListRow(
+                        track = queueTrack,
+                        index = index + 1,
+                        isPlayingNow = index == state.currentIndex,
+                        inGlassSheet = true,
+                        onClick = { onSelectQueueIndex(index) },
+                      )
+                      if (index < state.queue.lastIndex) {
+                        HorizontalDivider(
+                          modifier = Modifier.padding(horizontal = 14.dp),
+                          thickness = 0.5.dp,
+                          color = Color.White.copy(alpha = if (theme.isDark) 0.10f else 0.36f),
+                        )
+                      }
+                    }
+                  }
+                }
               }
             }
 
@@ -843,39 +884,6 @@ fun NowPlayingFullScreen(
         }
       }
     }
-  }
-}
-
-@Composable
-private fun ModeSegmentPill(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  label: String,
-  selected: Boolean,
-  onClick: () -> Unit,
-) {
-  val theme = LocalVetroTheme.current
-  Row(
-    modifier =
-      Modifier
-        .clip(CircleShape)
-        .background(if (selected) theme.palette.primary else Color.Transparent)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 11.dp, vertical = 5.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
-  ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = label,
-      tint = if (selected) Color.White else theme.textSecondary,
-      modifier = Modifier.size(15.dp),
-    )
-    Text(
-      text = label,
-      color = if (selected) Color.White else theme.textSecondary,
-      fontSize = 12.sp,
-      fontWeight = FontWeight.SemiBold,
-    )
   }
 }
 
@@ -1108,32 +1116,21 @@ private fun DownloadPillButton(
 ) {
   val theme = LocalVetroTheme.current
   val status = entry?.status
-  Row(
+  LiquidGlassContainer(
+    shape = CircleShape,
+    highlighted = status == DownloadStatus.Completed,
     modifier =
-      Modifier
-        .clip(CircleShape)
-        .background(
-          when (status) {
-            DownloadStatus.Completed -> Color(0x334ADE80)
-            DownloadStatus.Downloading, DownloadStatus.Paused -> theme.rowBg
-            DownloadStatus.Failed -> Color(0x33F43F5E)
-            null -> theme.rowBg
-          }
-        )
-        .border(
-          0.75.dp,
-          if (status == DownloadStatus.Completed) Color(0x804ADE80) else theme.rowBorder,
-          CircleShape,
-        )
-        .then(
-          if (status == null) Modifier.clickable(onClick = onStart)
-          else if (status == DownloadStatus.Failed) Modifier.clickable(onClick = onResume)
-          else Modifier
-        )
-        .padding(horizontal = 9.dp, vertical = 5.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+      Modifier.then(
+        if (status == null) Modifier.clickable(onClick = onStart)
+        else if (status == DownloadStatus.Failed) Modifier.clickable(onClick = onResume)
+        else Modifier
+      ),
   ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
     when (status) {
       DownloadStatus.Downloading -> {
         CircularProgressIndicator(
@@ -1195,6 +1192,7 @@ private fun DownloadPillButton(
         Icon(Icons.Rounded.Download, contentDescription = "Download", tint = theme.textPrimary, modifier = Modifier.size(15.dp))
         Text("Save", color = theme.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
       }
+    }
     }
   }
 }
@@ -1302,12 +1300,31 @@ private fun LyricsTabView(
               else -> theme.textPrimary
             }
 
+          val activeBgBrush =
+            if (isCurrent) {
+              Brush.linearGradient(
+                listOf(
+                  Color.White.copy(alpha = if (theme.isDark) 0.16f else 0.56f),
+                  Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.30f),
+                )
+              )
+            } else {
+              Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+            }
+
           Column(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (isCurrent) theme.palette.primary.copy(alpha = 0.18f) else Color.Transparent)
+                .clip(RoundedCornerShape(16.dp))
+                .background(activeBgBrush)
+                .then(
+                  if (isCurrent) {
+                    Modifier.border(0.9.dp, Color.White.copy(alpha = if (theme.isDark) 0.55f else 0.88f), RoundedCornerShape(16.dp))
+                  } else {
+                    Modifier
+                  }
+                )
                 .then(
                   if (startSec != null) {
                     Modifier.clickable {
@@ -1318,7 +1335,7 @@ private fun LyricsTabView(
                     Modifier
                   }
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
           ) {
             Text(
@@ -1331,7 +1348,7 @@ private fun LyricsTabView(
             if (line.start != null && (isCurrent || autoScrollPaused)) {
               Text(
                 text = formatSeconds(line.start),
-                color = theme.palette.secondary,
+                color = theme.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
               )
@@ -1415,16 +1432,17 @@ private fun CommentsTabView(
               timestamps.forEach { ts ->
                 val ms = parseCommentTimestampMs(ts)
                 if (ms != null) {
-                  Box(
-                    modifier =
-                      Modifier
-                        .clip(CircleShape)
-                        .background(theme.palette.secondary.copy(alpha = 0.22f))
-                        .border(0.75.dp, theme.palette.secondary.copy(alpha = 0.55f), CircleShape)
-                        .clickable { onSeekTo(ms) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                  LiquidGlassContainer(
+                    shape = CircleShape,
+                    modifier = Modifier.clickable { onSeekTo(ms) },
                   ) {
-                    Text(text = "Jump $ts", color = theme.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                      text = "Jump $ts",
+                      color = theme.textPrimary,
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
                   }
                 }
               }
