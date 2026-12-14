@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,23 +63,29 @@ import me.kasvith.ytms.android.model.ArtistPage
 import me.kasvith.ytms.android.model.BrowseButton
 import me.kasvith.ytms.android.model.BrowsePage
 import me.kasvith.ytms.android.model.CollectionPage
+import me.kasvith.ytms.android.model.CommentsPage
 import me.kasvith.ytms.android.model.HistorySection
 import me.kasvith.ytms.android.model.HomePage
 import me.kasvith.ytms.android.model.LibraryPage
 import me.kasvith.ytms.android.model.LibrarySort
+import me.kasvith.ytms.android.model.Lyrics
 import me.kasvith.ytms.android.model.MoodChip
+import me.kasvith.ytms.android.model.RelatedPage
 import me.kasvith.ytms.android.model.SearchResults
 import me.kasvith.ytms.android.model.SearchSuggestions
 import me.kasvith.ytms.android.model.SeeAll
 import me.kasvith.ytms.android.model.Track
 import me.kasvith.ytms.android.model.YouTubeLinkTarget
+import me.kasvith.ytms.android.offline.DownloadRepository
+import me.kasvith.ytms.android.offline.DownloadStatus
 import me.kasvith.ytms.android.player.PlayerController
 import me.kasvith.ytms.android.ui.components.LiquidGlassBackdrop
 import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
-import me.kasvith.ytms.android.ui.components.YtmsColors
 import me.kasvith.ytms.android.ui.player.FloatingGlassMiniPlayer
 import me.kasvith.ytms.android.ui.player.NowPlayingFullScreen
+import me.kasvith.ytms.android.ui.player.NowPlayingTab
 import me.kasvith.ytms.android.ui.screens.AccountSheetDialog
+import me.kasvith.ytms.android.ui.screens.AppearanceSettingsDialog
 import me.kasvith.ytms.android.ui.screens.ArtistDetailScreen
 import me.kasvith.ytms.android.ui.screens.BrowseDetailScreen
 import me.kasvith.ytms.android.ui.screens.CollectionDetailScreen
@@ -87,6 +94,12 @@ import me.kasvith.ytms.android.ui.screens.HomeFeedScreen
 import me.kasvith.ytms.android.ui.screens.LibraryScreen
 import me.kasvith.ytms.android.ui.screens.LibraryTabSection
 import me.kasvith.ytms.android.ui.screens.SearchFeedScreen
+import me.kasvith.ytms.android.ui.theme.AppCustomSettings
+import me.kasvith.ytms.android.ui.theme.AppSettingsStore
+import me.kasvith.ytms.android.ui.theme.LocalVetroTheme
+import me.kasvith.ytms.android.ui.theme.ResolvedThemeVisuals
+import me.kasvith.ytms.android.ui.theme.ThemePalette
+import me.kasvith.ytms.android.ui.theme.extractPaletteFromArtworkUrl
 
 enum class TopTab(val label: String, val icon: ImageVector) {
   Home("Home", Icons.Rounded.Home),
@@ -104,15 +117,50 @@ sealed interface DetailRoute {
 }
 
 @Composable
-fun YtmsApp() {
+fun YtmsApp(onThemeDarkChanged: (Boolean) -> Unit = {}) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val player = remember(context) { PlayerController.get(context) }
   val playbackState by player.state.collectAsStateWithLifecycle()
+  val mediaPlayer by player.mediaPlayerFlow.collectAsStateWithLifecycle()
+  val downloadsMap by DownloadRepository.entries.collectAsStateWithLifecycle()
+
+  // Appearance & Customizations
+  var customSettings by remember { mutableStateOf(AppSettingsStore.load(context)) }
+  var albumPalette by remember { mutableStateOf<ThemePalette?>(null) }
+  var showAppearanceDialog by remember { mutableStateOf(false) }
+
+  val themeVisuals = remember(customSettings, albumPalette) {
+    ResolvedThemeVisuals.build(customSettings, albumPalette)
+  }
+
+  LaunchedEffect(themeVisuals.isDark) {
+    onThemeDarkChanged(themeVisuals.isDark)
+  }
+
+  LaunchedEffect(customSettings.autoplay, customSettings.preferOpus) {
+    player.setPreferences(customSettings.autoplay, customSettings.preferOpus)
+  }
+
+  val playingArtUrl = playbackState.currentTrack?.bestArtUrl()
+  LaunchedEffect(playingArtUrl, customSettings.followAlbumArt, customSettings.presetId) {
+    val wantsAlbum = customSettings.followAlbumArt || customSettings.presetId == "album-art"
+    if (!wantsAlbum || playingArtUrl.isNullOrBlank()) {
+      if (playingArtUrl.isNullOrBlank()) albumPalette = null
+    } else {
+      albumPalette = extractPaletteFromArtworkUrl(context, playingArtUrl)
+    }
+  }
+
+  fun updateSettings(next: AppCustomSettings) {
+    customSettings = next
+    AppSettingsStore.save(context, next)
+  }
 
   var activeTab by remember { mutableStateOf(TopTab.Home) }
   val backStack = remember { mutableStateListOf<DetailRoute>() }
   var nowPlayingExpanded by remember { mutableStateOf(false) }
+  var nowPlayingTab by remember { mutableStateOf(NowPlayingTab.UpNext) }
 
   // Auth & Vault state
   var accountBundle by remember { mutableStateOf<AccountBundle?>(null) }
@@ -121,6 +169,15 @@ fun YtmsApp() {
   var authError by remember { mutableStateOf<String?>(null) }
   var showSignInDialog by remember { mutableStateOf(false) }
   var showAccountSheet by remember { mutableStateOf(false) }
+
+  // Now Playing extra tabs state
+  var lyricsData by remember { mutableStateOf<Lyrics?>(null) }
+  var lyricsLoading by remember { mutableStateOf(false) }
+  var commentsData by remember { mutableStateOf<CommentsPage?>(null) }
+  var commentsLoading by remember { mutableStateOf(false) }
+  var commentsLoadingMore by remember { mutableStateOf(false) }
+  var relatedData by remember { mutableStateOf<RelatedPage?>(null) }
+  var relatedLoading by remember { mutableStateOf(false) }
 
   // Home state
   var homePage by remember { mutableStateOf<HomePage?>(null) }
@@ -200,6 +257,7 @@ fun YtmsApp() {
   }
 
   fun loadLibrarySection(sec: LibraryTabSection, sort: LibrarySort? = null) {
+    if (sec == LibraryTabSection.Downloads) return
     if (!isSignedIn && accountBundle == null) return
     scope.launch {
       libraryLoading = true
@@ -226,6 +284,7 @@ fun YtmsApp() {
           }.onFailure {
             libraryError = it.message ?: "Failed to load ${sec.label}"
           }
+        LibraryTabSection.Downloads -> Unit
       }
       NativeCore.syncRotatedCookies(context)
       libraryLoading = false
@@ -332,6 +391,7 @@ fun YtmsApp() {
   }
 
   LaunchedEffect(Unit) {
+    DownloadRepository.ensureLoaded(context)
     NativeCore.ensureInitialized(context)
     val saved = AndroidSecureVault.loadSession(context)
     if (saved != null) {
@@ -349,7 +409,7 @@ fun YtmsApp() {
   }
 
   LaunchedEffect(activeTab, librarySection, isSignedIn) {
-    if (activeTab == TopTab.Library && isSignedIn) {
+    if (activeTab == TopTab.Library && isSignedIn && librarySection != LibraryTabSection.Downloads) {
       val needsLoad =
         when (librarySection) {
           LibraryTabSection.Liked -> likedSongs == null
@@ -360,6 +420,50 @@ fun YtmsApp() {
         loadLibrarySection(librarySection)
       }
     }
+  }
+
+  // Load Lyrics / Comments / Related whenever current track or WatchNext IDs update
+  val playingTrack = playbackState.currentTrack
+  LaunchedEffect(playingTrack?.videoId, playbackState.lyricsBrowseId, customSettings.lyricsSource) {
+    val track = playingTrack ?: run {
+      lyricsData = null
+      return@LaunchedEffect
+    }
+    lyricsData = null
+    lyricsLoading = true
+    NativeCore.getLyrics(
+      browseId = playbackState.lyricsBrowseId,
+      title = track.title,
+      artist = track.artistLine(),
+      album = track.album?.name,
+      durationSecs = track.duration,
+      source = customSettings.lyricsSource,
+    ).onSuccess { lyricsData = it }
+    lyricsLoading = false
+  }
+
+  LaunchedEffect(playingTrack?.videoId, playbackState.commentsToken) {
+    val token = playbackState.commentsToken
+    if (playingTrack == null || token.isNullOrBlank()) {
+      commentsData = null
+      return@LaunchedEffect
+    }
+    commentsData = null
+    commentsLoading = true
+    NativeCore.getComments(token).onSuccess { commentsData = it }
+    commentsLoading = false
+  }
+
+  LaunchedEffect(playingTrack?.videoId, playbackState.relatedBrowseId) {
+    val relId = playbackState.relatedBrowseId
+    if (playingTrack == null || relId.isNullOrBlank()) {
+      relatedData = null
+      return@LaunchedEffect
+    }
+    relatedData = null
+    relatedLoading = true
+    NativeCore.getRelated(relId).onSuccess { relatedData = it }
+    relatedLoading = false
   }
 
   val topDetail = backStack.lastOrNull()
@@ -388,8 +492,10 @@ fun YtmsApp() {
     detailLoading = false
   }
 
-  BackHandler(enabled = nowPlayingExpanded || backStack.isNotEmpty() || activeTab != TopTab.Home) {
+  BackHandler(enabled = showAppearanceDialog || showAccountSheet || nowPlayingExpanded || backStack.isNotEmpty() || activeTab != TopTab.Home) {
     when {
+      showAppearanceDialog -> showAppearanceDialog = false
+      showAccountSheet -> showAccountSheet = false
       nowPlayingExpanded -> nowPlayingExpanded = false
       backStack.isNotEmpty() -> backStack.removeAt(backStack.lastIndex)
       activeTab != TopTab.Home -> activeTab = TopTab.Home
@@ -424,355 +530,415 @@ fun YtmsApp() {
 
   val bottomPadding = if (playbackState.currentTrack != null) 164.dp else 94.dp
 
-  LiquidGlassBackdrop {
-    Box(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .windowInsetsPadding(WindowInsets.statusBars)
-    ) {
-      val currentRoute = backStack.lastOrNull()
-      if (currentRoute != null) {
-        when (currentRoute) {
-          is DetailRoute.Collection ->
-            CollectionDetailScreen(
-              page = collectionDetail,
-              isLoading = detailLoading,
-              isLoadingMore = detailLoadingMore,
-              error = detailError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              onBack = { backStack.removeAt(backStack.lastIndex) },
-              onRetry = { detailReloadTick++ },
-              onLoadMore = {
-                val token = collectionDetail?.continuation ?: return@CollectionDetailScreen
-                scope.launch {
-                  detailLoadingMore = true
-                  NativeCore.getCollectionContinuation(token).onSuccess { more ->
-                    collectionDetail =
-                      collectionDetail?.copy(
-                        tracks = collectionDetail!!.tracks + more.tracks,
-                        continuation = more.continuation,
-                      )
-                  }
-                  detailLoadingMore = false
-                }
-              },
-              onPlayTrack = playTrackHandler,
-              onArtistClick = openArtist,
-            )
-
-          is DetailRoute.Artist ->
-            ArtistDetailScreen(
-              page = artistDetail,
-              isLoading = detailLoading,
-              error = detailError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              isSignedIn = isSignedIn,
-              isSubscribed = artistDetail?.channelId?.let { subscribedChannels[it] } ?: false,
-              onToggleSubscribe = { channelId, subscribe ->
-                val prev = subscribedChannels[channelId] ?: false
-                subscribedChannels[channelId] = subscribe
-                scope.launch {
-                  NativeCore.subscribe(channelId, subscribe).onFailure {
-                    subscribedChannels[channelId] = prev
-                  }
-                }
-              },
-              onBack = { backStack.removeAt(backStack.lastIndex) },
-              onRetry = { detailReloadTick++ },
-              onTrackClick = playTrackHandler,
-              onCollectionClick = openCollection,
-              onArtistClick = openArtist,
-              onBrowseButtonClick = openBrowseButton,
-              onSeeAllClick = openSeeAll,
-            )
-
-          is DetailRoute.Browse ->
-            BrowseDetailScreen(
-              page = browseDetail,
-              fallbackTitle = currentRoute.title,
-              isLoading = detailLoading,
-              error = detailError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              onBack = { backStack.removeAt(backStack.lastIndex) },
-              onRetry = { detailReloadTick++ },
-              onTrackClick = playTrackHandler,
-              onCollectionClick = openCollection,
-              onArtistClick = openArtist,
-              onBrowseButtonClick = openBrowseButton,
-              onSeeAllClick = openSeeAll,
-            )
-        }
-      } else {
-        when (activeTab) {
-          TopTab.Home ->
-            HomeFeedScreen(
-              page = homePage,
-              selectedChip = homeChip,
-              isLoading = homeLoading,
-              isLoadingMore = homeLoadingMore,
-              error = homeError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              isSignedIn = isSignedIn,
-              accountPhotoUrl = accountBundle?.info?.photo,
-              onOpenAccountSheet = { showAccountSheet = true },
-              onSelectChip = { chip -> loadHome(chip) },
-              onRefresh = { loadHome(homeChip) },
-              onLoadMore = {
-                val token = homePage?.continuation ?: return@HomeFeedScreen
-                scope.launch {
-                  homeLoadingMore = true
-                  NativeCore.getHome(continuation = token).onSuccess { more ->
-                    homePage =
-                      homePage?.copy(
-                        shelves = homePage!!.shelves + more.shelves,
-                        continuation = more.continuation,
-                      )
-                  }
-                  homeLoadingMore = false
-                }
-              },
-              onTrackClick = playTrackHandler,
-              onCollectionClick = openCollection,
-              onArtistClick = openArtist,
-              onBrowseButtonClick = openBrowseButton,
-              onSeeAllClick = openSeeAll,
-            )
-
-          TopTab.Explore ->
-            ExploreFeedScreen(
-              page = explorePage,
-              isLoading = exploreLoading,
-              error = exploreError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              isSignedIn = isSignedIn,
-              accountPhotoUrl = accountBundle?.info?.photo,
-              onOpenAccountSheet = { showAccountSheet = true },
-              onRefresh = { loadExplore() },
-              onTrackClick = playTrackHandler,
-              onCollectionClick = openCollection,
-              onArtistClick = openArtist,
-              onBrowseButtonClick = openBrowseButton,
-              onSeeAllClick = openSeeAll,
-            )
-
-          TopTab.Library ->
-            LibraryScreen(
-              isSignedIn = isSignedIn,
-              account = accountBundle,
-              section = librarySection,
-              likedSongs = likedSongs,
-              libraryPage = libraryPages[librarySection],
-              historySections = historySections,
-              isLoading = libraryLoading,
-              isLoadingMore = libraryLoadingMore,
-              error = libraryError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              onSelectSection = { librarySection = it },
-              onSelectSort = { sort -> loadLibrarySection(librarySection, sort) },
-              onLoadMoreLibrary = {
-                val page = libraryPages[librarySection] ?: return@LibraryScreen
-                val token = page.continuation ?: return@LibraryScreen
-                scope.launch {
-                  libraryLoadingMore = true
-                  NativeCore.getLibrary(librarySection.coreSection, continuation = token).onSuccess { more ->
-                    libraryPages =
-                      libraryPages +
-                        (librarySection to
-                          page.copy(
-                            items = page.items + more.items,
-                            continuation = more.continuation,
-                          ))
-                  }
-                  libraryLoadingMore = false
-                }
-              },
-              onRefresh = { loadLibrarySection(librarySection) },
-              onSignInClick = { showSignInDialog = true },
-              onOpenAccountSheet = { showAccountSheet = true },
-              onTrackClick = playTrackHandler,
-              onCollectionClick = openCollection,
-              onArtistClick = openArtist,
-              onRemoveHistoryItem = { token ->
-                scope.launch {
-                  NativeCore.removeHistoryItem(token).onSuccess {
-                    historySections =
-                      historySections?.mapNotNull { sec ->
-                        val filtered = sec.items.filterNot { it.feedbackToken == token }
-                        if (filtered.isEmpty()) null else sec.copy(items = filtered)
-                      }
-                  }
-                }
-              },
-            )
-
-          TopTab.Search ->
-            SearchFeedScreen(
-              query = searchQuery,
-              selectedFilter = searchFilter,
-              results = searchResults,
-              suggestions = searchSuggestions,
-              detectedLink = detectedLink,
-              isLoading = searchLoading,
-              isLoadingMore = searchLoadingMore,
-              error = searchError,
-              bottomOverlayPadding = bottomPadding,
-              playingVideoId = playbackState.currentTrack?.videoId,
-              onQueryChange = { newText ->
-                searchQuery = newText
-                if (newText.isBlank()) {
-                  searchResults = null
-                  searchSuggestions = null
-                  detectedLink = null
-                  searchError = null
-                } else {
-                  searchResults = null
-                  suggestJob?.cancel()
-                  suggestJob =
-                    scope.launch {
-                      detectedLink = NativeCore.parseUrl(newText)
-                      delay(220L)
-                      NativeCore.getSearchSuggestions(newText).onSuccess {
-                        if (searchQuery == newText) searchSuggestions = it
-                      }
-                    }
-                }
-              },
-              onSelectFilter = { f ->
-                searchFilter = f
-                if (searchQuery.isNotBlank()) runSearch(searchQuery, f)
-              },
-              onSubmitSearch = { submitted ->
-                searchQuery = submitted
-                runSearch(submitted, searchFilter)
-              },
-              onOpenLink = { target -> openYouTubeLink(target) },
-              onLoadMore = {
-                val token = searchResults?.continuation ?: return@SearchFeedScreen
-                scope.launch {
-                  searchLoadingMore = true
-                  NativeCore.getSearch(searchQuery, searchFilter, token).onSuccess { more ->
-                    searchResults =
-                      searchResults?.copy(
-                        sections = searchResults!!.sections + more.sections,
-                        continuation = more.continuation,
-                      )
-                  }
-                  searchLoadingMore = false
-                }
-              },
-              onTrackClick = playTrackHandler,
-              onCollectionClick = openCollection,
-              onArtistClick = openArtist,
-              onBrowseButtonClick = openBrowseButton,
-            )
-        }
-      }
-
-      // Floating Liquid Glass dock (Mini Player + Bottom Navigation Bar)
-      Column(
+  CompositionLocalProvider(LocalVetroTheme provides themeVisuals) {
+    LiquidGlassBackdrop {
+      Box(
         modifier =
           Modifier
-            .align(Alignment.BottomCenter)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
       ) {
-        if (playbackState.errorMessage != null) {
-          LiquidGlassContainer(
-            shape = CircleShape,
-            modifier = Modifier.fillMaxWidth().clickable { player.clearError() },
-          ) {
-            Text(
-              text = playbackState.errorMessage ?: "",
-              color = Color(0xFFFDA4AF),
-              fontSize = 12.sp,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+        val currentRoute = backStack.lastOrNull()
+        if (currentRoute != null) {
+          when (currentRoute) {
+            is DetailRoute.Collection ->
+              CollectionDetailScreen(
+                page = collectionDetail,
+                isLoading = detailLoading,
+                isLoadingMore = detailLoadingMore,
+                error = detailError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                onBack = { backStack.removeAt(backStack.lastIndex) },
+                onRetry = { detailReloadTick++ },
+                onLoadMore = {
+                  val token = collectionDetail?.continuation ?: return@CollectionDetailScreen
+                  scope.launch {
+                    detailLoadingMore = true
+                    NativeCore.getCollectionContinuation(token).onSuccess { more ->
+                      collectionDetail =
+                        collectionDetail?.copy(
+                          tracks = collectionDetail!!.tracks + more.tracks,
+                          continuation = more.continuation,
+                        )
+                    }
+                    detailLoadingMore = false
+                  }
+                },
+                onPlayTrack = playTrackHandler,
+                onArtistClick = openArtist,
+              )
+
+            is DetailRoute.Artist ->
+              ArtistDetailScreen(
+                page = artistDetail,
+                isLoading = detailLoading,
+                error = detailError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                isSignedIn = isSignedIn,
+                isSubscribed = artistDetail?.channelId?.let { subscribedChannels[it] } ?: false,
+                onToggleSubscribe = { channelId, subscribe ->
+                  val prev = subscribedChannels[channelId] ?: false
+                  subscribedChannels[channelId] = subscribe
+                  scope.launch {
+                    NativeCore.subscribe(channelId, subscribe).onFailure {
+                      subscribedChannels[channelId] = prev
+                    }
+                  }
+                },
+                onBack = { backStack.removeAt(backStack.lastIndex) },
+                onRetry = { detailReloadTick++ },
+                onTrackClick = playTrackHandler,
+                onCollectionClick = openCollection,
+                onArtistClick = openArtist,
+                onBrowseButtonClick = openBrowseButton,
+                onSeeAllClick = openSeeAll,
+              )
+
+            is DetailRoute.Browse ->
+              BrowseDetailScreen(
+                page = browseDetail,
+                fallbackTitle = currentRoute.title,
+                isLoading = detailLoading,
+                error = detailError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                onBack = { backStack.removeAt(backStack.lastIndex) },
+                onRetry = { detailReloadTick++ },
+                onTrackClick = playTrackHandler,
+                onCollectionClick = openCollection,
+                onArtistClick = openArtist,
+                onBrowseButtonClick = openBrowseButton,
+                onSeeAllClick = openSeeAll,
+              )
+          }
+        } else {
+          when (activeTab) {
+            TopTab.Home ->
+              HomeFeedScreen(
+                page = homePage,
+                selectedChip = homeChip,
+                isLoading = homeLoading,
+                isLoadingMore = homeLoadingMore,
+                error = homeError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                isSignedIn = isSignedIn,
+                accountPhotoUrl = accountBundle?.info?.photo,
+                onOpenAccountSheet = { showAccountSheet = true },
+                onOpenAppearance = { showAppearanceDialog = true },
+                onSelectChip = { chip -> loadHome(chip) },
+                onRefresh = { loadHome(homeChip) },
+                onLoadMore = {
+                  val token = homePage?.continuation ?: return@HomeFeedScreen
+                  scope.launch {
+                    homeLoadingMore = true
+                    NativeCore.getHome(continuation = token).onSuccess { more ->
+                      homePage =
+                        homePage?.copy(
+                          shelves = homePage!!.shelves + more.shelves,
+                          continuation = more.continuation,
+                        )
+                    }
+                    homeLoadingMore = false
+                  }
+                },
+                onTrackClick = playTrackHandler,
+                onCollectionClick = openCollection,
+                onArtistClick = openArtist,
+                onBrowseButtonClick = openBrowseButton,
+                onSeeAllClick = openSeeAll,
+              )
+
+            TopTab.Explore ->
+              ExploreFeedScreen(
+                page = explorePage,
+                isLoading = exploreLoading,
+                error = exploreError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                isSignedIn = isSignedIn,
+                accountPhotoUrl = accountBundle?.info?.photo,
+                onOpenAccountSheet = { showAccountSheet = true },
+                onOpenAppearance = { showAppearanceDialog = true },
+                onRefresh = { loadExplore() },
+                onTrackClick = playTrackHandler,
+                onCollectionClick = openCollection,
+                onArtistClick = openArtist,
+                onBrowseButtonClick = openBrowseButton,
+                onSeeAllClick = openSeeAll,
+              )
+
+            TopTab.Library ->
+              LibraryScreen(
+                isSignedIn = isSignedIn,
+                account = accountBundle,
+                section = librarySection,
+                likedSongs = likedSongs,
+                libraryPage = libraryPages[librarySection],
+                historySections = historySections,
+                downloads = downloadsMap.values.sortedByDescending { it.downloadedAtMs },
+                isLoading = libraryLoading,
+                isLoadingMore = libraryLoadingMore,
+                error = libraryError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                onSelectSection = { librarySection = it },
+                onSelectSort = { sort -> loadLibrarySection(librarySection, sort) },
+                onLoadMoreLibrary = {
+                  val page = libraryPages[librarySection] ?: return@LibraryScreen
+                  val token = page.continuation ?: return@LibraryScreen
+                  scope.launch {
+                    libraryLoadingMore = true
+                    NativeCore.getLibrary(librarySection.coreSection, continuation = token).onSuccess { more ->
+                      libraryPages =
+                        libraryPages +
+                          (librarySection to
+                            page.copy(
+                              items = page.items + more.items,
+                              continuation = more.continuation,
+                            ))
+                    }
+                    libraryLoadingMore = false
+                  }
+                },
+                onRefresh = { loadLibrarySection(librarySection) },
+                onSignInClick = { showSignInDialog = true },
+                onOpenAccountSheet = { showAccountSheet = true },
+                onOpenAppearance = { showAppearanceDialog = true },
+                onTrackClick = playTrackHandler,
+                onCollectionClick = openCollection,
+                onArtistClick = openArtist,
+                onRemoveHistoryItem = { token ->
+                  scope.launch {
+                    NativeCore.removeHistoryItem(token).onSuccess {
+                      historySections =
+                        historySections?.mapNotNull { sec ->
+                          val filtered = sec.items.filterNot { it.feedbackToken == token }
+                          if (filtered.isEmpty()) null else sec.copy(items = filtered)
+                        }
+                    }
+                  }
+                },
+                onDeleteDownload = { videoId ->
+                  scope.launch { DownloadRepository.removeDownload(context, videoId) }
+                },
+              )
+
+            TopTab.Search ->
+              SearchFeedScreen(
+                query = searchQuery,
+                selectedFilter = searchFilter,
+                results = searchResults,
+                suggestions = searchSuggestions,
+                detectedLink = detectedLink,
+                isLoading = searchLoading,
+                isLoadingMore = searchLoadingMore,
+                error = searchError,
+                bottomOverlayPadding = bottomPadding,
+                playingVideoId = playbackState.currentTrack?.videoId,
+                onQueryChange = { newText ->
+                  searchQuery = newText
+                  if (newText.isBlank()) {
+                    searchResults = null
+                    searchSuggestions = null
+                    detectedLink = null
+                    searchError = null
+                  } else {
+                    searchResults = null
+                    suggestJob?.cancel()
+                    suggestJob =
+                      scope.launch {
+                        detectedLink = NativeCore.parseUrl(newText)
+                        delay(220L)
+                        NativeCore.getSearchSuggestions(newText).onSuccess {
+                          if (searchQuery == newText) searchSuggestions = it
+                        }
+                      }
+                  }
+                },
+                onSelectFilter = { f ->
+                  searchFilter = f
+                  if (searchQuery.isNotBlank()) runSearch(searchQuery, f)
+                },
+                onSubmitSearch = { submitted ->
+                  searchQuery = submitted
+                  runSearch(submitted, searchFilter)
+                },
+                onOpenLink = { target -> openYouTubeLink(target) },
+                onLoadMore = {
+                  val token = searchResults?.continuation ?: return@SearchFeedScreen
+                  scope.launch {
+                    searchLoadingMore = true
+                    NativeCore.getSearch(searchQuery, searchFilter, token).onSuccess { more ->
+                      searchResults =
+                        searchResults?.copy(
+                          sections = searchResults!!.sections + more.sections,
+                          continuation = more.continuation,
+                        )
+                    }
+                    searchLoadingMore = false
+                  }
+                },
+                onTrackClick = playTrackHandler,
+                onCollectionClick = openCollection,
+                onArtistClick = openArtist,
+                onBrowseButtonClick = openBrowseButton,
+              )
           }
         }
 
-        val currentTrack = playbackState.currentTrack
-        if (currentTrack != null) {
-          val rating = trackRatings[currentTrack.videoId] ?: "indifferent"
-          FloatingGlassMiniPlayer(
-            state = playbackState,
-            isSignedIn = isSignedIn,
-            isLiked = rating == "like",
-            onToggleLike = {
-              rateCurrentTrack(
-                currentTrack.videoId,
-                if (rating == "like") "indifferent" else "like",
+        // Floating Liquid Glass dock (Mini Player + Bottom Navigation Bar)
+        Column(
+          modifier =
+            Modifier
+              .align(Alignment.BottomCenter)
+              .windowInsetsPadding(WindowInsets.navigationBars)
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (playbackState.errorMessage != null) {
+            LiquidGlassContainer(
+              shape = CircleShape,
+              modifier = Modifier.fillMaxWidth().clickable { player.clearError() },
+            ) {
+              Text(
+                text = playbackState.errorMessage ?: "",
+                color = Color(0xFFF43F5E),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               )
+            }
+          }
+
+          val currentTrack = playbackState.currentTrack
+          if (currentTrack != null) {
+            val rating = trackRatings[currentTrack.videoId] ?: "indifferent"
+            FloatingGlassMiniPlayer(
+              state = playbackState,
+              isSignedIn = isSignedIn,
+              isLiked = rating == "like",
+              onToggleLike = {
+                rateCurrentTrack(
+                  currentTrack.videoId,
+                  if (rating == "like") "indifferent" else "like",
+                )
+              },
+              onExpand = { nowPlayingExpanded = true },
+              onTogglePlayPause = { player.togglePlayPause() },
+              onSkipNext = { player.skipNext() },
+            )
+          }
+
+          FloatingGlassNavBar(
+            activeTab = activeTab,
+            onSelectTab = { tab ->
+              backStack.clear()
+              activeTab = tab
             },
-            onExpand = { nowPlayingExpanded = true },
-            onTogglePlayPause = { player.togglePlayPause() },
-            onSkipNext = { player.skipNext() },
           )
         }
-
-        FloatingGlassNavBar(
-          activeTab = activeTab,
-          onSelectTab = { tab ->
-            backStack.clear()
-            activeTab = tab
-          },
-        )
       }
-    }
 
-    val currentTrack = playbackState.currentTrack
-    AnimatedVisibility(
-      visible = nowPlayingExpanded && currentTrack != null,
-      enter = slideInVertically { it } + fadeIn(),
-      exit = slideOutVertically { it } + fadeOut(),
-    ) {
-      if (currentTrack != null) {
-        val rating = trackRatings[currentTrack.videoId] ?: "indifferent"
-        NowPlayingFullScreen(
-          state = playbackState,
+      val currentTrack = playbackState.currentTrack
+      AnimatedVisibility(
+        visible = nowPlayingExpanded && currentTrack != null,
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+      ) {
+        if (currentTrack != null) {
+          val rating = trackRatings[currentTrack.videoId] ?: "indifferent"
+          val dlEntry = downloadsMap[currentTrack.videoId]
+          NowPlayingFullScreen(
+            state = playbackState,
+            mediaPlayer = mediaPlayer,
+            activeTab = nowPlayingTab,
+            onSelectTab = { nowPlayingTab = it },
+            lyrics = lyricsData,
+            lyricsLoading = lyricsLoading,
+            comments = commentsData,
+            commentsLoading = commentsLoading,
+            commentsLoadingMore = commentsLoadingMore,
+            onLoadMoreComments = {
+              val tok = commentsData?.continuation ?: return@NowPlayingFullScreen
+              scope.launch {
+                commentsLoadingMore = true
+                NativeCore.getComments(tok).onSuccess { more ->
+                  commentsData =
+                    commentsData?.copy(
+                      comments = commentsData!!.comments + more.comments,
+                      continuation = more.continuation,
+                    )
+                }
+                commentsLoadingMore = false
+              }
+            },
+            related = relatedData,
+            relatedLoading = relatedLoading,
+            downloadEntry = dlEntry,
+            onDownloadOrDelete = {
+              if (dlEntry?.status == DownloadStatus.Completed) {
+                scope.launch { DownloadRepository.removeDownload(context, currentTrack.videoId) }
+              } else {
+                DownloadRepository.startDownload(context, currentTrack, customSettings.preferOpus)
+              }
+            },
+            onSetVideoMode = { player.setVideoMode(it) },
+            onToggleAutoplay = { enabled ->
+              updateSettings(customSettings.copy(autoplay = enabled))
+            },
+            isSignedIn = isSignedIn,
+            currentRating = rating,
+            onRate = { newRating -> rateCurrentTrack(currentTrack.videoId, newRating) },
+            onOpenAppearance = { showAppearanceDialog = true },
+            onDismiss = { nowPlayingExpanded = false },
+            onTogglePlayPause = { player.togglePlayPause() },
+            onSeekTo = { player.seekTo(it) },
+            onSetVolume = { player.setVolume(it) },
+            onSkipNext = { player.skipNext() },
+            onSkipPrevious = { player.skipPrevious() },
+            onSelectQueueIndex = { player.playQueueIndex(it) },
+            onPlayRelatedTrack = playTrackHandler,
+            onOpenCollection = openCollection,
+            onOpenArtist = openArtist,
+            onOpenBrowseButton = openBrowseButton,
+          )
+        }
+      }
+
+      if (showAccountSheet) {
+        AccountSheetDialog(
           isSignedIn = isSignedIn,
-          currentRating = rating,
-          onRate = { newRating -> rateCurrentTrack(currentTrack.videoId, newRating) },
-          onDismiss = { nowPlayingExpanded = false },
-          onTogglePlayPause = { player.togglePlayPause() },
-          onSeekTo = { player.seekTo(it) },
-          onSetVolume = { player.setVolume(it) },
-          onSkipNext = { player.skipNext() },
-          onSkipPrevious = { player.skipPrevious() },
-          onSelectQueueIndex = { player.playQueueIndex(it) },
+          account = accountBundle,
+          activePageId = activePageId,
+          isBusy = isAuthBusy,
+          authError = authError,
+          onDismiss = { showAccountSheet = false },
+          onOpenAppearance = { showAppearanceDialog = true },
+          onSignInClick = {
+            showAccountSheet = false
+            showSignInDialog = true
+          },
+          onSwitchChannel = { pageId -> switchChannel(pageId) },
+          onSignOutClick = { performSignOut() },
         )
       }
-    }
 
-    if (showAccountSheet) {
-      AccountSheetDialog(
-        isSignedIn = isSignedIn,
-        account = accountBundle,
-        activePageId = activePageId,
-        isBusy = isAuthBusy,
-        authError = authError,
-        onDismiss = { showAccountSheet = false },
-        onSignInClick = {
-          showAccountSheet = false
-          showSignInDialog = true
-        },
-        onSwitchChannel = { pageId -> switchChannel(pageId) },
-        onSignOutClick = { performSignOut() },
-      )
-    }
+      if (showAppearanceDialog) {
+        AppearanceSettingsDialog(
+          settings = customSettings,
+          onUpdate = { updateSettings(it) },
+          onDismiss = { showAppearanceDialog = false },
+        )
+      }
 
-    if (showSignInDialog) {
-      GoogleSignInDialog(
-        onDismiss = { showSignInDialog = false },
-        onCookiesCaptured = { cookies -> applySignedInCookies(cookies) },
-      )
+      if (showSignInDialog) {
+        GoogleSignInDialog(
+          onDismiss = { showSignInDialog = false },
+          onCookiesCaptured = { cookies -> applySignedInCookies(cookies) },
+        )
+      }
     }
   }
 }
@@ -782,6 +948,7 @@ private fun FloatingGlassNavBar(
   activeTab: TopTab,
   onSelectTab: (TopTab) -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
   LiquidGlassContainer(shape = CircleShape, highlighted = false) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
@@ -792,7 +959,12 @@ private fun FloatingGlassNavBar(
         val selected = tab == activeTab
         val pillBrush =
           if (selected) {
-            Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x2893C5FD)))
+            Brush.linearGradient(
+              listOf(
+                theme.palette.primary.copy(alpha = 0.34f),
+                theme.palette.secondary.copy(alpha = 0.24f),
+              )
+            )
           } else {
             Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
           }
@@ -805,7 +977,7 @@ private fun FloatingGlassNavBar(
               .background(pillBrush)
               .then(
                 if (selected) {
-                  Modifier.border(0.75.dp, Color(0x66FFFFFF), CircleShape)
+                  Modifier.border(0.75.dp, theme.rowBorder, CircleShape)
                 } else {
                   Modifier
                 }
@@ -818,12 +990,12 @@ private fun FloatingGlassNavBar(
           Icon(
             imageVector = tab.icon,
             contentDescription = tab.label,
-            tint = if (selected) Color.White else YtmsColors.GlassTextSecondary,
+            tint = if (selected) theme.textPrimary else theme.textSecondary,
             modifier = Modifier.size(19.dp),
           )
           Text(
             text = tab.label,
-            color = if (selected) Color.White else YtmsColors.GlassTextSecondary,
+            color = if (selected) theme.textPrimary else theme.textSecondary,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
           )

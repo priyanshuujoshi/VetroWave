@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -31,6 +28,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -77,7 +75,9 @@ import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
 import me.kasvith.ytms.android.ui.components.LoadingGlassState
 import me.kasvith.ytms.android.ui.components.ShelfView
 import me.kasvith.ytms.android.ui.components.TrackListRow
-import me.kasvith.ytms.android.ui.components.YtmsColors
+import me.kasvith.ytms.android.ui.components.VetroWaveMark
+import me.kasvith.ytms.android.ui.theme.LocalVetroTheme
+import me.kasvith.ytms.android.ui.theme.blendColor
 
 private fun greetingForHour(): String {
   val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -85,6 +85,49 @@ private fun greetingForHour(): String {
     hour < 12 -> "GOOD MORNING"
     hour < 17 -> "GOOD AFTERNOON"
     else -> "GOOD EVENING"
+  }
+}
+
+@Composable
+private fun HeaderActionIcons(
+  isLoading: Boolean,
+  isSignedIn: Boolean,
+  accountPhotoUrl: String?,
+  onRefresh: () -> Unit,
+  onOpenAppearance: () -> Unit,
+  onOpenAccountSheet: () -> Unit,
+) {
+  val theme = LocalVetroTheme.current
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(
+      modifier =
+        Modifier
+          .size(38.dp)
+          .clip(CircleShape)
+          .background(theme.rowBg)
+          .border(1.dp, theme.rowBorder, CircleShape)
+          .clickable(onClick = onRefresh),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (isLoading) {
+        CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+      } else {
+        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+      }
+    }
+    Box(
+      modifier =
+        Modifier
+          .size(38.dp)
+          .clip(CircleShape)
+          .background(theme.rowBg)
+          .border(1.dp, theme.rowBorder, CircleShape)
+          .clickable(onClick = onOpenAppearance),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+    }
+    AccountAvatarPill(photoUrl = accountPhotoUrl, isSignedIn = isSignedIn, onClick = onOpenAccountSheet)
   }
 }
 
@@ -100,6 +143,7 @@ fun HomeFeedScreen(
   isSignedIn: Boolean,
   accountPhotoUrl: String?,
   onOpenAccountSheet: () -> Unit,
+  onOpenAppearance: () -> Unit,
   onSelectChip: (MoodChip?) -> Unit,
   onRefresh: () -> Unit,
   onLoadMore: () -> Unit,
@@ -118,6 +162,7 @@ fun HomeFeedScreen(
     return
   }
 
+  val theme = LocalVetroTheme.current
   val greeting = remember { greetingForHour() }
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -131,45 +176,36 @@ fun HomeFeedScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            text = "VETROWAVE · $greeting",
-            color = Color(0xFF7DD3FC),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            VetroWaveMark(size = 16.dp)
+            Text(
+              text = "VETROWAVE · $greeting",
+              color = theme.palette.secondary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 1.2.sp,
+            )
+          }
           Text(
             text = "Home",
-            color = Color.White,
+            color = theme.textPrimary,
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.5).sp,
           )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-          Box(
-            modifier =
-              Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color(0x24FFFFFF))
-                .border(1.dp, Color(0x45FFFFFF), CircleShape)
-                .clickable(onClick = onRefresh),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (isLoading) {
-              CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            } else {
-              Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-          }
-          AccountAvatarPill(
-            photoUrl = accountPhotoUrl,
-            isSignedIn = isSignedIn,
-            onClick = onOpenAccountSheet,
-          )
-        }
+        HeaderActionIcons(
+          isLoading = isLoading,
+          isSignedIn = isSignedIn,
+          accountPhotoUrl = accountPhotoUrl,
+          onRefresh = onRefresh,
+          onOpenAppearance = onOpenAppearance,
+          onOpenAccountSheet = onOpenAccountSheet,
+        )
       }
     }
 
@@ -228,6 +264,7 @@ fun ExploreFeedScreen(
   isSignedIn: Boolean,
   accountPhotoUrl: String?,
   onOpenAccountSheet: () -> Unit,
+  onOpenAppearance: () -> Unit,
   onRefresh: () -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCollectionClick: (String) -> Unit,
@@ -243,6 +280,7 @@ fun ExploreFeedScreen(
     ErrorGlassState(error, onRetry = onRefresh)
     return
   }
+  val theme = LocalVetroTheme.current
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -257,34 +295,19 @@ fun ExploreFeedScreen(
       ) {
         Text(
           text = page?.title ?: "Explore",
-          color = Color.White,
+          color = theme.textPrimary,
           fontSize = 30.sp,
           fontWeight = FontWeight.Bold,
           letterSpacing = (-0.5).sp,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-          Box(
-            modifier =
-              Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color(0x24FFFFFF))
-                .border(1.dp, Color(0x45FFFFFF), CircleShape)
-                .clickable(onClick = onRefresh),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (isLoading) {
-              CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            } else {
-              Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-          }
-          AccountAvatarPill(
-            photoUrl = accountPhotoUrl,
-            isSignedIn = isSignedIn,
-            onClick = onOpenAccountSheet,
-          )
-        }
+        HeaderActionIcons(
+          isLoading = isLoading,
+          isSignedIn = isSignedIn,
+          accountPhotoUrl = accountPhotoUrl,
+          onRefresh = onRefresh,
+          onOpenAppearance = onOpenAppearance,
+          onOpenAccountSheet = onOpenAccountSheet,
+        )
       }
     }
 
@@ -335,6 +358,7 @@ fun SearchFeedScreen(
   onArtistClick: (String) -> Unit,
   onBrowseButtonClick: (BrowseButton) -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
   Column(modifier = Modifier.fillMaxSize()) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -342,7 +366,7 @@ fun SearchFeedScreen(
     ) {
       Text(
         text = "Search",
-        color = Color.White,
+        color = theme.textPrimary,
         fontSize = 30.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.5).sp,
@@ -357,14 +381,14 @@ fun SearchFeedScreen(
           Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = YtmsColors.GlassTextSecondary,
+            tint = theme.textSecondary,
             modifier = Modifier.size(20.dp),
           )
           Box(modifier = Modifier.weight(1f)) {
             if (query.isEmpty()) {
               Text(
                 text = "Songs, artists, albums, or YouTube link",
-                color = YtmsColors.GlassTextMuted,
+                color = theme.textMuted,
                 fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -374,8 +398,8 @@ fun SearchFeedScreen(
               value = query,
               onValueChange = onQueryChange,
               singleLine = true,
-              textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-              cursorBrush = SolidColor(YtmsColors.AccentSky),
+              textStyle = TextStyle(color = theme.textPrimary, fontSize = 14.sp),
+              cursorBrush = SolidColor(theme.palette.secondary),
               keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
               keyboardActions = KeyboardActions(onSearch = { onSubmitSearch(query) }),
               modifier = Modifier.fillMaxWidth(),
@@ -385,7 +409,7 @@ fun SearchFeedScreen(
             Icon(
               imageVector = Icons.Rounded.Clear,
               contentDescription = "Clear",
-              tint = YtmsColors.GlassTextSecondary,
+              tint = theme.textSecondary,
               modifier = Modifier.size(20.dp).clickable { onQueryChange("") },
             )
           }
@@ -424,7 +448,7 @@ fun SearchFeedScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Icon(Icons.Rounded.Link, contentDescription = null, tint = YtmsColors.AccentSky)
+              Icon(Icons.Rounded.Link, contentDescription = null, tint = theme.palette.secondary)
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   text =
@@ -433,18 +457,18 @@ fun SearchFeedScreen(
                       detectedLink.listId != null -> "Open YouTube Playlist / Album"
                       else -> "Open YouTube Link"
                     },
-                  color = Color.White,
+                  color = theme.textPrimary,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.SemiBold,
                 )
                 val ts = detectedLink.startSecs?.let { " · starts at ${it.toInt()}s" } ?: ""
                 Text(
                   text = (detectedLink.videoId ?: detectedLink.listId.orEmpty()) + ts,
-                  color = YtmsColors.GlassTextSecondary,
+                  color = theme.textSecondary,
                   fontSize = 12.sp,
                 )
               }
-              Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White)
+              Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = theme.textPrimary)
             }
           }
         }
@@ -456,7 +480,7 @@ fun SearchFeedScreen(
             modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
             contentAlignment = Alignment.Center,
           ) {
-            CircularProgressIndicator(color = YtmsColors.AccentSky)
+            CircularProgressIndicator(color = theme.palette.secondary)
           }
         }
       } else if (error != null && results == null) {
@@ -473,7 +497,7 @@ fun SearchFeedScreen(
             ) {
               Text(
                 text = "Top result",
-                color = Color.White,
+                color = theme.textPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -493,7 +517,7 @@ fun SearchFeedScreen(
             if (!section.title.isNullOrBlank()) {
               Text(
                 text = section.title,
-                color = Color.White,
+                color = theme.textPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -605,7 +629,8 @@ fun SearchFeedScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0x14FFFFFF))
+                .background(theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, RoundedCornerShape(14.dp))
                 .clickable { onSubmitSearch(suggestion) }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -614,19 +639,19 @@ fun SearchFeedScreen(
             Icon(
               imageVector = Icons.Rounded.Search,
               contentDescription = null,
-              tint = YtmsColors.GlassTextMuted,
+              tint = theme.textMuted,
               modifier = Modifier.size(18.dp),
             )
             Text(
               text = suggestion,
-              color = Color.White,
+              color = theme.textPrimary,
               fontSize = 14.sp,
               modifier = Modifier.weight(1f),
             )
             Icon(
               imageVector = Icons.Rounded.NorthWest,
               contentDescription = null,
-              tint = YtmsColors.GlassTextMuted,
+              tint = theme.textMuted,
               modifier = Modifier.size(16.dp),
             )
           }
@@ -643,13 +668,13 @@ fun SearchFeedScreen(
             ) {
               Text(
                 text = "Search YouTube Music",
-                color = Color.White,
+                color = theme.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
               )
               Text(
                 text = "Search any song, artist, album, playlist, podcast, or paste a youtube.com / youtu.be link directly.",
-                color = YtmsColors.GlassTextSecondary,
+                color = theme.textSecondary,
                 fontSize = 13.sp,
               )
             }
@@ -707,13 +732,14 @@ private fun EntityRowCard(
   isCircle: Boolean,
   onClick: () -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
-        .background(Color(0x16FFFFFF))
-        .border(0.75.dp, Color(0x26FFFFFF), RoundedCornerShape(16.dp))
+        .background(theme.rowBg)
+        .border(0.75.dp, theme.rowBorder, RoundedCornerShape(16.dp))
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -723,7 +749,7 @@ private fun EntityRowCard(
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
         text = title,
-        color = Color.White,
+        color = theme.textPrimary,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
@@ -731,7 +757,7 @@ private fun EntityRowCard(
       )
       Text(
         text = subtitle,
-        color = YtmsColors.GlassTextSecondary,
+        color = theme.textSecondary,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -763,6 +789,7 @@ fun CollectionDetailScreen(
     return
   }
   val col = page ?: return
+  val theme = LocalVetroTheme.current
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -775,11 +802,11 @@ fun CollectionDetailScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         IconButton(onClick = onBack) {
-          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = theme.textPrimary)
         }
         Text(
           text = if (col.isAlbum) "Album" else "Playlist",
-          color = YtmsColors.GlassTextSecondary,
+          color = theme.textSecondary,
           fontSize = 14.sp,
           fontWeight = FontWeight.SemiBold,
         )
@@ -797,8 +824,8 @@ fun CollectionDetailScreen(
             Modifier
               .size(196.dp)
               .clip(RoundedCornerShape(24.dp))
-              .background(Color(0x26FFFFFF))
-              .border(1.dp, Color(0x5CFFFFFF), RoundedCornerShape(24.dp)),
+              .background(theme.rowBg)
+              .border(1.dp, theme.rowBorder, RoundedCornerShape(24.dp)),
           contentAlignment = Alignment.Center,
         ) {
           val art = col.bestArtUrl()
@@ -813,7 +840,7 @@ fun CollectionDetailScreen(
             Icon(
               imageVector = if (col.isAlbum) Icons.Rounded.Album else Icons.AutoMirrored.Rounded.QueueMusic,
               contentDescription = null,
-              tint = YtmsColors.GlassTextSecondary,
+              tint = theme.textSecondary,
               modifier = Modifier.size(56.dp),
             )
           }
@@ -821,7 +848,7 @@ fun CollectionDetailScreen(
 
         Text(
           text = col.title,
-          color = Color.White,
+          color = theme.textPrimary,
           fontSize = 24.sp,
           fontWeight = FontWeight.Bold,
         )
@@ -831,7 +858,7 @@ fun CollectionDetailScreen(
             col.artists.forEach { link ->
               Text(
                 text = link.name,
-                color = YtmsColors.AccentSky,
+                color = theme.palette.secondary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier =
@@ -847,7 +874,7 @@ fun CollectionDetailScreen(
 
         val meta = listOfNotNull(col.subtitle.takeIf { it.isNotBlank() }, col.summary).joinToString(" · ")
         if (meta.isNotBlank()) {
-          Text(text = meta, color = YtmsColors.GlassTextSecondary, fontSize = 12.sp)
+          Text(text = meta, color = theme.textSecondary, fontSize = 12.sp)
         }
 
         Row(
@@ -927,6 +954,7 @@ fun ArtistDetailScreen(
     return
   }
   val artist = page ?: return
+  val theme = LocalVetroTheme.current
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -940,11 +968,11 @@ fun ArtistDetailScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = theme.textPrimary)
           }
           Text(
             text = if (artist.isChannel) "Channel" else "Artist",
-            color = YtmsColors.GlassTextSecondary,
+            color = theme.textSecondary,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
           )
@@ -960,8 +988,8 @@ fun ArtistDetailScreen(
               Modifier
                 .size(144.dp)
                 .clip(CircleShape)
-                .background(Color(0x26FFFFFF))
-                .border(1.25.dp, Color(0x66FFFFFF), CircleShape),
+                .background(theme.rowBg)
+                .border(1.25.dp, theme.rowBorder, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
             val header = artist.bestHeaderUrl()
@@ -973,20 +1001,20 @@ fun ArtistDetailScreen(
                 modifier = Modifier.fillMaxSize(),
               )
             } else {
-              Icon(Icons.Rounded.Person, null, tint = YtmsColors.GlassTextSecondary, modifier = Modifier.size(54.dp))
+              Icon(Icons.Rounded.Person, null, tint = theme.textSecondary, modifier = Modifier.size(54.dp))
             }
           }
 
           Text(
             text = artist.name,
-            color = Color.White,
+            color = theme.textPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
           )
 
           val subLine = listOfNotNull(artist.audience, artist.subscribers, artist.views).joinToString(" · ")
           if (subLine.isNotBlank()) {
-            Text(text = subLine, color = YtmsColors.GlassTextSecondary, fontSize = 13.sp)
+            Text(text = subLine, color = theme.textSecondary, fontSize = 13.sp)
           }
 
           Row(
@@ -1052,6 +1080,7 @@ fun BrowseDetailScreen(
     ErrorGlassState(error, onRetry = onRetry)
     return
   }
+  val theme = LocalVetroTheme.current
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -1064,11 +1093,11 @@ fun BrowseDetailScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         IconButton(onClick = onBack) {
-          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = theme.textPrimary)
         }
         Text(
           text = page?.title ?: fallbackTitle,
-          color = Color.White,
+          color = theme.textPrimary,
           fontSize = 22.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
@@ -1099,24 +1128,26 @@ private fun ActionGlassPill(
   enabled: Boolean,
   onClick: () -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
   val bg =
     if (primary) {
-      Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFFFB7185)))
+      Brush.linearGradient(listOf(theme.palette.primary, blendColor(theme.palette.primary, Color.White, 0.2f)))
     } else {
-      Brush.linearGradient(listOf(Color(0x2EFFFFFF), Color(0x16FFFFFF)))
+      Brush.linearGradient(listOf(theme.surfaceTint.copy(alpha = theme.glassFillTopAlpha), theme.rowBg))
     }
+  val textColor = if (primary) Color.White else theme.textPrimary
   Row(
     modifier =
       Modifier
         .clip(CircleShape)
         .background(bg)
-        .border(1.dp, if (primary) Color(0x99FECDD3) else Color(0x45FFFFFF), CircleShape)
+        .border(1.dp, if (primary) Color.White.copy(alpha = 0.5f) else theme.rowBorder, CircleShape)
         .clickable(enabled = enabled, onClick = onClick)
         .padding(horizontal = 20.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-    Text(text = label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Icon(imageVector = icon, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+    Text(text = label, color = textColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
   }
 }

@@ -26,8 +26,10 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
@@ -50,12 +52,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import java.util.Locale
 import me.kasvith.ytms.android.model.AccountBundle
 import me.kasvith.ytms.android.model.HistorySection
 import me.kasvith.ytms.android.model.LibraryPage
 import me.kasvith.ytms.android.model.LibrarySort
 import me.kasvith.ytms.android.model.ShelfItem
 import me.kasvith.ytms.android.model.Track
+import me.kasvith.ytms.android.offline.DownloadEntry
+import me.kasvith.ytms.android.offline.DownloadStatus
 import me.kasvith.ytms.android.ui.components.ArtThumb
 import me.kasvith.ytms.android.ui.components.ErrorGlassState
 import me.kasvith.ytms.android.ui.components.GlassPillChip
@@ -63,7 +68,8 @@ import me.kasvith.ytms.android.ui.components.LiquidGlassBackdrop
 import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
 import me.kasvith.ytms.android.ui.components.LoadingGlassState
 import me.kasvith.ytms.android.ui.components.TrackListRow
-import me.kasvith.ytms.android.ui.components.YtmsColors
+import me.kasvith.ytms.android.ui.components.VetroWaveMark
+import me.kasvith.ytms.android.ui.theme.LocalVetroTheme
 
 enum class LibraryTabSection(val label: String, val coreSection: String) {
   Liked("Liked", "liked"),
@@ -71,6 +77,7 @@ enum class LibraryTabSection(val label: String, val coreSection: String) {
   Albums("Albums", "albums"),
   Artists("Artists", "artists"),
   History("History", "history"),
+  Downloads("Downloads", "downloads"),
 }
 
 @Composable
@@ -81,6 +88,7 @@ fun LibraryScreen(
   likedSongs: List<Track>?,
   libraryPage: LibraryPage?,
   historySections: List<HistorySection>?,
+  downloads: List<DownloadEntry>,
   isLoading: Boolean,
   isLoadingMore: Boolean,
   error: String?,
@@ -92,50 +100,14 @@ fun LibraryScreen(
   onRefresh: () -> Unit,
   onSignInClick: () -> Unit,
   onOpenAccountSheet: () -> Unit,
+  onOpenAppearance: () -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCollectionClick: (String) -> Unit,
   onArtistClick: (String) -> Unit,
   onRemoveHistoryItem: (String) -> Unit,
+  onDeleteDownload: (String) -> Unit,
 ) {
-  if (!isSignedIn) {
-    Box(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      LiquidGlassContainer(shape = RoundedCornerShape(28.dp), highlighted = true) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(24.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          Box(
-            modifier =
-              Modifier
-                .size(58.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0x4D38BDF8), Color(0x4DF43F5E))))
-                .border(1.dp, Color(0x73FFFFFF), CircleShape),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-          }
-          Text(
-            text = "Your VetroWave Library",
-            color = Color.White,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = "Sign in with Google to access Liked songs, Playlists, saved Albums, Artists, and listening History. Cookies are encrypted on-device with Android Keystore.",
-            color = YtmsColors.GlassTextSecondary,
-            fontSize = 13.sp,
-          )
-          GlassPillChip(label = "Sign in with Google", selected = true, onClick = onSignInClick)
-        }
-      }
-    }
-    return
-  }
+  val theme = LocalVetroTheme.current
 
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
@@ -145,39 +117,57 @@ fun LibraryScreen(
     ) {
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = account?.info?.name?.ifBlank { "Library" } ?: "Library",
-          color = Color.White,
+          text = if (isSignedIn) account?.info?.name?.ifBlank { "Library" } ?: "Library" else "Library",
+          color = theme.textPrimary,
           fontSize = 28.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         val badgeText =
-          buildString {
-            append(account?.info?.handle ?: "Signed in")
-            if (account?.info?.isPremium == true) append(" · Premium")
+          if (isSignedIn) {
+            buildString {
+              append(account?.info?.handle ?: "Signed in")
+              if (account?.info?.isPremium == true) append(" · Premium")
+            }
+          } else {
+            "${downloads.count { it.status == DownloadStatus.Completed }} offline downloads"
           }
-        Text(text = badgeText, color = YtmsColors.GlassTextSecondary, fontSize = 12.sp)
+        Text(text = badgeText, color = theme.textSecondary, fontSize = 12.sp)
       }
 
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (isSignedIn && section != LibraryTabSection.Downloads) {
+          Box(
+            modifier =
+              Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(theme.rowBg)
+                .border(1.dp, theme.rowBorder, CircleShape)
+                .clickable(onClick = onRefresh),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (isLoading) {
+              CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            } else {
+              Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+            }
+          }
+        }
         Box(
           modifier =
             Modifier
               .size(38.dp)
               .clip(CircleShape)
-              .background(Color(0x24FFFFFF))
-              .border(1.dp, Color(0x40FFFFFF), CircleShape)
-              .clickable(onClick = onRefresh),
+              .background(theme.rowBg)
+              .border(1.dp, theme.rowBorder, CircleShape)
+              .clickable(onClick = onOpenAppearance),
           contentAlignment = Alignment.Center,
         ) {
-          if (isLoading) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-          } else {
-            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White, modifier = Modifier.size(18.dp))
-          }
+          Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
         }
-        AccountAvatarPill(photoUrl = account?.info?.photo, isSignedIn = true, onClick = onOpenAccountSheet)
+        AccountAvatarPill(photoUrl = account?.info?.photo, isSignedIn = isSignedIn, onClick = onOpenAccountSheet)
       }
     }
 
@@ -194,10 +184,62 @@ fun LibraryScreen(
       }
     }
 
+    if (!isSignedIn && section != LibraryTabSection.Downloads) {
+      Box(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        LiquidGlassContainer(shape = RoundedCornerShape(28.dp), highlighted = true) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .size(58.dp)
+                  .clip(CircleShape)
+                  .background(
+                    Brush.linearGradient(
+                      listOf(theme.palette.secondary.copy(alpha = 0.35f), theme.palette.primary.copy(alpha = 0.35f))
+                    )
+                  )
+                  .border(1.dp, theme.rowBorder, CircleShape),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Rounded.Lock, contentDescription = null, tint = theme.textPrimary, modifier = Modifier.size(26.dp))
+            }
+            Text(
+              text = "Your VetroWave Library",
+              color = theme.textPrimary,
+              fontSize = 21.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Sign in with Google to sync Liked songs, Playlists, saved Albums, Artists, and History (encrypted with Android Keystore). Or switch to Downloads for offline tracks.",
+              color = theme.textSecondary,
+              fontSize = 13.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              GlassPillChip(label = "Sign in with Google", selected = true, onClick = onSignInClick)
+              GlassPillChip(
+                label = "Downloads (${downloads.count { it.status == DownloadStatus.Completed }})",
+                selected = false,
+                onClick = { onSelectSection(LibraryTabSection.Downloads) },
+              )
+            }
+          }
+        }
+      }
+      return
+    }
+
     val hasContent =
       when (section) {
         LibraryTabSection.Liked -> likedSongs != null
         LibraryTabSection.History -> historySections != null
+        LibraryTabSection.Downloads -> true
         else -> libraryPage != null
       }
 
@@ -238,14 +280,14 @@ fun LibraryScreen(
                       Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFF9333EA)))),
+                        .background(Brush.linearGradient(listOf(theme.palette.primary, Color(0xFF9333EA)))),
                     contentAlignment = Alignment.Center,
                   ) {
                     Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White)
                   }
                   Column {
-                    Text("Liked Songs", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("${tracks.size} songs", color = YtmsColors.GlassTextSecondary, fontSize = 12.sp)
+                    Text("Liked Songs", color = theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("${tracks.size} songs", color = theme.textSecondary, fontSize = 12.sp)
                   }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -255,7 +297,7 @@ fun LibraryScreen(
                         Modifier
                           .size(38.dp)
                           .clip(CircleShape)
-                          .background(YtmsColors.AccentCrimson)
+                          .background(theme.palette.primary)
                           .clickable { onTrackClick(tracks.first(), tracks) },
                       contentAlignment = Alignment.Center,
                     ) {
@@ -266,14 +308,15 @@ fun LibraryScreen(
                         Modifier
                           .size(38.dp)
                           .clip(CircleShape)
-                          .background(Color(0x2EFFFFFF))
+                          .background(theme.rowBg)
+                          .border(0.75.dp, theme.rowBorder, CircleShape)
                           .clickable {
                             val s = tracks.shuffled()
                             onTrackClick(s.first(), s)
                           },
                       contentAlignment = Alignment.Center,
                     ) {
-                      Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = Color.White, modifier = Modifier.size(18.dp))
+                      Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
                     }
                   }
                 }
@@ -293,13 +336,130 @@ fun LibraryScreen(
           }
         }
 
+        LibraryTabSection.Downloads -> {
+          val completed = downloads.filter { it.status == DownloadStatus.Completed }
+          val active = downloads.filter { it.status != DownloadStatus.Completed }
+          val totalMb = completed.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0)
+          item {
+            LiquidGlassContainer(
+              shape = RoundedCornerShape(22.dp),
+              highlighted = true,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(theme.palette.secondary, theme.palette.primary))),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = Color.White)
+                  }
+                  Column {
+                    Text("Offline Downloads", color = theme.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                      String.format(Locale.US, "%d saved · %.1f MB", completed.size, totalMb),
+                      color = theme.textSecondary,
+                      fontSize = 12.sp,
+                    )
+                  }
+                }
+                if (completed.isNotEmpty()) {
+                  val queue = completed.map { it.track }
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(theme.palette.primary)
+                        .clickable { onTrackClick(queue.first(), queue) },
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play offline", tint = Color.White)
+                  }
+                }
+              }
+            }
+          }
+
+          if (completed.isEmpty() && active.isEmpty()) {
+            item {
+              Text(
+                text = "Tap Save in Now Playing to download any song for offline playback.",
+                color = theme.textSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(24.dp),
+              )
+            }
+          } else {
+            items(active) { item ->
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Box(modifier = Modifier.weight(1f)) {
+                  TrackListRow(
+                    track = item.track,
+                    isPlayingNow = item.track.videoId == playingVideoId,
+                    onClick = {},
+                  )
+                }
+                if (item.status == DownloadStatus.Downloading) {
+                  CircularProgressIndicator(progress = { item.progress }, color = theme.palette.secondary, modifier = Modifier.size(22.dp))
+                } else {
+                  Text("Failed", color = Color(0xFFF43F5E), fontSize = 11.sp)
+                }
+              }
+            }
+            val queueTracks = completed.map { it.track }
+            itemsIndexed(completed) { idx, entry ->
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Box(modifier = Modifier.weight(1f)) {
+                  TrackListRow(
+                    track = entry.track,
+                    index = idx + 1,
+                    isPlayingNow = entry.track.videoId == playingVideoId,
+                    onClick = { onTrackClick(entry.track, queueTracks) },
+                  )
+                }
+                IconButton(
+                  onClick = { onDeleteDownload(entry.track.videoId) },
+                  modifier = Modifier.size(36.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete download",
+                    tint = theme.textMuted,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+
         LibraryTabSection.History -> {
           val sections = historySections.orEmpty()
           if (sections.isEmpty()) {
             item {
               Text(
                 text = "No playback history yet.",
-                color = YtmsColors.GlassTextSecondary,
+                color = theme.textSecondary,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(24.dp),
               )
@@ -309,7 +469,7 @@ fun LibraryScreen(
               item {
                 Text(
                   text = hSec.title,
-                  color = Color.White,
+                  color = theme.textPrimary,
                   fontSize = 18.sp,
                   fontWeight = FontWeight.Bold,
                   modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -337,7 +497,7 @@ fun LibraryScreen(
                       Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Remove from history",
-                        tint = YtmsColors.GlassTextMuted,
+                        tint = theme.textMuted,
                         modifier = Modifier.size(18.dp),
                       )
                     }
@@ -433,13 +593,14 @@ fun AccountAvatarPill(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val theme = LocalVetroTheme.current
   Box(
     modifier =
       modifier
         .size(38.dp)
         .clip(CircleShape)
-        .background(if (isSignedIn) Color(0x3338BDF8) else Color(0x24FFFFFF))
-        .border(1.dp, if (isSignedIn) Color(0x807DD3FC) else Color(0x45FFFFFF), CircleShape)
+        .background(if (isSignedIn) theme.palette.secondary.copy(alpha = 0.25f) else theme.rowBg)
+        .border(1.dp, if (isSignedIn) theme.palette.secondary.copy(alpha = 0.7f) else theme.rowBorder, CircleShape)
         .clickable(onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
@@ -454,7 +615,7 @@ fun AccountAvatarPill(
       Icon(
         imageVector = Icons.Rounded.AccountCircle,
         contentDescription = "Account",
-        tint = Color.White,
+        tint = theme.textPrimary,
         modifier = Modifier.size(22.dp),
       )
     }
@@ -469,10 +630,12 @@ fun AccountSheetDialog(
   isBusy: Boolean,
   authError: String?,
   onDismiss: () -> Unit,
+  onOpenAppearance: () -> Unit,
   onSignInClick: () -> Unit,
   onSwitchChannel: (String?) -> Unit,
   onSignOutClick: () -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -488,14 +651,20 @@ fun AccountSheetDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(
-              text = "VetroWave Account",
-              color = Color.White,
-              fontSize = 24.sp,
-              fontWeight = FontWeight.Bold,
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              VetroWaveMark(size = 26.dp)
+              Text(
+                text = "VetroWave",
+                color = theme.textPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
             IconButton(onClick = onDismiss) {
-              Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+              Icon(Icons.Rounded.Close, contentDescription = "Close", tint = theme.textPrimary)
             }
           }
         }
@@ -505,7 +674,7 @@ fun AccountSheetDialog(
             LiquidGlassContainer(shape = RoundedCornerShape(16.dp), highlighted = true) {
               Text(
                 text = authError,
-                color = Color(0xFFFDA4AF),
+                color = Color(0xFFF43F5E),
                 fontSize = 13.sp,
                 modifier = Modifier.padding(14.dp),
               )
@@ -522,13 +691,13 @@ fun AccountSheetDialog(
               ) {
                 Text(
                   text = "Signed out (Anonymous Opus Mode)",
-                  color = Color.White,
+                  color = theme.textPrimary,
                   fontSize = 17.sp,
                   fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                   text = "You can browse and stream music without signing in. Sign in with Google to sync playlists, liked songs, subscriptions, and history. Your session is encrypted via Android Keystore.",
-                  color = YtmsColors.GlassTextSecondary,
+                  color = theme.textSecondary,
                   fontSize = 13.sp,
                 )
                 GlassPillChip(
@@ -554,16 +723,16 @@ fun AccountSheetDialog(
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
                       text = account.info.name.ifBlank { "Google Account" },
-                      color = Color.White,
+                      color = theme.textPrimary,
                       fontSize = 18.sp,
                       fontWeight = FontWeight.Bold,
                     )
                     account.info.handle?.let {
-                      Text(text = it, color = YtmsColors.GlassTextSecondary, fontSize = 13.sp)
+                      Text(text = it, color = theme.textSecondary, fontSize = 13.sp)
                     }
                     Text(
                       text = if (account.info.isPremium == true) "YouTube Music Premium · Keystore Encrypted" else "YouTube Music · Keystore Encrypted",
-                      color = Color(0xFF7DD3FC),
+                      color = theme.palette.secondary,
                       fontSize = 12.sp,
                     )
                   }
@@ -581,7 +750,7 @@ fun AccountSheetDialog(
             item {
               Text(
                 text = "Channels & Profiles",
-                color = Color.White,
+                color = theme.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -593,10 +762,10 @@ fun AccountSheetDialog(
                   Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isCurrent) Color(0x2938BDF8) else Color(0x16FFFFFF))
+                    .background(if (isCurrent) theme.palette.secondary.copy(alpha = 0.2f) else theme.rowBg)
                     .border(
                       0.75.dp,
-                      if (isCurrent) Color(0x807DD3FC) else Color(0x26FFFFFF),
+                      if (isCurrent) theme.palette.secondary else theme.rowBorder,
                       RoundedCornerShape(16.dp),
                     )
                     .clickable(enabled = !isBusy) { onSwitchChannel(channel.pageId) }
@@ -606,13 +775,37 @@ fun AccountSheetDialog(
               ) {
                 ArtThumb(url = channel.photo, size = 44.dp, cornerRadius = 22.dp, isCircle = true)
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(text = channel.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                  Text(text = channel.name, color = theme.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                   channel.handle?.let {
-                    Text(text = it, color = YtmsColors.GlassTextSecondary, fontSize = 12.sp)
+                    Text(text = it, color = theme.textSecondary, fontSize = 12.sp)
                   }
                 }
                 if (isCurrent) {
-                  Icon(Icons.Rounded.Check, contentDescription = "Active", tint = Color(0xFF7DD3FC))
+                  Icon(Icons.Rounded.Check, contentDescription = "Active", tint = theme.palette.secondary)
+                }
+              }
+            }
+          }
+        }
+
+        item {
+          LiquidGlassContainer(
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAppearance),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Icon(Icons.Rounded.Palette, contentDescription = null, tint = theme.palette.primary)
+                Column {
+                  Text("Appearance & Themes", color = theme.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                  Text("14 Dark/Light themes, Album Art colors, Glass style, Lyrics", color = theme.textSecondary, fontSize = 12.sp)
                 }
               }
             }
@@ -627,13 +820,13 @@ fun AccountSheetDialog(
             ) {
               Text(
                 text = "About VetroWave",
-                color = Color.White,
+                color = theme.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
               )
               Text(
                 text = "Native Jetpack Compose + Media3 + Rust Core. Built from open-source MIT ytms protocol research by Kasvith and bundled yt-dlp/ejs solver.",
-                color = YtmsColors.GlassTextSecondary,
+                color = theme.textSecondary,
                 fontSize = 12.sp,
               )
             }
@@ -654,13 +847,14 @@ private fun LibraryEntityRow(
   isCircle: Boolean,
   onClick: () -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
-        .background(Color(0x16FFFFFF))
-        .border(0.75.dp, Color(0x26FFFFFF), RoundedCornerShape(16.dp))
+        .background(theme.rowBg)
+        .border(0.75.dp, theme.rowBorder, RoundedCornerShape(16.dp))
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -670,7 +864,7 @@ private fun LibraryEntityRow(
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
         text = title,
-        color = Color.White,
+        color = theme.textPrimary,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
@@ -678,7 +872,7 @@ private fun LibraryEntityRow(
       )
       Text(
         text = subtitle,
-        color = YtmsColors.GlassTextSecondary,
+        color = theme.textSecondary,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

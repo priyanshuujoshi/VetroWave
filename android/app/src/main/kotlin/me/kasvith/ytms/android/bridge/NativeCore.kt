@@ -16,13 +16,16 @@ import me.kasvith.ytms.android.model.ArtistPage
 import me.kasvith.ytms.android.model.BrowsePage
 import me.kasvith.ytms.android.model.CollectionContinuationPage
 import me.kasvith.ytms.android.model.CollectionPage
+import me.kasvith.ytms.android.model.CommentsPage
 import me.kasvith.ytms.android.model.HistorySection
 import me.kasvith.ytms.android.model.HomePage
 import me.kasvith.ytms.android.model.LibraryPage
 import me.kasvith.ytms.android.model.LibrarySort
+import me.kasvith.ytms.android.model.Lyrics
 import me.kasvith.ytms.android.model.MoodChip
 import me.kasvith.ytms.android.model.PlaybackTracking
 import me.kasvith.ytms.android.model.PlaylistCard
+import me.kasvith.ytms.android.model.RelatedPage
 import me.kasvith.ytms.android.model.ResolvedStream
 import me.kasvith.ytms.android.model.SearchResults
 import me.kasvith.ytms.android.model.SearchSuggestions
@@ -97,7 +100,18 @@ object NativeCore {
   private external fun parseYouTubeUrl(rawUrl: String): String
   private external fun resolveLinkTrack(videoId: String): String
   private external fun resolveStream(videoId: String, preferOpus: Boolean): String
+  private external fun resolveVideoStream(videoId: String): String
   private external fun watchNext(videoId: String): String
+  private external fun lyrics(
+    browseId: String,
+    title: String,
+    artist: String,
+    album: String,
+    durationSecs: Double,
+    source: String,
+  ): String
+  private external fun related(browseId: String): String
+  private external fun comments(token: String): String
 
   fun ensureInitializedSync(context: Context): CoreInfoResult {
     return try {
@@ -271,9 +285,48 @@ object NativeCore {
       decodeEnvelope(resolveStream(videoId, preferOpus))
     }
 
+  suspend fun getVideoStream(videoId: String): Result<ResolvedStream> =
+    callNative {
+      decodeEnvelope(resolveVideoStream(videoId))
+    }
+
   suspend fun getWatchNext(videoId: String): Result<WatchNext> =
     callNative {
       decodeEnvelope(watchNext(videoId))
+    }
+
+  suspend fun getLyrics(
+    browseId: String?,
+    title: String,
+    artist: String,
+    album: String?,
+    durationSecs: Double?,
+    source: String,
+  ): Result<Lyrics?> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        ensureLibraryLoaded()
+        decodeNullableEnvelope<Lyrics>(
+          lyrics(
+            browseId.orEmpty(),
+            title,
+            artist,
+            album.orEmpty(),
+            durationSecs ?: 0.0,
+            source,
+          )
+        )
+      }
+    }
+
+  suspend fun getRelated(browseId: String): Result<RelatedPage> =
+    callNative {
+      decodeEnvelope(related(browseId))
+    }
+
+  suspend fun getComments(token: String): Result<CommentsPage> =
+    callNative {
+      decodeEnvelope(comments(token))
     }
 
   private suspend inline fun <T> callNative(crossinline block: () -> T): Result<T> =

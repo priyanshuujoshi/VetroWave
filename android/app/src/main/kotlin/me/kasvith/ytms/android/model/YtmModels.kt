@@ -316,6 +316,44 @@ data class HistorySection(
 )
 
 @Serializable
+data class LyricsLine(
+  val text: String = "",
+  val start: Double? = null,
+)
+
+@Serializable
+data class Lyrics(
+  val lines: List<LyricsLine> = emptyList(),
+  val source: String? = null,
+  val isSynced: Boolean = false,
+)
+
+@Serializable
+data class RelatedPage(
+  val shelves: List<Shelf> = emptyList(),
+  val about: String? = null,
+)
+
+@Serializable
+data class CommentItem(
+  val id: String = "",
+  val author: String = "",
+  val authorPhoto: String? = null,
+  val text: String = "",
+  val published: String? = null,
+  val likes: String? = null,
+  val replyCount: String? = null,
+  val isHearted: Boolean = false,
+)
+
+@Serializable
+data class CommentsPage(
+  val count: String? = null,
+  val comments: List<CommentItem> = emptyList(),
+  val continuation: String? = null,
+)
+
+@Serializable
 data class WatchNext(
   val lyricsId: String? = null,
   val relatedId: String? = null,

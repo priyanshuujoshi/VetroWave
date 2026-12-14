@@ -38,6 +38,65 @@ impl YtmClient {
         Ok(stream)
     }
 
+    /// Resolves a playable video stream (muxed MP4 `formats` or adaptive `HLS` master manifest)
+    /// for in-player Song/Video switching.
+    pub async fn resolve_video_stream(&self, video_id: &str) -> Result<ResolvedStream, YtmError> {
+        let visitor_data = self.anonymous_visitor_data().await;
+        let clients = [ClientProfile::vision_os(), ClientProfile::ios_producer()];
+        let mut last_err: Option<YtmError> = None;
+
+        for profile in &clients {
+            match self.player(video_id, profile, &visitor_data).await {
+                Ok(player) => {
+                    if let Some(stream) = Self::video_stream_from_player(&player, profile) {
+                        let mut resolved = stream;
+                        resolved.tracking = self.playback_tracking(video_id).await;
+                        return Ok(resolved);
+                    }
+                    last_err = Some(YtmError::NoAudioStream);
+                }
+                Err(err) => {
+                    last_err = Some(err);
+                }
+            }
+        }
+
+        Err(last_err.unwrap_or(YtmError::NoAudioStream))
+    }
+
+    pub fn video_stream_from_player(
+        player: &Value,
+        client: &ClientProfile,
+    ) -> Option<ResolvedStream> {
+        let is_live = Self::is_live(player);
+        // Prefer HLS master manifest (supports smooth 720p/1080p adaptive video + audio in ExoPlayer)
+        if let Some(mut hls) = Self::hls_stream(player, client) {
+            hls.is_live = is_live;
+            return Some(hls);
+        }
+        // Fallback to progressive muxed MP4 formats (itag 22 = 720p, itag 18 = 360p)
+        let formats = player["streamingData"]["formats"].as_array()?;
+        let preferred = formats
+            .iter()
+            .find(|f| f["itag"].as_i64() == Some(22) && f["url"].as_str().is_some())
+            .or_else(|| {
+                formats
+                    .iter()
+                    .find(|f| f["itag"].as_i64() == Some(18) && f["url"].as_str().is_some())
+            })
+            .or_else(|| {
+                formats.iter().find(|f| {
+                    f["mimeType"]
+                        .as_str()
+                        .map(|m| m.contains("video/mp4"))
+                        .unwrap_or(false)
+                        && f["url"].as_str().is_some()
+                })
+            })?;
+        let url = preferred["url"].as_str().filter(|s| !s.is_empty())?;
+        Some(Self::build_file_stream(preferred, url, player, client))
+    }
+
     async fn account_stream(&self, video_id: &str) -> Result<Option<ResolvedStream>, YtmError> {
         if !self.is_signed_in().await {
             return Ok(None);

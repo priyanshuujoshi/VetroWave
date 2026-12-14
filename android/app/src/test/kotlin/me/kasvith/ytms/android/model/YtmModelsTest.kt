@@ -1,7 +1,12 @@
 package me.kasvith.ytms.android.model
 
 import kotlinx.serialization.json.Json
+import me.kasvith.ytms.android.ui.theme.AppCustomSettings
+import me.kasvith.ytms.android.ui.theme.GlassMode
+import me.kasvith.ytms.android.ui.theme.ResolvedThemeVisuals
+import me.kasvith.ytms.android.ui.theme.THEME_PRESETS
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -121,5 +126,59 @@ class YtmModelsTest {
     val sections = json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(HistorySection.serializer()), historyJson)
     assertEquals("Today", sections.first().title)
     assertEquals("fb_tok_1", sections.first().items.first().feedbackToken)
+  }
+
+  @Test
+  fun lyricsAndComments_deserializeFromRustPayloads() {
+    val lyricsJson =
+      """
+      {
+        "lines": [
+          { "text": "Hello world", "start": 12.5 },
+          { "text": "Second line", "start": 18.0 }
+        ],
+        "source": "LRCLib",
+        "isSynced": true
+      }
+      """.trimIndent()
+    val lyrics = json.decodeFromString(Lyrics.serializer(), lyricsJson)
+    assertTrue(lyrics.isSynced)
+    assertEquals("LRCLib", lyrics.source)
+    assertEquals(12.5, lyrics.lines.first().start!!, 0.001)
+
+    val commentsJson =
+      """
+      {
+        "count": "42",
+        "comments": [
+          {
+            "id": "c1",
+            "author": "Alex",
+            "text": "Drop at 1:42 hits hard",
+            "likes": "15",
+            "isHearted": true
+          }
+        ],
+        "continuation": "next_tok"
+      }
+      """.trimIndent()
+    val comments = json.decodeFromString(CommentsPage.serializer(), commentsJson)
+    assertEquals("42", comments.count)
+    assertEquals("Alex", comments.comments.first().author)
+    assertTrue(comments.comments.first().isHearted)
+  }
+
+  @Test
+  fun pcThemePresets_andGlassModes_resolveCleanly() {
+    assertEquals(15, THEME_PRESETS.size)
+    val lightSettings = AppCustomSettings(presetId = "sakura-rose", glassMode = "clear", glassOpacity = 40)
+    val lightVisuals = ResolvedThemeVisuals.build(lightSettings, null)
+    assertFalse(lightVisuals.isDark)
+    assertEquals(GlassMode.Clear, lightVisuals.glassMode)
+
+    val solidSettings = AppCustomSettings(presetId = "golden-gate", glassMode = "off")
+    val solidVisuals = ResolvedThemeVisuals.build(solidSettings, null)
+    assertTrue(solidVisuals.isDark)
+    assertEquals(GlassMode.Off, solidVisuals.glassMode)
   }
 }

@@ -616,6 +616,38 @@ pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_resolveStr
 }
 
 #[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_resolveVideoStream(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &video_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        let stream = c.resolve_video_stream(id.trim()).await?;
+        let codec_label = if stream.is_hls { "Video HLS" } else { "Video MP4" }.to_string();
+        Ok(json!({
+            "url": stream.url,
+            "hlsUrl": stream.hls_url,
+            "isLive": stream.is_live,
+            "isHls": stream.is_hls,
+            "mimeType": stream.mime_type,
+            "codecLabel": codec_label,
+            "bitrate": stream.bitrate,
+            "contentLength": stream.content_length,
+            "duration": stream.duration,
+            "loudnessDb": stream.loudness_db,
+            "expiresAt": stream.expires_at,
+            "userAgent": stream.user_agent,
+            "tracking": stream.tracking,
+        }))
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_watchNext(
     mut env: JNIEnv,
     _class: JClass,
@@ -627,4 +659,88 @@ pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_watchNext(
     };
     let c = Arc::clone(client());
     run_async_json(&env, async move { c.watch_next(id.trim()).await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_lyrics(
+    mut env: JNIEnv,
+    _class: JClass,
+    browse_id: JString,
+    title: JString,
+    artist: JString,
+    album: JString,
+    duration_secs: jdouble,
+    source: JString,
+) -> jstring {
+    let bid = match get_string(&mut env, &browse_id) {
+        Ok(v) => non_empty(&v).map(str::to_string),
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let t = match get_string(&mut env, &title) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let a = match get_string(&mut env, &artist) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let al = match get_string(&mut env, &album) {
+        Ok(v) => non_empty(&v).map(str::to_string),
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let src = match get_string(&mut env, &source) {
+        Ok(v) => v.trim().to_ascii_lowercase(),
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let dur = if duration_secs > 0.0 {
+        Some(duration_secs)
+    } else {
+        None
+    };
+
+    let c = Arc::clone(client());
+    run_async_json(&env, async move {
+        match src.as_str() {
+            "lrclib" => c.lrclib_lyrics(t.trim(), a.trim(), al.as_deref(), dur).await,
+            "ytm" => {
+                if let Some(id) = bid.as_deref() {
+                    c.ytm_lyrics(id).await
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => {
+                c.best_lyrics(bid.as_deref(), t.trim(), a.trim(), al.as_deref(), dur)
+                    .await
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_related(
+    mut env: JNIEnv,
+    _class: JClass,
+    browse_id: JString,
+) -> jstring {
+    let id = match get_string(&mut env, &browse_id) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.related(id.trim()).await })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_kasvith_ytms_android_bridge_NativeCore_comments(
+    mut env: JNIEnv,
+    _class: JClass,
+    token: JString,
+) -> jstring {
+    let tok = match get_string(&mut env, &token) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&env, &err_envelope(&e)),
+    };
+    let c = Arc::clone(client());
+    run_async_json(&env, async move { c.comments(tok.trim()).await })
 }

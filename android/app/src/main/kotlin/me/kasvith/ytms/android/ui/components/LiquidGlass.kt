@@ -1,5 +1,8 @@
 package me.kasvith.ytms.android.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,13 +35,18 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,17 +63,64 @@ import me.kasvith.ytms.android.model.Shelf
 import me.kasvith.ytms.android.model.ShelfItem
 import me.kasvith.ytms.android.model.Track
 import me.kasvith.ytms.android.model.formatSeconds
+import me.kasvith.ytms.android.ui.theme.GlassMode
+import me.kasvith.ytms.android.ui.theme.LocalVetroTheme
+import me.kasvith.ytms.android.ui.theme.blendColor
 
 object YtmsColors {
-  val OceanTop = Color(0xFF0B2759)
-  val OceanMid = Color(0xFF071636)
-  val OceanLow = Color(0xFF050A17)
-  val OceanDeep = Color(0xFF02040A)
-  val AccentCrimson = Color(0xFFF43F5E)
-  val AccentSky = Color(0xFF38BDF8)
-  val GlassTextPrimary = Color(0xFFF8FAFC)
-  val GlassTextSecondary = Color(0xB8DBEAFE)
-  val GlassTextMuted = Color(0x80CBD5E1)
+  val AccentCrimson: Color
+    @Composable get() = LocalVetroTheme.current.palette.primary
+
+  val AccentSky: Color
+    @Composable get() = LocalVetroTheme.current.palette.secondary
+
+  val GlassTextPrimary: Color
+    @Composable get() = LocalVetroTheme.current.textPrimary
+
+  val GlassTextSecondary: Color
+    @Composable get() = LocalVetroTheme.current.textSecondary
+
+  val GlassTextMuted: Color
+    @Composable get() = LocalVetroTheme.current.textMuted
+}
+
+@Composable
+fun VetroWaveMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
+  val theme = LocalVetroTheme.current
+  val primary = theme.palette.primary
+  val secondary = theme.palette.secondary
+  Canvas(modifier = modifier.size(size)) {
+    val w = this.size.width
+    val h = this.size.height
+
+    val leftPath =
+      Path().apply {
+        moveTo(w * 0.18f, h * 0.24f)
+        lineTo(w * 0.50f, h * 0.78f)
+      }
+    drawPath(
+      path = leftPath,
+      brush = Brush.linearGradient(listOf(secondary, Color(0xFF6366F1))),
+      style = Stroke(width = w * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+
+    val rightPath =
+      Path().apply {
+        moveTo(w * 0.82f, h * 0.24f)
+        lineTo(w * 0.50f, h * 0.78f)
+      }
+    drawPath(
+      path = rightPath,
+      brush = Brush.linearGradient(listOf(primary, Color(0xFFA855F7))),
+      style = Stroke(width = w * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+
+    drawCircle(
+      color = Color.White,
+      radius = w * 0.09f,
+      center = Offset(w * 0.50f, h * 0.27f),
+    )
+  }
 }
 
 @Composable
@@ -73,22 +128,21 @@ fun LiquidGlassBackdrop(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit,
 ) {
-  val vertical =
-    Brush.verticalGradient(
-      colors =
-        listOf(
-          YtmsColors.OceanTop,
-          YtmsColors.OceanMid,
-          YtmsColors.OceanLow,
-          YtmsColors.OceanDeep,
-        )
-    )
+  val theme = LocalVetroTheme.current
+  val stop0 by animateColorAsState(theme.backdropStops[0], tween(480), label = "stop0")
+  val stop1 by animateColorAsState(theme.backdropStops[1], tween(480), label = "stop1")
+  val stop2 by animateColorAsState(theme.backdropStops[2], tween(480), label = "stop2")
+  val stop3 by animateColorAsState(theme.backdropStops[3], tween(480), label = "stop3")
+  val primary by animateColorAsState(theme.palette.primary, tween(480), label = "primary")
+  val secondary by animateColorAsState(theme.palette.secondary, tween(480), label = "secondary")
+
+  val vertical = Brush.verticalGradient(colors = listOf(stop0, stop1, stop2, stop3))
   val topLeftGlow =
     Brush.radialGradient(
       colors =
         listOf(
-          Color(0x4A38BDF8),
-          Color(0x1F2563EB),
+          secondary.copy(alpha = if (theme.isDark) 0.28f else 0.34f),
+          secondary.copy(alpha = 0.08f),
           Color.Transparent,
         ),
       center = Offset(180f, 120f),
@@ -98,8 +152,8 @@ fun LiquidGlassBackdrop(
     Brush.radialGradient(
       colors =
         listOf(
-          Color(0x28F43F5E),
-          Color(0x148B5CF6),
+          primary.copy(alpha = if (theme.isDark) 0.18f else 0.20f),
+          primary.copy(alpha = 0.05f),
           Color.Transparent,
         ),
       center = Offset(920f, 1750f),
@@ -124,26 +178,60 @@ fun LiquidGlassContainer(
   highlighted: Boolean = false,
   content: @Composable BoxScope.() -> Unit,
 ) {
+  val theme = LocalVetroTheme.current
+  val topAlpha = theme.glassFillTopAlpha
+  val botAlpha = theme.glassFillBottomAlpha
+  val strokeAlpha = theme.glassBorderAlpha
+  val tintBase = theme.surfaceTint
+
   val fill =
-    if (highlighted) {
+    if (theme.glassMode == GlassMode.Off) {
+      Brush.linearGradient(colors = listOf(tintBase, blendColor(tintBase, theme.palette.deep, 0.18f)))
+    } else if (highlighted) {
       Brush.linearGradient(
-        colors = listOf(Color(0x3DFFFFFF), Color(0x2293C5FD), Color(0x1AF43F5E)),
+        colors =
+          listOf(
+            tintBase.copy(alpha = (topAlpha * 1.2f).coerceAtMost(0.86f)),
+            theme.palette.secondary.copy(alpha = (botAlpha * 0.9f).coerceAtMost(0.32f)),
+            theme.palette.primary.copy(alpha = (botAlpha * 0.55f).coerceAtMost(0.24f)),
+          ),
         start = Offset.Zero,
         end = Offset(700f, 700f),
       )
     } else {
       Brush.linearGradient(
-        colors = listOf(Color(0x29FFFFFF), Color(0x12FFFFFF), Color(0x1A60A5FA)),
+        colors =
+          listOf(
+            tintBase.copy(alpha = topAlpha),
+            tintBase.copy(alpha = botAlpha),
+            theme.palette.secondary.copy(alpha = (botAlpha * 0.5f).coerceAtMost(0.20f)),
+          ),
         start = Offset.Zero,
         end = Offset(700f, 700f),
       )
     }
 
   val stroke =
-    if (highlighted) {
-      Brush.linearGradient(colors = listOf(Color(0x8AFFFFFF), Color(0x3D7DD3FC), Color(0x66F43F5E)))
+    if (theme.glassMode == GlassMode.Off) {
+      Brush.linearGradient(listOf(theme.rowBorder, theme.rowBorder))
+    } else if (highlighted) {
+      Brush.linearGradient(
+        colors =
+          listOf(
+            Color.White.copy(alpha = (strokeAlpha * 1.35f).coerceAtMost(0.9f)),
+            theme.palette.secondary.copy(alpha = strokeAlpha * 0.7f),
+            theme.palette.primary.copy(alpha = strokeAlpha * 0.8f),
+          )
+      )
     } else {
-      Brush.linearGradient(colors = listOf(Color(0x5CFFFFFF), Color(0x18FFFFFF), Color(0x3893C5FD)))
+      Brush.linearGradient(
+        colors =
+          listOf(
+            Color.White.copy(alpha = strokeAlpha),
+            Color.White.copy(alpha = strokeAlpha * 0.25f),
+            theme.palette.secondary.copy(alpha = strokeAlpha * 0.55f),
+          )
+      )
     }
 
   Box(
@@ -159,13 +247,25 @@ fun GlassPillChip(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val theme = LocalVetroTheme.current
   val bg =
     if (selected) {
-      Brush.linearGradient(colors = listOf(Color(0xE6F43F5E), Color(0xCCFB7185)))
+      Brush.linearGradient(
+        colors = listOf(theme.palette.primary, blendColor(theme.palette.primary, Color.White, 0.20f))
+      )
     } else {
-      Brush.linearGradient(colors = listOf(Color(0x29FFFFFF), Color(0x12FFFFFF)))
+      Brush.linearGradient(
+        colors =
+          listOf(
+            theme.surfaceTint.copy(alpha = theme.glassFillTopAlpha),
+            theme.surfaceTint.copy(alpha = theme.glassFillBottomAlpha),
+          )
+      )
     }
-  val border = if (selected) Color(0x99FECDD3) else Color(0x3DFFFFFF)
+  val border =
+    if (selected) Color.White.copy(alpha = 0.55f)
+    else theme.rowBorder
+  val labelColor = if (selected) Color.White else theme.textPrimary
 
   Box(
     modifier =
@@ -179,7 +279,7 @@ fun GlassPillChip(
   ) {
     Text(
       text = label,
-      color = Color.White,
+      color = labelColor,
       fontSize = 13.sp,
       fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
       maxLines = 1,
@@ -196,6 +296,7 @@ fun ArtThumb(
   isWide: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
+  val theme = LocalVetroTheme.current
   val shape: Shape = if (isCircle) CircleShape else RoundedCornerShape(cornerRadius)
   val boxModifier =
     if (isWide) {
@@ -208,8 +309,8 @@ fun ArtThumb(
     modifier =
       boxModifier
         .clip(shape)
-        .background(Color(0x26FFFFFF))
-        .border(0.75.dp, Color(0x33FFFFFF), shape),
+        .background(theme.rowBg)
+        .border(0.75.dp, theme.rowBorder, shape),
     contentAlignment = Alignment.Center,
   ) {
     if (!url.isNullOrBlank()) {
@@ -223,7 +324,7 @@ fun ArtThumb(
       Icon(
         imageVector = Icons.Rounded.MusicNote,
         contentDescription = null,
-        tint = YtmsColors.GlassTextSecondary,
+        tint = theme.textSecondary,
         modifier = Modifier.size(size * 0.45f),
       )
     }
@@ -238,8 +339,9 @@ fun TrackListRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val bgColor = if (isPlayingNow) Color(0x29F43F5E) else Color(0x14FFFFFF)
-  val borderColor = if (isPlayingNow) Color(0x66FB7185) else Color(0x22FFFFFF)
+  val theme = LocalVetroTheme.current
+  val bgColor = if (isPlayingNow) theme.palette.primary.copy(alpha = 0.22f) else theme.rowBg
+  val borderColor = if (isPlayingNow) theme.palette.primary.copy(alpha = 0.55f) else theme.rowBorder
 
   Row(
     modifier =
@@ -256,7 +358,7 @@ fun TrackListRow(
     if (index != null) {
       Text(
         text = index.toString(),
-        color = if (isPlayingNow) YtmsColors.AccentCrimson else YtmsColors.GlassTextMuted,
+        color = if (isPlayingNow) theme.palette.primary else theme.textMuted,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.width(22.dp),
@@ -280,7 +382,7 @@ fun TrackListRow(
       ) {
         Text(
           text = track.title,
-          color = if (isPlayingNow) Color(0xFFFECDD3) else Color.White,
+          color = if (isPlayingNow) theme.palette.primary else theme.textPrimary,
           fontSize = 14.sp,
           fontWeight = FontWeight.SemiBold,
           maxLines = 1,
@@ -291,14 +393,14 @@ fun TrackListRow(
           Icon(
             imageVector = Icons.Rounded.Explicit,
             contentDescription = "Explicit",
-            tint = YtmsColors.GlassTextMuted,
+            tint = theme.textMuted,
             modifier = Modifier.size(14.dp),
           )
         }
       }
       Text(
         text = track.artistLine(),
-        color = YtmsColors.GlassTextSecondary,
+        color = theme.textSecondary,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -308,7 +410,7 @@ fun TrackListRow(
     if (track.duration != null) {
       Text(
         text = formatSeconds(track.duration),
-        color = YtmsColors.GlassTextMuted,
+        color = theme.textMuted,
         fontSize = 12.sp,
       )
     }
@@ -318,13 +420,13 @@ fun TrackListRow(
         Modifier
           .size(30.dp)
           .clip(CircleShape)
-          .background(if (isPlayingNow) YtmsColors.AccentCrimson else Color(0x1FFFFFFF)),
+          .background(if (isPlayingNow) theme.palette.primary else theme.rowBorder.copy(alpha = 0.35f)),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
         imageVector = Icons.Rounded.PlayArrow,
         contentDescription = "Play",
-        tint = Color.White,
+        tint = if (isPlayingNow || theme.isDark) Color.White else theme.textPrimary,
         modifier = Modifier.size(18.dp),
       )
     }
@@ -342,6 +444,7 @@ fun ShelfView(
   onSeeAllClick: ((SeeAll) -> Unit)? = null,
 ) {
   if (shelf.items.isEmpty()) return
+  val theme = LocalVetroTheme.current
 
   val allTracks = shelf.items.mapNotNull { (it as? ShelfItem.TrackItem)?.value }
   val allButtons = shelf.items.all { it is ShelfItem.ButtonItem }
@@ -356,7 +459,7 @@ fun ShelfView(
       ) {
         Text(
           text = shelf.title.orEmpty(),
-          color = Color.White,
+          color = theme.textPrimary,
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
@@ -368,14 +471,14 @@ fun ShelfView(
             modifier =
               Modifier
                 .clip(CircleShape)
-                .background(Color(0x22FFFFFF))
-                .border(0.75.dp, Color(0x40FFFFFF), CircleShape)
+                .background(theme.rowBg)
+                .border(0.75.dp, theme.rowBorder, CircleShape)
                 .clickable { onSeeAllClick(shelf.seeAll) }
                 .padding(horizontal = 12.dp, vertical = 5.dp)
           ) {
             Text(
               text = "See all",
-              color = Color.White,
+              color = theme.textPrimary,
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium,
             )
@@ -398,7 +501,7 @@ fun ShelfView(
             ) {
               Text(
                 text = btn.title,
-                color = Color.White,
+                color = theme.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -409,7 +512,6 @@ fun ShelfView(
       }
 
       mostlyTracks -> {
-        // Quick-picks / Top-songs compact list inside glass padding
         Column(
           modifier = Modifier.padding(horizontal = 16.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -451,7 +553,7 @@ fun ShelfView(
                 ) {
                   Text(
                     text = item.value.title,
-                    color = Color.White,
+                    color = theme.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -467,6 +569,7 @@ fun ShelfView(
 
 @Composable
 private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit) {
+  val theme = LocalVetroTheme.current
   Column(
     modifier = Modifier.width(if (track.isVideo) 200.dp else 148.dp).clickable(onClick = onClick),
     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -477,10 +580,10 @@ private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit)
           .fillMaxWidth()
           .aspectRatio(if (track.isVideo) 16f / 9f else 1f)
           .clip(RoundedCornerShape(16.dp))
-          .background(Color(0x26FFFFFF))
+          .background(theme.rowBg)
           .border(
             1.dp,
-            if (isPlaying) YtmsColors.AccentCrimson else Color(0x3DFFFFFF),
+            if (isPlaying) theme.palette.primary else theme.rowBorder,
             RoundedCornerShape(16.dp),
           )
     ) {
@@ -493,7 +596,7 @@ private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit)
     }
     Text(
       text = track.title,
-      color = if (isPlaying) Color(0xFFFECDD3) else Color.White,
+      color = if (isPlaying) theme.palette.primary else theme.textPrimary,
       fontSize = 13.sp,
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
@@ -501,7 +604,7 @@ private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit)
     )
     Text(
       text = track.artistLine(),
-      color = YtmsColors.GlassTextSecondary,
+      color = theme.textSecondary,
       fontSize = 12.sp,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -511,6 +614,7 @@ private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit)
 
 @Composable
 private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
+  val theme = LocalVetroTheme.current
   Column(
     modifier = Modifier.width(148.dp).clickable(onClick = onClick),
     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -520,8 +624,8 @@ private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
         Modifier
           .size(148.dp)
           .clip(RoundedCornerShape(16.dp))
-          .background(Color(0x26FFFFFF))
-          .border(1.dp, Color(0x3DFFFFFF), RoundedCornerShape(16.dp)),
+          .background(theme.rowBg)
+          .border(1.dp, theme.rowBorder, RoundedCornerShape(16.dp)),
       contentAlignment = Alignment.Center,
     ) {
       val art = album.bestArtUrl()
@@ -533,12 +637,12 @@ private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
           modifier = Modifier.fillMaxSize(),
         )
       } else {
-        Icon(Icons.Rounded.Album, null, tint = YtmsColors.GlassTextSecondary, modifier = Modifier.size(40.dp))
+        Icon(Icons.Rounded.Album, null, tint = theme.textSecondary, modifier = Modifier.size(40.dp))
       }
     }
     Text(
       text = album.title,
-      color = Color.White,
+      color = theme.textPrimary,
       fontSize = 13.sp,
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
@@ -546,7 +650,7 @@ private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
     )
     Text(
       text = album.subtitle.ifBlank { "Album" },
-      color = YtmsColors.GlassTextSecondary,
+      color = theme.textSecondary,
       fontSize = 12.sp,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -556,6 +660,7 @@ private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
 
 @Composable
 private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
+  val theme = LocalVetroTheme.current
   Column(
     modifier = Modifier.width(148.dp).clickable(onClick = onClick),
     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -565,8 +670,8 @@ private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
         Modifier
           .size(148.dp)
           .clip(RoundedCornerShape(16.dp))
-          .background(Color(0x26FFFFFF))
-          .border(1.dp, Color(0x3DFFFFFF), RoundedCornerShape(16.dp)),
+          .background(theme.rowBg)
+          .border(1.dp, theme.rowBorder, RoundedCornerShape(16.dp)),
       contentAlignment = Alignment.Center,
     ) {
       val art = playlist.bestArtUrl()
@@ -578,12 +683,12 @@ private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
           modifier = Modifier.fillMaxSize(),
         )
       } else {
-        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = YtmsColors.GlassTextSecondary, modifier = Modifier.size(40.dp))
+        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = theme.textSecondary, modifier = Modifier.size(40.dp))
       }
     }
     Text(
       text = playlist.title,
-      color = Color.White,
+      color = theme.textPrimary,
       fontSize = 13.sp,
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
@@ -591,7 +696,7 @@ private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
     )
     Text(
       text = playlist.subtitle.ifBlank { "Playlist" },
-      color = YtmsColors.GlassTextSecondary,
+      color = theme.textSecondary,
       fontSize = 12.sp,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -601,6 +706,7 @@ private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
 
 @Composable
 private fun ArtistCardTile(artist: ArtistCard, onClick: () -> Unit) {
+  val theme = LocalVetroTheme.current
   Column(
     modifier = Modifier.width(136.dp).clickable(onClick = onClick),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -611,8 +717,8 @@ private fun ArtistCardTile(artist: ArtistCard, onClick: () -> Unit) {
         Modifier
           .size(132.dp)
           .clip(CircleShape)
-          .background(Color(0x26FFFFFF))
-          .border(1.dp, Color(0x40FFFFFF), CircleShape),
+          .background(theme.rowBg)
+          .border(1.dp, theme.rowBorder, CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       val art = artist.bestArtUrl()
@@ -624,12 +730,12 @@ private fun ArtistCardTile(artist: ArtistCard, onClick: () -> Unit) {
           modifier = Modifier.fillMaxSize(),
         )
       } else {
-        Icon(Icons.Rounded.Person, null, tint = YtmsColors.GlassTextSecondary, modifier = Modifier.size(40.dp))
+        Icon(Icons.Rounded.Person, null, tint = theme.textSecondary, modifier = Modifier.size(40.dp))
       }
     }
     Text(
       text = artist.name,
-      color = Color.White,
+      color = theme.textPrimary,
       fontSize = 13.sp,
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
@@ -638,7 +744,7 @@ private fun ArtistCardTile(artist: ArtistCard, onClick: () -> Unit) {
     if (artist.subtitle.isNotBlank()) {
       Text(
         text = artist.subtitle,
-        color = YtmsColors.GlassTextSecondary,
+        color = theme.textSecondary,
         fontSize = 11.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -648,7 +754,8 @@ private fun ArtistCardTile(artist: ArtistCard, onClick: () -> Unit) {
 }
 
 @Composable
-fun LoadingGlassState(message: String = "Loading YouTube Music...", modifier: Modifier = Modifier) {
+fun LoadingGlassState(message: String = "Loading...", modifier: Modifier = Modifier) {
+  val theme = LocalVetroTheme.current
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     LiquidGlassContainer(shape = RoundedCornerShape(22.dp)) {
       Column(
@@ -656,8 +763,8 @@ fun LoadingGlassState(message: String = "Loading YouTube Music...", modifier: Mo
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        CircularProgressIndicator(color = YtmsColors.AccentSky, strokeWidth = 2.5.dp)
-        Text(text = message, color = Color.White, fontSize = 14.sp)
+        CircularProgressIndicator(color = theme.palette.secondary, strokeWidth = 2.5.dp)
+        Text(text = message, color = theme.textPrimary, fontSize = 14.sp)
       }
     }
   }
@@ -669,6 +776,7 @@ fun ErrorGlassState(
   onRetry: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val theme = LocalVetroTheme.current
   Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
     LiquidGlassContainer(shape = RoundedCornerShape(24.dp)) {
       Column(
@@ -678,13 +786,13 @@ fun ErrorGlassState(
       ) {
         Text(
           text = "Could not load page",
-          color = Color.White,
+          color = theme.textPrimary,
           fontSize = 16.sp,
           fontWeight = FontWeight.SemiBold,
         )
         Text(
           text = message,
-          color = Color(0xFFFDA4AF),
+          color = Color(0xFFF43F5E),
           fontSize = 13.sp,
         )
         Spacer(modifier = Modifier.height(2.dp))

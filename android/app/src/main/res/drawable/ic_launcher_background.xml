@@ -4,40 +4,43 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep obsidian midnight canvas -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="16"
-                android:startY="6"
-                android:endX="94"
-                android:endY="104"
+                android:startX="12"
+                android:startY="8"
+                android:endX="98"
+                android:endY="102"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#FF0E2F6B" />
-                <item android:offset="0.52" android:color="#FF071636" />
-                <item android:offset="1.0" android:color="#FF030612" />
+                <item android:offset="0.0" android:color="#FF091B42" />
+                <item android:offset="0.5" android:color="#FF060E24" />
+                <item android:offset="1.0" android:color="#FF03050C" />
             </gradient>
         </aapt:attr>
     </path>
+    <!-- Soft sky-cyan radial aura -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="28"
-                android:centerY="24"
-                android:gradientRadius="62"
+                android:centerX="30"
+                android:centerY="28"
+                android:gradientRadius="68"
                 android:type="radial">
-                <item android:offset="0.0" android:color="#5E38BDF8" />
+                <item android:offset="0.0" android:color="#5238BDF8" />
                 <item android:offset="1.0" android:color="#0038BDF8" />
             </gradient>
         </aapt:attr>
     </path>
+    <!-- Soft rose-coral counter aura -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="84"
-                android:centerY="84"
-                android:gradientRadius="56"
+                android:centerX="80"
+                android:centerY="78"
+                android:gradientRadius="64"
                 android:type="radial">
-                <item android:offset="0.0" android:color="#4FF43F5E" />
+                <item android:offset="0.0" android:color="#47F43F5E" />
                 <item android:offset="1.0" android:color="#00F43F5E" />
             </gradient>
         </aapt:attr>
