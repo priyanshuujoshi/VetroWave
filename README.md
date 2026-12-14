@@ -74,7 +74,7 @@ Every surface, transition, and control was iterated around three design goals:
       <sub>LRCLib &amp; YouTube Music timed lyrics with tap-to-seek &amp; Resume Sync pill</sub>
     </td>
     <td align="center" width="25%">
-      <img src="screenshots/video_player.png" alt="Video Playback Mode" width="220" /><br />
+      <img src="screenshots/video-mode.png" alt="Video Playback Mode" width="220" /><br />
       <b>Video Mode &amp; Gear Controls</b><br />
       <sub>Seamless Song-to-Video switch with live Quality &amp; Speed gear selector</sub>
     </td>
