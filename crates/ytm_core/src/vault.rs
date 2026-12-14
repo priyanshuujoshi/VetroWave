@@ -1,11 +1,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
 use crate::error::YtmError;
+
+static APP_DATA_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Sets the base directory for ytms persisted state and caches (used on Android via Context.filesDir).
+pub fn set_app_data_dir_override(path: PathBuf) {
+    let _ = APP_DATA_DIR_OVERRIDE.set(path);
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +30,9 @@ pub struct PersistedSession {
 }
 
 pub fn app_data_dir() -> PathBuf {
+    if let Some(dir) = APP_DATA_DIR_OVERRIDE.get() {
+        return dir.clone();
+    }
     let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join("ytms")
 }

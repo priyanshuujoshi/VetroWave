@@ -53,12 +53,37 @@ impl Default for YtmClient {
     }
 }
 
+#[cfg(not(target_os = "android"))]
+fn build_http_client() -> Client {
+    Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("reqwest client builds")
+}
+
+#[cfg(target_os = "android")]
+fn build_http_client() -> Client {
+    let root_store = rustls::RootCertStore::from_iter(
+        webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+    );
+    let tls_config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("rustls protocol versions")
+    .with_root_certificates(root_store)
+    .with_no_client_auth();
+
+    Client::builder()
+        .use_preconfigured_tls(tls_config)
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("reqwest android client builds")
+}
+
 impl YtmClient {
     pub fn new(context: RequestContext) -> Self {
-        let http = Client::builder()
-            .timeout(Duration::from_secs(20))
-            .build()
-            .expect("reqwest client builds");
+        let http = build_http_client();
         let solver = Arc::new(ChallengeSolver::new(http.clone()));
         Self {
             http,

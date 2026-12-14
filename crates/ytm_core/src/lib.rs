@@ -1,5 +1,6 @@
 //! Core YouTube Music protocol, stream resolver, and audio engine for ytms-desktop.
 
+#[cfg(feature = "desktop-audio")]
 pub mod audio;
 pub mod challenge;
 pub mod error;

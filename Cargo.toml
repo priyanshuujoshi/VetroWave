@@ -2,5 +2,6 @@
 resolver = "2"
 members = [
   "crates/ytm_core",
+  "crates/ytm_android_jni",
   "src-tauri",
 ]
