@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -47,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -83,6 +87,7 @@ import me.kasvith.ytms.android.ui.components.ArtThumb
 import me.kasvith.ytms.android.ui.components.ErrorGlassState
 import me.kasvith.ytms.android.ui.components.GlassPillChip
 import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
+import me.kasvith.ytms.android.ui.components.LiquidGlassMorphPillBar
 import me.kasvith.ytms.android.ui.components.LoadingGlassState
 import me.kasvith.ytms.android.ui.components.ShelfView
 import me.kasvith.ytms.android.ui.components.TrackListRow
@@ -108,37 +113,61 @@ private fun HeaderActionIcons(
   onOpenAccountSheet: () -> Unit,
 ) {
   val theme = LocalVetroTheme.current
-  LiquidGlassContainer(shape = CircleShape) {
-    Row(
-      modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-      verticalAlignment = Alignment.CenterVertically,
+  var activeActionIdx by remember { mutableIntStateOf(2) }
+  LiquidGlassMorphPillBar(
+    itemCount = 3,
+    selectedIndex = activeActionIdx,
+    onSelectIndex = { idx ->
+      activeActionIdx = idx
+      when (idx) {
+        0 -> onRefresh()
+        1 -> onOpenAppearance()
+        else -> onOpenAccountSheet()
+      }
+    },
+    elevatedDock = false,
+    horizontalPadding = 4.dp,
+    verticalPadding = 3.dp,
+    modifier = Modifier.width(126.dp),
+  ) { idx, proximity, lift ->
+    val scale = 1f + 0.14f * proximity * lift
+    Box(
+      modifier =
+        Modifier
+          .weight(1f)
+          .clip(CircleShape)
+          .padding(vertical = 5.dp)
+          .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+          },
+      contentAlignment = Alignment.Center,
     ) {
-      Box(
-        modifier =
-          Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onRefresh),
-        contentAlignment = Alignment.Center,
-      ) {
-        if (isLoading) {
-          CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
-        } else {
-          Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = theme.textPrimary, modifier = Modifier.size(17.dp))
-        }
+      when (idx) {
+        0 ->
+          if (isLoading) {
+            CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+          } else {
+            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+          }
+        1 -> Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+        else ->
+          if (isSignedIn && !accountPhotoUrl.isNullOrBlank()) {
+            AsyncImage(
+              model = accountPhotoUrl,
+              contentDescription = "Account",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.size(22.dp).clip(CircleShape),
+            )
+          } else {
+            Icon(
+              imageVector = Icons.Rounded.AccountCircle,
+              contentDescription = "Account",
+              tint = if (isSignedIn) theme.palette.secondary else theme.textPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
       }
-      Box(
-        modifier =
-          Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onOpenAppearance),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(17.dp))
-      }
-      AccountAvatarPill(photoUrl = accountPhotoUrl, isSignedIn = isSignedIn, onClick = onOpenAccountSheet)
     }
   }
 }

@@ -1,17 +1,23 @@
 package me.kasvith.ytms.android.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +42,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,13 +59,18 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import me.kasvith.ytms.android.model.AlbumCard
 import me.kasvith.ytms.android.model.ArtistCard
 import me.kasvith.ytms.android.model.BrowseButton
@@ -142,8 +156,8 @@ fun LiquidGlassBackdrop(
     Brush.radialGradient(
       colors =
         listOf(
-          primary.copy(alpha = if (theme.isDark) 0.34f else 0.32f),
-          primary.copy(alpha = 0.09f),
+          primary.copy(alpha = if (theme.isDark) 0.34f else 0.40f),
+          primary.copy(alpha = if (theme.isDark) 0.09f else 0.14f),
           Color.Transparent,
         ),
       center = Offset(940f, 140f),
@@ -153,8 +167,8 @@ fun LiquidGlassBackdrop(
     Brush.radialGradient(
       colors =
         listOf(
-          secondary.copy(alpha = if (theme.isDark) 0.32f else 0.38f),
-          tertiary.copy(alpha = if (theme.isDark) 0.14f else 0.16f),
+          secondary.copy(alpha = if (theme.isDark) 0.32f else 0.44f),
+          tertiary.copy(alpha = if (theme.isDark) 0.14f else 0.20f),
           Color.Transparent,
         ),
       center = Offset(160f, 820f),
@@ -164,8 +178,8 @@ fun LiquidGlassBackdrop(
     Brush.radialGradient(
       colors =
         listOf(
-          primary.copy(alpha = if (theme.isDark) 0.28f else 0.24f),
-          tertiary.copy(alpha = 0.10f),
+          primary.copy(alpha = if (theme.isDark) 0.28f else 0.28f),
+          tertiary.copy(alpha = if (theme.isDark) 0.10f else 0.14f),
           Color.Transparent,
         ),
       center = Offset(580f, 1860f),
@@ -356,6 +370,204 @@ fun GlassPillChip(
       fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
       maxLines = 1,
     )
+  }
+}
+
+/**
+ * Floating iOS 26/27 Liquid Glass pill capsule with a physics-driven morphing crystal droplet lens.
+ * At rest, the indicator sits cleanly inside the bar; on tap or horizontal drag, the lens lifts and
+ * expands beyond the bar edge with pure transparent refraction and chromatic caustic rim sheen.
+ */
+@Composable
+fun LiquidGlassMorphPillBar(
+  itemCount: Int,
+  selectedIndex: Int,
+  onSelectIndex: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  elevatedDock: Boolean = true,
+  horizontalPadding: Dp = 6.dp,
+  verticalPadding: Dp = 5.dp,
+  itemContent: @Composable RowScope.(index: Int, lensProximity: Float, lift: Float) -> Unit,
+) {
+  val theme = LocalVetroTheme.current
+  val maxIdx = (itemCount - 1).coerceAtLeast(0)
+  var barSize by remember { mutableStateOf(IntSize.Zero) }
+  var dragPos by remember { mutableStateOf<Float?>(null) }
+
+  val targetPos = dragPos ?: selectedIndex.toFloat().coerceIn(0f, maxIdx.toFloat())
+  val animatedPos by animateFloatAsState(
+    targetValue = targetPos,
+    animationSpec =
+      if (dragPos != null) snap()
+      else spring(dampingRatio = 0.72f, stiffness = 340f),
+    label = "lensPos",
+  )
+
+  val isMoving = dragPos != null || abs(animatedPos - selectedIndex.toFloat()) > 0.025f
+  val lift by animateFloatAsState(
+    targetValue = if (isMoving) 1f else 0f,
+    animationSpec =
+      if (isMoving) tween(120)
+      else spring(dampingRatio = 0.76f, stiffness = 300f),
+    label = "lensLift",
+  )
+
+  fun positionToIndexFloat(xPx: Float): Float {
+    val w = barSize.width.toFloat().coerceAtLeast(1f)
+    val usable = (w - 24f).coerceAtLeast(1f)
+    val norm = ((xPx - 12f) / usable).coerceIn(0f, 1f)
+    return (norm * itemCount - 0.5f).coerceIn(0f, maxIdx.toFloat())
+  }
+
+  Box(
+    modifier =
+      modifier
+        .onSizeChanged { barSize = it }
+        .pointerInput(itemCount) {
+          detectHorizontalDragGestures(
+            onDragStart = { offset -> dragPos = positionToIndexFloat(offset.x) },
+            onDragCancel = { dragPos = null },
+            onDragEnd = {
+              val snapped = (dragPos ?: selectedIndex.toFloat()).roundToInt().coerceIn(0, maxIdx)
+              dragPos = null
+              onSelectIndex(snapped)
+            },
+            onHorizontalDrag = { change, _ ->
+              change.consume()
+              dragPos = positionToIndexFloat(change.position.x)
+            },
+          )
+        }
+        .pointerInput(itemCount) {
+          detectTapGestures { offset ->
+            val tapped = positionToIndexFloat(offset.x).roundToInt().coerceIn(0, maxIdx)
+            onSelectIndex(tapped)
+          }
+        }
+  ) {
+    // Base colorless Liquid Glass capsule
+    LiquidGlassContainer(
+      shape = CircleShape,
+      highlighted = false,
+      elevatedDock = elevatedDock,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        for (idx in 0 until itemCount) {
+          val proximity = (1f - abs(animatedPos - idx.toFloat())).coerceIn(0f, 1f)
+          itemContent(idx, proximity, lift)
+        }
+      }
+    }
+
+    // Morphing 3D crystal lens drawn unclipped so it expands cleanly above & below during glide
+    if (barSize.width > 0 && barSize.height > 0) {
+      Canvas(modifier = Modifier.matchParentSize()) {
+        val hPadPx = horizontalPadding.toPx()
+        val vPadPx = verticalPadding.toPx()
+        val innerW = (size.width - hPadPx * 2f).coerceAtLeast(1f)
+        val slotW = innerW / itemCount.toFloat()
+
+        val baseW = (slotW - 2.dp.toPx()).coerceAtLeast(24f)
+        val baseH = (size.height - vPadPx * 2f).coerceAtLeast(20f)
+        val lensW = baseW + 10.dp.toPx() * lift
+        val lensH = baseH + 12.dp.toPx() * lift
+
+        val centerX = hPadPx + slotW * (animatedPos + 0.5f)
+        val left = (centerX - lensW * 0.5f).coerceIn(-4.dp.toPx(), size.width - lensW + 4.dp.toPx())
+        val top = (size.height - lensH) * 0.5f
+        val radius = CornerRadius(lensH * 0.5f, lensH * 0.5f)
+
+        // Subtle shadow halo when droplet lifts over the bar
+        if (lift > 0.02f) {
+          drawRoundRect(
+            brush =
+              Brush.verticalGradient(
+                colors =
+                  listOf(
+                    Color.Black.copy(alpha = 0.04f * lift),
+                    Color.Black.copy(alpha = 0.28f * lift),
+                  ),
+                startY = top,
+                endY = top + lensH + 6.dp.toPx(),
+              ),
+            topLeft = Offset(left, top + 2.dp.toPx()),
+            size = Size(lensW, lensH + 3.dp.toPx()),
+            cornerRadius = radius,
+          )
+        }
+
+        // Settled frosted interior vs lifted hyper-clear optical droplet body
+        val restTopAlpha = if (theme.isDark) 0.20f else 0.58f
+        val restBotAlpha = if (theme.isDark) 0.08f else 0.28f
+        val topFill = restTopAlpha * (1f - lift * 0.72f)
+        val botFill = restBotAlpha * (1f - lift * 0.78f)
+
+        drawRoundRect(
+          brush =
+            Brush.verticalGradient(
+              colors =
+                listOf(
+                  Color.White.copy(alpha = topFill),
+                  Color.White.copy(alpha = 0.02f),
+                  Color.White.copy(alpha = botFill),
+                ),
+              startY = top,
+              endY = top + lensH,
+            ),
+          topLeft = Offset(left, top),
+          size = Size(lensW, lensH),
+          cornerRadius = radius,
+        )
+
+        // Specular top meniscus reflection arc (strengthens when lifted)
+        val rimTopAlpha = if (theme.isDark) (0.36f + 0.54f * lift) else (0.72f + 0.26f * lift)
+        val rimBotAlpha = if (theme.isDark) (0.16f + 0.42f * lift) else (0.35f + 0.35f * lift)
+        drawRoundRect(
+          brush =
+            Brush.verticalGradient(
+              colors =
+                listOf(
+                  Color.White.copy(alpha = rimTopAlpha),
+                  Color.White.copy(alpha = 0.08f),
+                  Color.White.copy(alpha = rimBotAlpha),
+                ),
+              startY = top,
+              endY = top + lensH,
+            ),
+          topLeft = Offset(left, top),
+          size = Size(lensW, lensH),
+          cornerRadius = radius,
+          style = Stroke(width = (1.0f + 0.65f * lift).dp.toPx()),
+        )
+
+        // Delicate chromatic optical caustic sheen along bottom curve during glide (mirrors iOS crystal rim)
+        if (lift > 0.05f) {
+          drawRoundRect(
+            brush =
+              Brush.horizontalGradient(
+                colors =
+                  listOf(
+                    Color.Transparent,
+                    Color(0xFF93C5FD).copy(alpha = 0.48f * lift),
+                    Color(0xFFFBCFE8).copy(alpha = 0.42f * lift),
+                    Color(0xFFFDE68A).copy(alpha = 0.46f * lift),
+                    Color.Transparent,
+                  ),
+                startX = left,
+                endX = left + lensW,
+              ),
+            topLeft = Offset(left + 1.dp.toPx(), top + lensH - 2.dp.toPx()),
+            size = Size((lensW - 2.dp.toPx()).coerceAtLeast(0f), 2.dp.toPx()),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+          )
+        }
+      }
+    }
   }
 }
 

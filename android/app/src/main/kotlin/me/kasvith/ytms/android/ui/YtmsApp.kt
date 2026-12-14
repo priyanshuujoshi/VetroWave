@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +82,7 @@ import me.kasvith.ytms.android.offline.DownloadStatus
 import me.kasvith.ytms.android.player.PlayerController
 import me.kasvith.ytms.android.ui.components.LiquidGlassBackdrop
 import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
+import me.kasvith.ytms.android.ui.components.LiquidGlassMorphPillBar
 import me.kasvith.ytms.android.ui.player.FloatingGlassMiniPlayer
 import me.kasvith.ytms.android.ui.player.NowPlayingFullScreen
 import me.kasvith.ytms.android.ui.player.NowPlayingTab
@@ -974,58 +976,43 @@ private fun FloatingGlassNavBar(
   onSelectTab: (TopTab) -> Unit,
 ) {
   val theme = LocalVetroTheme.current
-  LiquidGlassContainer(shape = CircleShape, highlighted = false, elevatedDock = true) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-      horizontalArrangement = Arrangement.SpaceEvenly,
-      verticalAlignment = Alignment.CenterVertically,
+  val tabs = TopTab.entries
+  LiquidGlassMorphPillBar(
+    itemCount = tabs.size,
+    selectedIndex = activeTab.ordinal,
+    onSelectIndex = { idx -> onSelectTab(tabs[idx]) },
+    elevatedDock = true,
+    horizontalPadding = 6.dp,
+    verticalPadding = 6.dp,
+    modifier = Modifier.fillMaxWidth(),
+  ) { idx, proximity, lift ->
+    val tab = tabs[idx]
+    val selected = idx == activeTab.ordinal
+    val iconScale = 1f + 0.14f * proximity * lift + if (selected) 0.04f else 0f
+    Column(
+      modifier =
+        Modifier
+          .weight(1f)
+          .padding(vertical = 7.dp)
+          .graphicsLayer {
+            scaleX = iconScale
+            scaleY = iconScale
+          },
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-      TopTab.entries.forEach { tab ->
-        val selected = tab == activeTab
-        val pillBrush =
-          if (selected) {
-            Brush.linearGradient(
-              listOf(
-                Color.White.copy(alpha = if (theme.isDark) 0.20f else 0.54f),
-                Color.White.copy(alpha = if (theme.isDark) 0.06f else 0.24f),
-              )
-            )
-          } else {
-            Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-          }
-
-        Column(
-          modifier =
-            Modifier
-              .weight(1f)
-              .clip(CircleShape)
-              .background(pillBrush)
-              .then(
-                if (selected) {
-                  Modifier.border(0.9.dp, Color.White.copy(alpha = if (theme.isDark) 0.48f else 0.78f), CircleShape)
-                } else {
-                  Modifier
-                }
-              )
-              .clickable { onSelectTab(tab) }
-              .padding(vertical = 7.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          Icon(
-            imageVector = tab.icon,
-            contentDescription = tab.label,
-            tint = if (selected) theme.textPrimary else theme.textSecondary,
-            modifier = Modifier.size(19.dp),
-          )
-          Text(
-            text = tab.label,
-            color = if (selected) theme.textPrimary else theme.textSecondary,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-          )
-        }
-      }
+      Icon(
+        imageVector = tab.icon,
+        contentDescription = tab.label,
+        tint = if (selected || proximity > 0.45f) theme.textPrimary else theme.textSecondary,
+        modifier = Modifier.size(19.dp),
+      )
+      Text(
+        text = tab.label,
+        color = if (selected || proximity > 0.45f) theme.textPrimary else theme.textSecondary,
+        fontSize = 11.sp,
+        fontWeight = if (selected || proximity > 0.45f) FontWeight.SemiBold else FontWeight.Medium,
+      )
     }
   }
 }

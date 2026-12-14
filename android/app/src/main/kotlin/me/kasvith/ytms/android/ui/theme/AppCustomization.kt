@@ -271,6 +271,24 @@ val THEME_PRESETS: List<ThemePreset> =
       palette = ThemePalette(Color(0xFF7C3AED), Color(0xFFC084FC), Color(0xFFDDD6FE), ThemeMode.Light),
     ),
     ThemePreset(
+      id = "peach-silk",
+      name = "Peach Silk",
+      description = "Warm coral apricot glow fading into pearl cream glass",
+      palette = ThemePalette(Color(0xFFEA580C), Color(0xFFFB923C), Color(0xFFFED7AA), ThemeMode.Light, Color(0xFFF472B6)),
+    ),
+    ThemePreset(
+      id = "mint-breeze",
+      name = "Mint Breeze",
+      description = "Fresh seafoam aquamarine swirling across crystal white",
+      palette = ThemePalette(Color(0xFF059669), Color(0xFF34D399), Color(0xFFA7F3D0), ThemeMode.Light, Color(0xFF38BDF8)),
+    ),
+    ThemePreset(
+      id = "rose-quartz",
+      name = "Rose Quartz",
+      description = "Champagne rose & orchid silk blending cleanly to alabaster",
+      palette = ThemePalette(Color(0xFFE11D48), Color(0xFFFB7185), Color(0xFFFECDD3), ThemeMode.Light, Color(0xFFC084FC)),
+    ),
+    ThemePreset(
       id = "album-art",
       name = "Album Art",
       description = "Living colors blended smoothly from current song",
@@ -431,10 +449,10 @@ data class ResolvedThemeVisuals(
           )
         } else {
           listOf(
-            palette.deep,
-            blendColor(palette.deep, Color(0xFFF8FAFC), 0.52f),
-            Color(0xFFF1F5F9),
-            Color(0xFFF8FAFC),
+            blendColor(palette.deep, Color.White, 0.08f),
+            blendColor(palette.deep, blendColor(palette.secondary, Color.White, 0.62f), 0.55f),
+            blendColor(palette.primary, Color(0xFFFAFBFD), 0.84f),
+            Color(0xFFFDFEFF),
           )
         }
 
@@ -491,6 +509,30 @@ fun blendColor(a: Color, b: Color, ratio: Float): Color {
     green = a.green * (1f - t) + b.green * t,
     blue = a.blue * (1f - t) + b.blue * t,
     alpha = a.alpha * (1f - t) + b.alpha * t,
+  )
+}
+
+/**
+ * Given any user-picked ARGB color, derives a cohesive Light Theme palette:
+ * crisp primary accent, luminous shifted secondary highlight, and silky pastel backdrop stop.
+ */
+fun generateLightThemeStopsFromColor(pickedArgb: Long): Triple<Long, Long, Long> {
+  val r = ((pickedArgb.toInt()) ushr 16) and 0xFF
+  val g = ((pickedArgb.toInt()) ushr 8) and 0xFF
+  val b = (pickedArgb.toInt()) and 0xFF
+  val hsl = FloatArray(3)
+  ColorUtils.RGBToHSL(r, g, b, hsl)
+  val hue = hsl[0]
+  val sat = max(0.55f, hsl[1])
+
+  val primaryColor = ColorUtils.HSLToColor(floatArrayOf(hue, min(0.92f, sat), min(0.52f, max(0.38f, hsl[2]))))
+  val secondaryColor = ColorUtils.HSLToColor(floatArrayOf((hue + 28f) % 360f, min(0.88f, max(0.52f, sat * 0.9f)), 0.64f))
+  val backdropColor = ColorUtils.HSLToColor(floatArrayOf(hue, min(0.82f, max(0.42f, sat * 0.85f)), 0.86f))
+
+  return Triple(
+    primaryColor.toLong() and 0xFFFFFFFFL,
+    secondaryColor.toLong() and 0xFFFFFFFFL,
+    backdropColor.toLong() and 0xFFFFFFFFL,
   )
 }
 

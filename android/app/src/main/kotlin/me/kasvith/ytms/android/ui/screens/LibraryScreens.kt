@@ -868,7 +868,7 @@ fun AccountSheetDialog(
                 Icon(Icons.Rounded.Palette, contentDescription = null, tint = theme.palette.primary)
                 Column {
                   Text("Appearance & Themes", color = theme.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                  Text("14 Dark/Light themes, Album Art colors, Glass style, Lyrics", color = theme.textSecondary, fontSize = 12.sp)
+                  Text("27 Dark & Light Aura themes, full color palette, Glass style, Lyrics", color = theme.textSecondary, fontSize = 12.sp)
                 }
               }
             }
@@ -888,7 +888,7 @@ fun AccountSheetDialog(
                 fontWeight = FontWeight.SemiBold,
               )
               Text(
-                text = "Built by Priya & Antigravity. Native Jetpack Compose, Media3, and Rust Core (MIT & third-party open-source notices included in source).",
+                text = "Built by Priyanshu & Antigravity. Native Jetpack Compose, Media3, and Rust Core (MIT & third-party open-source notices included in source).",
                 color = theme.textSecondary,
                 fontSize = 12.sp,
               )

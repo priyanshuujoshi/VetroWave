@@ -1,8 +1,11 @@
 package me.kasvith.ytms.android.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +36,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +68,14 @@ import me.kasvith.ytms.android.ui.theme.PlayerBarStyle
 import me.kasvith.ytms.android.ui.theme.THEME_PRESETS
 import me.kasvith.ytms.android.ui.theme.ThemeMode
 import me.kasvith.ytms.android.ui.theme.ThemePreset
+import me.kasvith.ytms.android.ui.theme.generateLightThemeStopsFromColor
+
+private enum class CustomColorTarget(val label: String) {
+  AutoLight("Auto Light"),
+  Primary("Primary"),
+  Secondary("Secondary"),
+  Backdrop("Backdrop"),
+}
 
 private val CUSTOM_ACCENT_SWATCHES =
   listOf(
@@ -97,6 +117,7 @@ fun AppearanceSettingsDialog(
   onDismiss: () -> Unit,
 ) {
   val theme = LocalVetroTheme.current
+  var colorTarget by remember { mutableStateOf(CustomColorTarget.AutoLight) }
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -228,7 +249,27 @@ fun AppearanceSettingsDialog(
                 }
               }
 
-              Text(text = "Light", color = theme.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(text = "Light", color = theme.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(
+                  text = "Pick Custom Light Color ›",
+                  color = theme.palette.primary,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier =
+                    Modifier
+                      .clip(CircleShape)
+                      .clickable {
+                        colorTarget = CustomColorTarget.AutoLight
+                        onUpdate(settings.copy(presetId = "custom", followAlbumArt = false, customModeIsDark = false))
+                      }
+                      .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
               LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 2.dp),
@@ -244,14 +285,14 @@ fun AppearanceSettingsDialog(
                 }
               }
 
-              // Custom palette option
+              // Custom palette option + full-spectrum interactive color picker
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 GlassPillChip(
-                  label = "Custom Colors",
+                  label = "Custom Color Palette",
                   selected = settings.presetId == "custom" && !settings.followAlbumArt,
                   onClick = { onUpdate(settings.copy(presetId = "custom", followAlbumArt = false)) },
                 )
@@ -260,32 +301,86 @@ fun AppearanceSettingsDialog(
                     GlassPillChip(
                       label = "Dark",
                       selected = settings.customModeIsDark,
-                      onClick = { onUpdate(settings.copy(customModeIsDark = true, customDeepArgb = 0xFF0D2244L)) },
+                      onClick = {
+                        if (colorTarget == CustomColorTarget.AutoLight) colorTarget = CustomColorTarget.Primary
+                        onUpdate(settings.copy(customModeIsDark = true, customDeepArgb = 0xFF0D2244L))
+                      },
                     )
                     GlassPillChip(
                       label = "Light",
                       selected = !settings.customModeIsDark,
-                      onClick = { onUpdate(settings.copy(customModeIsDark = false, customDeepArgb = 0xFFDBE4F0L)) },
+                      onClick = {
+                        colorTarget = CustomColorTarget.AutoLight
+                        val (p, s, d) = generateLightThemeStopsFromColor(settings.customPrimaryArgb)
+                        onUpdate(
+                          settings.copy(
+                            customModeIsDark = false,
+                            customPrimaryArgb = p,
+                            customSecondaryArgb = s,
+                            customDeepArgb = d,
+                          )
+                        )
+                      },
                     )
                   }
                 }
               }
 
               if (settings.presetId == "custom") {
+                val activeArgb =
+                  when (colorTarget) {
+                    CustomColorTarget.AutoLight, CustomColorTarget.Primary -> settings.customPrimaryArgb
+                    CustomColorTarget.Secondary -> settings.customSecondaryArgb
+                    CustomColorTarget.Backdrop -> settings.customDeepArgb
+                  }
+
+                FullSpectrumColorPicker(
+                  selectedArgb = activeArgb,
+                  target = colorTarget,
+                  isDarkCustom = settings.customModeIsDark,
+                  onSelectTarget = { newTarget ->
+                    colorTarget = newTarget
+                    if (newTarget == CustomColorTarget.AutoLight && settings.customModeIsDark) {
+                      onUpdate(settings.copy(customModeIsDark = false))
+                    }
+                  },
+                  onColorPicked = { argb ->
+                    when (colorTarget) {
+                      CustomColorTarget.AutoLight -> {
+                        val (p, s, d) = generateLightThemeStopsFromColor(argb)
+                        onUpdate(
+                          settings.copy(
+                            presetId = "custom",
+                            followAlbumArt = false,
+                            customModeIsDark = false,
+                            customPrimaryArgb = p,
+                            customSecondaryArgb = s,
+                            customDeepArgb = d,
+                          )
+                        )
+                      }
+                      CustomColorTarget.Primary -> onUpdate(settings.copy(customPrimaryArgb = argb))
+                      CustomColorTarget.Secondary -> onUpdate(settings.copy(customSecondaryArgb = argb))
+                      CustomColorTarget.Backdrop -> onUpdate(settings.copy(customDeepArgb = argb))
+                    }
+                  },
+                )
+
                 ColorSwatchRow(
-                  label = "Primary",
+                  label = "Quick Primary Swatches",
                   swatches = CUSTOM_ACCENT_SWATCHES,
                   selectedArgb = settings.customPrimaryArgb,
-                  onSelect = { onUpdate(settings.copy(customPrimaryArgb = it)) },
+                  onSelect = { argb ->
+                    if (!settings.customModeIsDark && colorTarget == CustomColorTarget.AutoLight) {
+                      val (p, s, d) = generateLightThemeStopsFromColor(argb)
+                      onUpdate(settings.copy(customPrimaryArgb = p, customSecondaryArgb = s, customDeepArgb = d))
+                    } else {
+                      onUpdate(settings.copy(customPrimaryArgb = argb))
+                    }
+                  },
                 )
                 ColorSwatchRow(
-                  label = "Secondary",
-                  swatches = CUSTOM_ACCENT_SWATCHES,
-                  selectedArgb = settings.customSecondaryArgb,
-                  onSelect = { onUpdate(settings.copy(customSecondaryArgb = it)) },
-                )
-                ColorSwatchRow(
-                  label = "Backdrop",
+                  label = if (settings.customModeIsDark) "Quick Dark Backdrops" else "Quick Light Backdrops",
                   swatches = if (settings.customModeIsDark) CUSTOM_BASE_DARK_SWATCHES else CUSTOM_BASE_LIGHT_SWATCHES,
                   selectedArgb = settings.customDeepArgb,
                   onSelect = { onUpdate(settings.copy(customDeepArgb = it)) },
@@ -492,6 +587,200 @@ private fun PresetSwatchCard(
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
+  }
+}
+
+@Composable
+private fun FullSpectrumColorPicker(
+  selectedArgb: Long,
+  target: CustomColorTarget,
+  isDarkCustom: Boolean,
+  onSelectTarget: (CustomColorTarget) -> Unit,
+  onColorPicked: (Long) -> Unit,
+) {
+  val theme = LocalVetroTheme.current
+  val initialHsv = remember(selectedArgb) {
+    FloatArray(3).also {
+      android.graphics.Color.colorToHSV(selectedArgb.toInt(), it)
+    }
+  }
+  var hue by remember { mutableFloatStateOf(initialHsv[0]) }
+  var sat by remember { mutableFloatStateOf(initialHsv[1].coerceAtLeast(0.08f)) }
+  var value by remember { mutableFloatStateOf(initialHsv[2].coerceAtLeast(0.18f)) }
+
+  LaunchedEffect(selectedArgb, target) {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(selectedArgb.toInt(), hsv)
+    if (hsv[1] > 0.02f) hue = hsv[0]
+    sat = hsv[1]
+    value = hsv[2]
+  }
+
+  val emitPicked: (Float, Float, Float) -> Unit = { h, s, v ->
+    val argbInt = android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
+    onColorPicked(argbInt.toLong() and 0xFFFFFFFFL)
+  }
+
+  val previewArgbInt = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
+  val hexLabel = String.format("#%06X", previewArgbInt and 0xFFFFFF)
+
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(18.dp))
+        .background(theme.rowBg)
+        .border(0.75.dp, theme.rowBorder, RoundedCornerShape(18.dp))
+        .padding(12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = if (isDarkCustom) "Full Spectrum Color Palette" else "Light Theme Color Palette",
+        color = theme.textPrimary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .size(18.dp)
+              .clip(CircleShape)
+              .background(Color(previewArgbInt))
+              .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+        )
+        Text(
+          text = hexLabel,
+          color = theme.textSecondary,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    }
+
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      val targets =
+        if (isDarkCustom) listOf(CustomColorTarget.Primary, CustomColorTarget.Secondary, CustomColorTarget.Backdrop)
+        else CustomColorTarget.entries
+      items(targets) { itemTarget ->
+        GlassPillChip(
+          label = itemTarget.label,
+          selected = target == itemTarget,
+          onClick = { onSelectTarget(itemTarget) },
+        )
+      }
+    }
+
+    val pureHueColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+    // 2D Saturation (X) x Brightness (Y) Canvas
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(138.dp)
+          .clip(RoundedCornerShape(14.dp))
+          .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+          .pointerInput(hue) {
+            detectTapGestures { offset ->
+              val newS = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+              val newV = (1f - offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+              sat = newS
+              value = newV
+              emitPicked(hue, newS, newV)
+            }
+          }
+          .pointerInput(hue) {
+            detectDragGestures { change, _ ->
+              change.consume()
+              val newS = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+              val newV = (1f - change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+              sat = newS
+              value = newV
+              emitPicked(hue, newS, newV)
+            }
+          }
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(
+          brush = Brush.horizontalGradient(listOf(Color.White, pureHueColor))
+        )
+        drawRect(
+          brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
+        )
+        val cx = sat * size.width
+        val cy = (1f - value) * size.height
+        drawCircle(
+          color = Color.White,
+          radius = 9.dp.toPx(),
+          center = Offset(cx, cy),
+          style = Stroke(width = 2.5.dp.toPx()),
+        )
+        drawCircle(
+          color = Color.Black.copy(alpha = 0.55f),
+          radius = 11.dp.toPx(),
+          center = Offset(cx, cy),
+          style = Stroke(width = 1.dp.toPx()),
+        )
+      }
+    }
+
+    // Full 360-degree Hue Spectrum Bar
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(24.dp)
+          .clip(CircleShape)
+          .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+          .pointerInput(sat, value) {
+            detectTapGestures { offset ->
+              val newH = ((offset.x / size.width.toFloat()).coerceIn(0f, 1f)) * 360f
+              hue = newH
+              emitPicked(newH, sat, value)
+            }
+          }
+          .pointerInput(sat, value) {
+            detectDragGestures { change, _ ->
+              change.consume()
+              val newH = ((change.position.x / size.width.toFloat()).coerceIn(0f, 1f)) * 360f
+              hue = newH
+              emitPicked(newH, sat, value)
+            }
+          }
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(
+          brush =
+            Brush.horizontalGradient(
+              colors =
+                listOf(
+                  Color(0xFFFF0000),
+                  Color(0xFFFFFF00),
+                  Color(0xFF00FF00),
+                  Color(0xFF00FFFF),
+                  Color(0xFF0000FF),
+                  Color(0xFFFF00FF),
+                  Color(0xFFFF0000),
+                )
+            )
+        )
+        val thumbX = (hue / 360f).coerceIn(0f, 1f) * size.width
+        drawCircle(
+          color = Color.White,
+          radius = 9.dp.toPx(),
+          center = Offset(thumbX.coerceIn(9.dp.toPx(), size.width - 9.dp.toPx()), size.height * 0.5f),
+          style = Stroke(width = 2.5.dp.toPx()),
+        )
+      }
+    }
   }
 }
 

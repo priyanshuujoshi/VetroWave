@@ -173,7 +173,10 @@ class YtmModelsTest {
 
   @Test
   fun pcThemePresets_andGlassModes_resolveCleanly() {
-    assertEquals(24, THEME_PRESETS.size)
+    assertEquals(27, THEME_PRESETS.size)
+    val customLight = AppCustomSettings(presetId = "custom", customModeIsDark = false, customPrimaryArgb = 0xFF10B981L, customSecondaryArgb = 0xFF34D399L, customDeepArgb = 0xFFD1FAE5L)
+    val customLightVisuals = ResolvedThemeVisuals.build(customLight, null)
+    assertFalse(customLightVisuals.isDark)
     val lightSettings = AppCustomSettings(presetId = "sakura-rose", glassMode = "clear", glassOpacity = 40)
     val lightVisuals = ResolvedThemeVisuals.build(lightSettings, null)
     assertFalse(lightVisuals.isDark)
