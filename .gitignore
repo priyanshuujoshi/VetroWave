@@ -1,7 +1,39 @@
-reference/
-node_modules/
-dist/
+# Build outputs & Gradle
+build/
+app/build/
+android/build/
+android/app/build/
+.gradle/
+android/.gradle/
+android/captures/
 target/
-*.log
+dist/
+node_modules/
+
+# Native build artifacts & packages
+*.apk
+*.aab
+*.ap_
+*.dex
+android/app/src/main/jniLibs/
+
+# Signing keys, credentials & local machine config
+*.jks
+*.keystore
+*.p12
+*.pem
+local.properties
+keystore.properties
+google-services.json
+.env
+.env.*
+
+# IDE & OS metadata
+.idea/
+*.iml
 .DS_Store
 Thumbs.db
+*.log
+
+# Cloned upstream reference
+reference/

@@ -7,7 +7,8 @@ plugins {
 }
 
 val keystoreProperties = Properties().apply {
-  val propsFile = rootProject.file("keystore.properties")
+  val externalPropsFile = rootProject.file("../../vetrowave-keystore.properties")
+  val propsFile = if (externalPropsFile.exists()) externalPropsFile else rootProject.file("keystore.properties")
   if (propsFile.exists()) {
     propsFile.inputStream().use { load(it) }
   }
@@ -26,12 +27,13 @@ android {
 
   signingConfigs {
     create("release") {
-      val storePath = keystoreProperties.getProperty("storeFile")
+      val storePath = System.getenv("KEYSTORE_PATH") ?: keystoreProperties.getProperty("storeFile")
       if (!storePath.isNullOrBlank()) {
-        storeFile = file(storePath)
-        storePassword = keystoreProperties.getProperty("storePassword")
-        keyAlias = keystoreProperties.getProperty("keyAlias")
-        keyPassword = keystoreProperties.getProperty("keyPassword")
+        val candidate = file(storePath)
+        storeFile = if (candidate.exists()) candidate else rootProject.file("../../$storePath")
+        storePassword = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
+        keyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
+        keyPassword = System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
       }
     }
   }
@@ -40,8 +42,10 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
+      val hasSigning =
+        !(System.getenv("KEYSTORE_PATH") ?: keystoreProperties.getProperty("storeFile")).isNullOrBlank()
       signingConfig =
-        if (!keystoreProperties.getProperty("storeFile").isNullOrBlank()) {
+        if (hasSigning) {
           signingConfigs.getByName("release")
         } else {
           signingConfigs.getByName("debug")
