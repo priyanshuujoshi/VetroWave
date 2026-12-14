@@ -1,11 +1,14 @@
 :root {
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", system-ui, "Segoe UI", sans-serif;
+  --sys: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--sys);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  letter-spacing: -0.011em;
-  background: #090d16;
-  color: #f6f6fa;
+  letter-spacing: -0.01em;
+  background: #090a0e;
+  color: #f5f5f7;
 
   --theme-primary: #ff5a36;
   --theme-secondary: #f59e0b;
@@ -72,39 +75,60 @@ input {
   background: rgba(255, 255, 255, 0.34);
 }
 
-/* Dynamic / Theme Atmospheric Canvas */
+/* Dynamic / Multi-Stop Atmospheric Canvas (Light Accent -> Deep Color -> Charcoal -> Pure Black) */
 .app-root {
   position: relative;
   height: 100%;
   background:
-    radial-gradient(ellipse 95% 70% at 18% 14%, rgba(var(--theme-primary-rgb), 0.36) 0%, transparent 58%),
-    radial-gradient(ellipse 85% 65% at 84% 16%, rgba(var(--theme-secondary-rgb), 0.28) 0%, transparent 56%),
-    radial-gradient(ellipse 115% 90% at 50% 92%, rgba(var(--theme-deep-rgb), 0.92) 0%, transparent 72%),
-    linear-gradient(155deg, rgba(var(--theme-deep-rgb), 0.96) 0%, #050a18 58%, #030611 100%);
-  color: #f6f6fa;
+    radial-gradient(ellipse 88% 58% at 22% 4%, rgba(var(--theme-secondary-rgb), 0.34) 0%, transparent 56%),
+    radial-gradient(ellipse 78% 52% at 84% 6%, rgba(var(--theme-primary-rgb), 0.24) 0%, transparent 54%),
+    radial-gradient(ellipse 110% 72% at 50% 34%, rgba(var(--theme-deep-rgb), 0.85) 0%, transparent 66%),
+    linear-gradient(
+      175deg,
+      rgba(var(--theme-deep-rgb), 0.96) 0%,
+      rgba(var(--theme-deep-rgb), 0.56) 28%,
+      #141821 56%,
+      #0e1015 78%,
+      #090a0e 100%
+    );
+  color: #f5f5f7;
   overflow: hidden;
   transition: background 0.9s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s ease;
 }
 
 .app-root[data-theme-mode="light"] {
   background:
-    radial-gradient(ellipse 85% 65% at 15% 12%, rgba(var(--theme-primary-rgb), 0.22) 0%, transparent 58%),
-    radial-gradient(ellipse 80% 60% at 86% 18%, rgba(var(--theme-secondary-rgb), 0.32) 0%, transparent 56%),
-    linear-gradient(160deg, var(--theme-deep) 0%, #ffffff 55%, rgba(var(--theme-secondary-rgb), 0.22) 100%);
-  color: #111827;
-  --gl: rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.22));
+    radial-gradient(ellipse 86% 60% at 16% 8%, rgba(var(--theme-primary-rgb), 0.18) 0%, transparent 55%),
+    radial-gradient(ellipse 82% 58% at 86% 12%, rgba(var(--theme-secondary-rgb), 0.34) 0%, transparent 56%),
+    linear-gradient(172deg, var(--theme-deep) 0%, #f9fafc 44%, #ffffff 78%, rgba(var(--theme-secondary-rgb), 0.18) 100%);
+  color: #1d1d1f;
+  --gl: rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.16));
   --hi: rgba(255, 255, 255, 0.95);
   --rim: rgba(0, 0, 0, 0.08);
-  --spec: rgba(255, 255, 255, 0.62);
-  --sh: rgba(15, 23, 42, 0.14);
+  --spec: rgba(255, 255, 255, 0.65);
+  --sh: rgba(15, 23, 42, 0.13);
   --liquid-glass: linear-gradient(180deg, var(--spec), transparent 44%), var(--gl);
-  --liquid-glass-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.78), transparent 46%), rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.34));
+  --liquid-glass-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.82), transparent 46%), rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.3));
   --liquid-border: transparent;
   --liquid-rim:
     inset 0 1px 0 var(--hi),
     inset 0 0 0 1px var(--rim),
     inset 0 -14px 24px -18px rgba(255, 255, 255, 0.85);
   --liquid-shadow: 0 10px 28px var(--sh);
+}
+
+.app-root[data-glass="clear"] {
+  --gl: rgba(26, 28, 36, calc(var(--glass-tint-alpha) + 0.14));
+  --hi: rgba(255, 255, 255, 0.56);
+  --rim: rgba(255, 255, 255, 0.2);
+  --spec: rgba(255, 255, 255, 0.22);
+}
+
+.app-root[data-theme-mode="light"][data-glass="clear"] {
+  --gl: rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.08));
+  --hi: rgba(255, 255, 255, 0.96);
+  --rim: rgba(0, 0, 0, 0.07);
+  --spec: rgba(255, 255, 255, 0.52);
 }
 
 .top-wash {
@@ -114,12 +138,24 @@ input {
   right: 0;
   height: 36%;
   background:
-    radial-gradient(ellipse 65% 85% at 74% 0%, rgba(var(--theme-secondary-rgb), 0.26) 0%, transparent 72%),
-    radial-gradient(ellipse 55% 75% at 28% 4%, rgba(var(--theme-primary-rgb), 0.18) 0%, transparent 70%);
+    radial-gradient(ellipse 65% 85% at 74% 0%, rgba(var(--theme-secondary-rgb), 0.24) 0%, transparent 72%),
+    radial-gradient(ellipse 55% 75% at 28% 4%, rgba(var(--theme-primary-rgb), 0.16) 0%, transparent 70%);
   mask-image: linear-gradient(to bottom, black 25%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, black 25%, transparent 100%);
   pointer-events: none;
   z-index: 0;
+}
+
+.topblur {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 64px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(#000 35%, transparent);
+  mask-image: linear-gradient(#000 35%, transparent);
+  pointer-events: none;
+  z-index: 25;
 }
 
 .app-root[data-glass="off"] .glass-circle,
@@ -1647,14 +1683,16 @@ input {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: 292px;
+  width: 318px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
   border-radius: 20px;
   padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
   z-index: 90;
-  animation: popIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: popIn 0.2s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
 
 @keyframes popIn {
@@ -2341,7 +2379,23 @@ input {
   overflow: hidden;
 }
 
-/* Floating Bottom Bar Mode */
+/* Floating Bottom Bar Mode + Spring Morphs */
+.p-toolbar,
+.p-bar,
+.p-side {
+  transition:
+    opacity 0.4s ease,
+    transform 0.6s cubic-bezier(0.3, 1.3, 0.5, 1),
+    visibility 0.4s ease;
+}
+
+.p-toolbar.docked-away {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-18px) scale(0.92);
+  pointer-events: none;
+}
+
 .main-column.player-mode-floating .scroll-view {
   padding-bottom: 92px;
 }
@@ -2359,6 +2413,24 @@ input {
   grid-template-columns: minmax(180px, 1fr) minmax(240px, 1.35fr) minmax(160px, 1fr);
   align-items: center;
   gap: 14px;
+}
+
+.p-bar:not(.is-visible) {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(44px) scale(0.96);
+  pointer-events: none;
+}
+
+.p-side:not(.is-visible) {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(28px);
+  max-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .floating-bar-left {
@@ -2503,4 +2575,301 @@ input {
   justify-content: space-around;
   padding-top: 2px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.player-style-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+/* Artist Blurred Banner Hero */
+.artist-banner-hero {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  min-height: 210px;
+  display: flex;
+  align-items: flex-end;
+  padding: 20px;
+  background: rgba(var(--theme-deep-rgb), 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.artist-banner-img {
+  position: absolute;
+  inset: -16px;
+  background-size: cover;
+  background-position: center 25%;
+  filter: saturate(1.15);
+  pointer-events: none;
+}
+
+.artist-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 10, 18, 0.12) 0%,
+    rgba(6, 10, 18, 0.56) 55%,
+    rgba(6, 10, 18, 0.88) 100%
+  );
+  pointer-events: none;
+}
+
+.app-root[data-theme-mode="light"] .artist-banner-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.68) 60%,
+    rgba(255, 255, 255, 0.92) 100%
+  );
+}
+
+.artist-banner-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.hero-art-artist {
+  width: 118px;
+  height: 118px;
+  border: 2px solid rgba(255, 255, 255, 0.26);
+}
+
+/* Equalizer Bars */
+.eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.eq-bars i {
+  display: block;
+  width: 2.5px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--theme-primary);
+  animation: eqPulse 0.8s ease-in-out infinite alternate;
+}
+
+.eq-bars i:nth-child(2) {
+  animation-delay: -0.35s;
+}
+
+.eq-bars i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+
+@keyframes eqPulse {
+  to {
+    height: 13px;
+  }
+}
+
+.np-ctrl-dim {
+  opacity: 0.62;
+}
+
+/* Now Playing Lyrics, Comments & Related Panes */
+.np-lyrics-pane,
+.np-comments-pane,
+.np-related-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.np-lyrics-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.np-lyric-line {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 1.16rem;
+  font-weight: 700;
+  line-height: 1.38;
+  color: rgba(255, 255, 255, 0.56);
+  cursor: pointer;
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.np-lyric-line:disabled {
+  cursor: default;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.np-lyric-line.past {
+  color: rgba(255, 255, 255, 0.34);
+}
+
+.np-lyric-line.active {
+  color: #ffffff;
+  transform: scale(1.02);
+  transform-origin: left center;
+}
+
+.app-root[data-theme-mode="light"] .np-lyric-line {
+  color: rgba(17, 24, 39, 0.45);
+}
+
+.app-root[data-theme-mode="light"] .np-lyric-line:disabled,
+.app-root[data-theme-mode="light"] .np-lyric-line.active {
+  color: #111827;
+}
+
+.np-comments-list,
+.np-related-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.np-comment-card,
+.np-about-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-root[data-theme-mode="light"] .np-comment-card,
+.app-root[data-theme-mode="light"] .np-about-card {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+.np-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.np-comment-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.np-comment-author {
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.np-comment-time {
+  margin-left: auto;
+  font-size: 0.7rem;
+  opacity: 0.6;
+}
+
+.np-comment-body,
+.np-about-card p {
+  font-size: 0.82rem;
+  line-height: 1.42;
+  white-space: pre-wrap;
+  opacity: 0.9;
+}
+
+.np-comment-meta {
+  display: flex;
+  gap: 10px;
+  font-size: 0.72rem;
+  opacity: 0.68;
+}
+
+.np-related-shelf h4,
+.np-about-card h4 {
+  font-size: 0.86rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.np-related-shelf .media-card {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+
+.np-related-shelf .media-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: none;
+}
+
+.np-related-shelf .media-art {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.np-related-shelf .media-art.wide {
+  width: 58px;
+  height: 38px;
+}
+
+.np-related-shelf .media-card:has(.media-art.wide) {
+  width: 100%;
+}
+
+/* Floating Borderless Glowing Lyrics & Active Track Accent (ytms.kasvith.me) */
+.np-right.lyrics-open {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.np-right.lyrics-open .np-lyric-line {
+  font-size: 1.48rem;
+  font-weight: 700;
+  line-height: 1.42;
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.np-right.lyrics-open .np-lyric-line.past {
+  color: rgba(255, 255, 255, 0.28);
+}
+
+.np-right.lyrics-open .np-lyric-line.active {
+  color: #ffffff;
+  text-shadow: 0 0 22px rgba(255, 255, 255, 0.35);
+}
+
+.app-root[data-theme-mode="light"] .np-right.lyrics-open .np-lyric-line {
+  color: rgba(17, 24, 39, 0.38);
+}
+
+.app-root[data-theme-mode="light"] .np-right.lyrics-open .np-lyric-line.active,
+.app-root[data-theme-mode="light"] .np-right.lyrics-open .np-lyric-line:disabled {
+  color: #111827;
+  text-shadow: none;
+}
+
+.track-tile.active .tile-title {
+  color: var(--theme-primary);
 }

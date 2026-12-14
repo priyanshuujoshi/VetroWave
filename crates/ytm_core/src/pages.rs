@@ -2,9 +2,9 @@ use serde_json::Value;
 
 use crate::models::{
     AccountInfo, AccountList, AlbumCard, ArtistCard, ArtistPage, BrandChannel, BrowseButton,
-    BrowseLink, BrowsePage, CollectionPage, HistoryItem, HistorySection, HomePage, LibraryPage,
-    LibrarySort, MoodChip, PlaylistCard, SearchResults, SearchSuggestions, SeeAll, Shelf,
-    ShelfItem, Thumbnail, Track,
+    BrowseLink, BrowsePage, CollectionPage, CommentItem, CommentsPage, HistoryItem, HistorySection,
+    HomePage, LibraryPage, LibrarySort, Lyrics, LyricsLine, MoodChip, PlaylistCard, RelatedPage,
+    SearchResults, SearchSuggestions, SeeAll, Shelf, ShelfItem, Thumbnail, Track, WatchNext,
 };
 
 fn as_array(v: &Value) -> &[Value] {
@@ -1028,6 +1028,271 @@ pub fn has_premium_logo(browse: &Value) -> Option<bool> {
     Some(icon == "YOUTUBE_PREMIUM_LOGO" || tooltip.contains("premium"))
 }
 
+pub fn watch_next(v: &Value) -> WatchNext {
+    let tabbed = &v["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"];
+    let tabs = as_array(&tabbed["watchNextTabbedResultsRenderer"]["tabs"]);
+
+    let find_id = |prefix: &str| -> Option<String> {
+        tabs.iter()
+            .map(|t| &t["tabRenderer"])
+            .filter(|t| t["unselectable"].as_bool() != Some(true))
+            .filter_map(|t| t["endpoint"]["browseEndpoint"]["browseId"].as_str())
+            .find(|id| id.starts_with(prefix))
+            .map(str::to_string)
+    };
+
+    let comments_token = tabs
+        .iter()
+        .map(|t| &t["tabRenderer"])
+        .filter(|t| t["unselectable"].as_bool() != Some(true))
+        .find_map(|t| {
+            t["content"]["sectionListRenderer"]["continuations"][0]["reloadContinuationData"]
+                ["continuation"]
+                .as_str()
+                .map(str::to_string)
+        });
+
+    let queue_items = tabs
+        .iter()
+        .map(|t| &t["tabRenderer"])
+        .find_map(|t| {
+            let contents = &t["content"]["musicQueueRenderer"]["content"]["playlistPanelRenderer"]
+                ["contents"];
+            if contents.is_array() {
+                Some(as_array(contents))
+            } else {
+                None
+            }
+        })
+        .unwrap_or(&[]);
+
+    let queue = queue_items
+        .iter()
+        .filter_map(|item| {
+            let r = &item["playlistPanelVideoRenderer"];
+            let video_id = r["videoId"].as_str()?.to_string();
+            let title = text(&r["title"])?;
+            let length = text(&r["lengthText"]);
+            let runs = as_array(&r["longBylineText"]["runs"]);
+            let artists = artist_links(runs);
+            let artists = if artists.is_empty() {
+                runs.first()
+                    .and_then(|run| run["text"].as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|name| {
+                        vec![BrowseLink {
+                            name: name.to_string(),
+                            browse_id: browse_id(&runs[0]),
+                        }]
+                    })
+                    .unwrap_or_default()
+            } else {
+                artists
+            };
+            let album = runs.iter().find_map(|run| {
+                let ptype = page_type(&run["navigationEndpoint"])?;
+                if ptype == "MUSIC_PAGE_TYPE_ALBUM" || ptype == "MUSIC_PAGE_TYPE_AUDIOBOOK" {
+                    Some(BrowseLink {
+                        name: run["text"].as_str()?.to_string(),
+                        browse_id: browse_id(run),
+                    })
+                } else {
+                    None
+                }
+            });
+            Some(Track {
+                video_id,
+                title,
+                artists,
+                album,
+                duration: length.as_deref().and_then(parse_duration),
+                thumbnails: thumbnail_list(&r["thumbnail"]["thumbnails"]),
+                is_explicit: is_explicit(&r["badges"]),
+                is_video: false,
+                set_video_id: r["playlistSetVideoId"].as_str().map(str::to_string),
+                note: None,
+                plays: None,
+            })
+        })
+        .collect();
+
+    WatchNext {
+        lyrics_id: find_id("MPLY"),
+        related_id: find_id("MPTR"),
+        comments_token,
+        queue,
+    }
+}
+
+pub fn lyrics(v: &Value) -> Option<Lyrics> {
+    let shelf = &v["contents"]["sectionListRenderer"]["contents"][0]["musicDescriptionShelfRenderer"];
+    let raw = text(&shelf["description"])?;
+    let lines = raw
+        .lines()
+        .map(|line| LyricsLine {
+            text: line.to_string(),
+            start: None,
+        })
+        .collect();
+    Some(Lyrics {
+        lines,
+        source: text(&shelf["footer"]),
+        is_synced: false,
+    })
+}
+
+pub fn timed_lyrics(v: &Value) -> Option<Lyrics> {
+    let data = &v["contents"]["elementRenderer"]["newElement"]["type"]["componentType"]["model"]
+        ["timedLyricsModel"]["lyricsData"];
+    let raw_lines = as_array(&data["timedLyricsData"]);
+    if raw_lines.is_empty() {
+        return None;
+    }
+    let lines: Vec<LyricsLine> = raw_lines
+        .iter()
+        .filter_map(|line| {
+            let text = line["lyricLine"].as_str()?.to_string();
+            let ms = line["cueRange"]["startTimeMilliseconds"].as_f64()?;
+            Some(LyricsLine {
+                text,
+                start: Some(ms / 1000.0),
+            })
+        })
+        .collect();
+    if lines.len() != raw_lines.len() {
+        return None;
+    }
+    Some(Lyrics {
+        lines,
+        source: data["sourceMessage"].as_str().map(str::to_string),
+        is_synced: true,
+    })
+}
+
+pub fn related(v: &Value) -> RelatedPage {
+    let contents = &v["contents"]["sectionListRenderer"]["contents"];
+    let about = as_array(contents)
+        .iter()
+        .find_map(|c| text(&c["musicDescriptionShelfRenderer"]["description"]));
+    RelatedPage {
+        shelves: shelves(contents),
+        about,
+    }
+}
+
+pub fn comments(v: &Value) -> CommentsPage {
+    let endpoints = as_array(&v["onResponseReceivedEndpoints"]);
+    let items: Vec<&Value> = endpoints
+        .iter()
+        .flat_map(|ep| {
+            let reload = &ep["reloadContinuationItemsCommand"]["continuationItems"];
+            let append = &ep["appendContinuationItemsAction"]["continuationItems"];
+            as_array(reload)
+                .iter()
+                .chain(as_array(append).iter())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    let count = items.iter().find_map(|item| {
+        let header = &item["commentsHeaderRenderer"];
+        if header.is_null() {
+            None
+        } else {
+            text(&header["countText"])
+        }
+    });
+
+    let continuation = items.iter().rev().find_map(|item| {
+        item["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"]
+            .as_str()
+            .map(str::to_string)
+    });
+
+    let mutations = as_array(&v["frameworkUpdates"]["entityBatchUpdate"]["mutations"]);
+    let mut comment_payloads = std::collections::HashMap::<String, &Value>::new();
+    let mut toolbar_states = std::collections::HashMap::<String, &Value>::new();
+    for m in mutations {
+        let key = match m["entityKey"].as_str() {
+            Some(k) => k.to_string(),
+            None => continue,
+        };
+        if !m["payload"]["commentEntityPayload"].is_null() {
+            comment_payloads.insert(key, &m["payload"]["commentEntityPayload"]);
+        } else if !m["payload"]["engagementToolbarStateEntityPayload"].is_null() {
+            toolbar_states.insert(key, &m["payload"]["engagementToolbarStateEntityPayload"]);
+        }
+    }
+
+    let mut out = Vec::new();
+    for item in items {
+        let thread = &item["commentThreadRenderer"];
+        if thread.is_null() {
+            continue;
+        }
+        let cvm = if thread["commentViewModel"]["commentViewModel"].is_null() {
+            &thread["commentViewModel"]
+        } else {
+            &thread["commentViewModel"]["commentViewModel"]
+        };
+        let comment_key = cvm["commentKey"].as_str().unwrap_or("");
+        let payload = comment_payloads.get(comment_key).copied();
+        let id = payload
+            .and_then(|p| p["properties"]["commentId"].as_str())
+            .or_else(|| cvm["commentId"].as_str())
+            .unwrap_or("");
+        let Some(content_text) = payload
+            .and_then(|p| p["properties"]["content"]["content"].as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let author = payload
+            .and_then(|p| p["author"]["displayName"].as_str())
+            .unwrap_or("YouTube Listener")
+            .to_string();
+        let author_photo = payload
+            .and_then(|p| p["author"]["avatarThumbnailUrl"].as_str())
+            .map(str::to_string);
+        let published = payload
+            .and_then(|p| p["properties"]["publishedTime"].as_str())
+            .map(str::to_string);
+        let likes = payload
+            .and_then(|p| p["toolbar"]["likeCountLiked"].as_str().or_else(|| p["toolbar"]["likeCountNotliked"].as_str()))
+            .filter(|s| !s.is_empty() && *s != "0")
+            .map(str::to_string);
+        let reply_count = text(&thread["replies"]["commentRepliesRenderer"]["moreText"])
+            .or_else(|| {
+                payload
+                    .and_then(|p| p["toolbar"]["replyCount"].as_str())
+                    .filter(|s| !s.is_empty() && *s != "0")
+                    .map(|s| format!("{s} replies"))
+            });
+        let toolbar_key = cvm["toolbarStateKey"].as_str().unwrap_or("");
+        let is_hearted = toolbar_states
+            .get(toolbar_key)
+            .and_then(|s| s["heartState"].as_str())
+            == Some("TOOLBAR_HEART_STATE_HEARTED");
+
+        out.push(CommentItem {
+            id: id.to_string(),
+            author,
+            author_photo,
+            text: content_text.to_string(),
+            published,
+            likes,
+            reply_count,
+            is_hearted,
+        });
+    }
+
+    CommentsPage {
+        count,
+        comments: out,
+        continuation,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1479,5 +1744,148 @@ mod tests {
         let moods = browse(&fixture("moods_and_genres"));
         assert_eq!(moods.title.as_deref(), Some("Moods & genres"));
         assert_eq!(moods.shelves.len(), 2);
+    }
+
+    #[test]
+    fn watch_next_lyrics_related_and_comments_parsing() {
+        let wn = watch_next(&json!({
+            "contents": {
+                "singleColumnMusicWatchNextResultsRenderer": {
+                    "tabbedRenderer": {
+                        "watchNextTabbedResultsRenderer": {
+                            "tabs": [
+                                {
+                                    "tabRenderer": {
+                                        "content": {
+                                            "musicQueueRenderer": {
+                                                "content": {
+                                                    "playlistPanelRenderer": {
+                                                        "contents": [
+                                                            {
+                                                                "playlistPanelVideoRenderer": {
+                                                                    "videoId": "abc123",
+                                                                    "title": { "runs": [{ "text": "Home" }] },
+                                                                    "longBylineText": {
+                                                                        "runs": [{
+                                                                            "text": "Marsh",
+                                                                            "navigationEndpoint": {
+                                                                                "browseEndpoint": {
+                                                                                    "browseId": "UC123",
+                                                                                    "browseEndpointContextSupportedConfigs": {
+                                                                                        "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }]
+                                                                    },
+                                                                    "lengthText": { "runs": [{ "text": "4:30" }] },
+                                                                    "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/abc/hqdefault.jpg", "width": 120, "height": 90 }] }
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                {
+                                    "tabRenderer": {
+                                        "endpoint": { "browseEndpoint": { "browseId": "MPLYt_test" } }
+                                    }
+                                },
+                                {
+                                    "tabRenderer": {
+                                        "content": {
+                                            "sectionListRenderer": {
+                                                "continuations": [{ "reloadContinuationData": { "continuation": "CMT_TOK" } }]
+                                            }
+                                        }
+                                    }
+                                },
+                                {
+                                    "tabRenderer": {
+                                        "endpoint": { "browseEndpoint": { "browseId": "MPTRt_test" } }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }));
+        assert_eq!(wn.lyrics_id.as_deref(), Some("MPLYt_test"));
+        assert_eq!(wn.related_id.as_deref(), Some("MPTRt_test"));
+        assert_eq!(wn.comments_token.as_deref(), Some("CMT_TOK"));
+        assert_eq!(wn.queue.len(), 1);
+        assert_eq!(wn.queue[0].video_id, "abc123");
+        assert_eq!(wn.queue[0].duration, Some(270.0));
+
+        let lyr = lyrics(&json!({
+            "contents": {
+                "sectionListRenderer": {
+                    "contents": [{
+                        "musicDescriptionShelfRenderer": {
+                            "description": { "runs": [{ "text": "Line 1\nLine 2" }] },
+                            "footer": { "runs": [{ "text": "Source: LyricFind" }] }
+                        }
+                    }]
+                }
+            }
+        }))
+        .expect("plain lyrics");
+        assert_eq!(lyr.lines.len(), 2);
+        assert!(!lyr.is_synced);
+        assert_eq!(lyr.source.as_deref(), Some("Source: LyricFind"));
+
+        let timed = timed_lyrics(&json!({
+            "contents": {
+                "elementRenderer": {
+                    "newElement": {
+                        "type": {
+                            "componentType": {
+                                "model": {
+                                    "timedLyricsModel": {
+                                        "lyricsData": {
+                                            "sourceMessage": "Musixmatch",
+                                            "timedLyricsData": [
+                                                { "lyricLine": "First", "cueRange": { "startTimeMilliseconds": 1500 } },
+                                                { "lyricLine": "Second", "cueRange": { "startTimeMilliseconds": 4200 } }
+                                            ]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }))
+        .expect("timed lyrics");
+        assert!(timed.is_synced);
+        assert_eq!(timed.lines[0].start, Some(1.5));
+
+        let cmt = comments(&json!({
+            "onResponseReceivedEndpoints": [{
+                "reloadContinuationItemsCommand": {
+                    "continuationItems": [
+                        { "commentsHeaderRenderer": { "countText": { "runs": [{ "text": "42 Comments" }] } } },
+                        { "commentThreadRenderer": { "commentViewModel": { "commentId": "c1", "commentKey": "ck1", "toolbarStateKey": "tk1" } } }
+                    ]
+                }
+            }],
+            "frameworkUpdates": {
+                "entityBatchUpdate": {
+                    "mutations": [
+                        { "entityKey": "ck1", "payload": { "commentEntityPayload": { "properties": { "commentId": "c1", "content": { "content": "Love this track!" }, "publishedTime": "2 days ago" }, "author": { "displayName": "Alice" }, "toolbar": { "likeCountNotliked": "12" } } } },
+                        { "entityKey": "tk1", "payload": { "engagementToolbarStateEntityPayload": { "heartState": "TOOLBAR_HEART_STATE_HEARTED" } } }
+                    ]
+                }
+            }
+        }));
+        assert_eq!(cmt.count.as_deref(), Some("42 Comments"));
+        assert_eq!(cmt.comments.len(), 1);
+        assert_eq!(cmt.comments[0].author, "Alice");
+        assert!(cmt.comments[0].is_hearted);
     }
 }

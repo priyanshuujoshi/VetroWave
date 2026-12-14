@@ -183,3 +183,49 @@ export interface HistorySection {
   title: string;
   items: HistoryItem[];
 }
+
+export interface WatchNext {
+  lyricsId: string | null;
+  relatedId: string | null;
+  commentsToken: string | null;
+  queue: Track[];
+}
+
+export interface LyricsLine {
+  text: string;
+  start: number | null;
+}
+
+export interface Lyrics {
+  lines: LyricsLine[];
+  source: string | null;
+  isSynced: boolean;
+}
+
+export interface RelatedPage {
+  shelves: Shelf[];
+  about: string | null;
+}
+
+export interface CommentItem {
+  id: string;
+  author: string;
+  authorPhoto: string | null;
+  text: string;
+  published: string | null;
+  likes: string | null;
+  replyCount: string | null;
+  isHearted: boolean;
+}
+
+export interface CommentsPage {
+  count: string | null;
+  comments: CommentItem[];
+  continuation: string | null;
+}
+
+export interface ResolvedLink {
+  track: Track | null;
+  listId: string | null;
+  startSecs: number | null;
+}

@@ -8,9 +8,9 @@ use ytm_core::audio::{AudioEngine, PlaybackSnapshot};
 use ytm_core::error::YtmError;
 use ytm_core::innertube::YtmClient;
 use ytm_core::models::{
-    ArtistPage, BrandChannel, BrowsePage, CollectionPage, HistorySection, HomePage, LibraryPage,
-    LibrarySection, LibrarySort, MoodChip, PlaylistCard, Rating, SearchFilter, SearchResults,
-    SearchSuggestions, Track,
+    ArtistPage, BrandChannel, BrowsePage, CollectionPage, CommentsPage, HistorySection, HomePage,
+    LibraryPage, LibrarySection, LibrarySort, Lyrics, MoodChip, PlaylistCard, Rating, RelatedPage,
+    SearchFilter, SearchResults, SearchSuggestions, Track, WatchNext,
 };
 use ytm_core::session::{YouTubeSession, ROTATION_INTERVAL};
 use ytm_core::vault::{
@@ -646,6 +646,94 @@ async fn subscribe_channel(
         .map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResolvedLink {
+    track: Option<Track>,
+    list_id: Option<String>,
+    start_secs: Option<f64>,
+}
+
+#[tauri::command]
+async fn watch_next(state: State<'_, AppState>, video_id: String) -> Result<WatchNext, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.watch_next(&video_id).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ytm_lyrics(
+    state: State<'_, AppState>,
+    browse_id: String,
+) -> Result<Option<Lyrics>, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.ytm_lyrics(&browse_id).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn related_page(
+    state: State<'_, AppState>,
+    browse_id: String,
+) -> Result<RelatedPage, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.related(&browse_id).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn comments_page(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<CommentsPage, String> {
+    let ytm = Arc::clone(&state.ytm);
+    state
+        .rt
+        .spawn(async move { ytm.comments(&token).await })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn resolve_youtube_link(
+    state: State<'_, AppState>,
+    input: String,
+) -> Result<Option<ResolvedLink>, String> {
+    let Some(target) = YtmClient::parse_youtube_url(&input) else {
+        return Ok(None);
+    };
+    let ytm = Arc::clone(&state.ytm);
+    let track = if let Some(ref vid) = target.video_id {
+        let v = vid.clone();
+        state
+            .rt
+            .spawn(async move { ytm.resolve_link_track(&v).await })
+            .await
+            .map_err(|e| e.to_string())?
+            .ok()
+    } else {
+        None
+    };
+    Ok(Some(ResolvedLink {
+        track,
+        list_id: target.list_id,
+        start_secs: target.start_secs,
+    }))
+}
+
 #[tauri::command]
 fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
     let current = window.is_fullscreen().map_err(|e| e.to_string())?;
@@ -877,6 +965,11 @@ pub fn run() {
             remove_from_history,
             rate_song,
             subscribe_channel,
+            watch_next,
+            ytm_lyrics,
+            related_page,
+            comments_page,
+            resolve_youtube_link,
             toggle_fullscreen,
             fetch_thumbnail_data_url,
             search,

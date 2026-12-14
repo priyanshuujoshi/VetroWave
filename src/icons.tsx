@@ -69,7 +69,7 @@ export function ExploreIcon() {
 export function PlayIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M7.5 4.8c0-.9 1-1.45 1.78-.98l10.8 6.45a1.15 1.15 0 0 1 0 1.96l-10.8 6.45c-.78.47-1.78-.08-1.78-.98V4.8z" />
+      <path d="M8.2 5.1c-.9-.56-2.05.08-2.05 1.15v11.5c0 1.07 1.15 1.71 2.05 1.15l9.48-5.75a1.34 1.34 0 0 0 0-2.3L8.2 5.1z" />
     </svg>
   );
 }
@@ -77,8 +77,8 @@ export function PlayIcon({ size = 16 }: { size?: number }) {
 export function PauseIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <rect x="6.5" y="4.5" width="4" height="15" rx="1.4" />
-      <rect x="13.5" y="4.5" width="4" height="15" rx="1.4" />
+      <rect x="6.5" y="4.8" width="4.1" height="14.4" rx="1.65" />
+      <rect x="13.4" y="4.8" width="4.1" height="14.4" rx="1.65" />
     </svg>
   );
 }
@@ -86,8 +86,8 @@ export function PauseIcon({ size = 16 }: { size?: number }) {
 export function PrevIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <rect x="4" y="5" width="2.4" height="14" rx="1.1" />
-      <path d="M19 5.6c0-.8-.88-1.28-1.56-.85l-9.2 5.9a1 1 0 0 0 0 1.7l9.2 5.9c.68.43 1.56-.05 1.56-.85V5.6z" />
+      <path d="M11.6 7.05c0-.83-.92-1.33-1.62-.88L3.45 10.4a1.9 1.9 0 0 0 0 3.2l6.53 4.23c.7.45 1.62-.05 1.62-.88V7.05z" />
+      <path d="M20.6 7.05c0-.83-.92-1.33-1.62-.88l-6.53 4.23a1.9 1.9 0 0 0 0 3.2l6.53 4.23c.7.45 1.62-.05 1.62-.88V7.05z" />
     </svg>
   );
 }
@@ -95,8 +95,41 @@ export function PrevIcon({ size = 16 }: { size?: number }) {
 export function NextIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <rect x="17.6" y="5" width="2.4" height="14" rx="1.1" />
-      <path d="M5 5.6c0-.8.88-1.28 1.56-.85l9.2 5.9a1 1 0 0 1 0 1.7l-9.2 5.9C5.88 18.68 5 18.2 5 17.4V5.6z" />
+      <path d="M3.4 7.05c0-.83.92-1.33 1.62-.88l6.53 4.23a1.9 1.9 0 0 1 0 3.2l-6.53 4.23c-.7.45-1.62-.05-1.62-.88V7.05z" />
+      <path d="M12.4 7.05c0-.83.92-1.33 1.62-.88l6.53 4.23a1.9 1.9 0 0 1 0 3.2l-6.53 4.23c-.7.45-1.62-.05-1.62-.88V7.05z" />
+    </svg>
+  );
+}
+
+export function LyricsIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 12c0 4.4-4 8-9 8a9.8 9.8 0 0 1-4.3-.98L3 20.5l1.4-3.7A7.4 7.4 0 0 1 3 12c0-4.4 4-8 9-8s9 3.6 9 8z" />
+      <line x1="8" y1="10" x2="15" y2="10" />
+      <line x1="8" y1="13.8" x2="12.5" y2="13.8" />
+    </svg>
+  );
+}
+
+export function ShuffleIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="16 3 21 3 21 8" />
+      <line x1="4" y1="20" x2="21" y2="3" />
+      <polyline points="21 16 21 21 16 21" />
+      <line x1="15" y1="15" x2="21" y2="21" />
+      <line x1="4" y1="4" x2="9" y2="9" />
+    </svg>
+  );
+}
+
+export function RepeatIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="17 1 21 5 17 9" />
+      <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+      <polyline points="7 23 3 19 7 15" />
+      <path d="M21 13v2a4 4 0 0 1-4 4H3" />
     </svg>
   );
 }

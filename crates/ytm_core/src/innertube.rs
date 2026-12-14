@@ -11,9 +11,10 @@ use tokio::sync::Mutex;
 use crate::challenge::ChallengeSolver;
 use crate::error::YtmError;
 use crate::models::{
-    AccountInfo, AccountList, ArtistPage, BrowsePage, ClientProfile, CollectionPage,
-    HistorySection, HomePage, LibraryPage, LibrarySection, LibrarySort, MoodChip, PlaylistCard,
-    Rating, RequestContext, SearchFilter, SearchResults, SearchSuggestions, Track, WebConfig,
+    AccountInfo, AccountList, ArtistPage, BrowsePage, ClientProfile, CollectionPage, CommentsPage,
+    HistorySection, HomePage, LibraryPage, LibrarySection, LibrarySort, Lyrics, MoodChip,
+    PlaylistCard, Rating, RelatedPage, RequestContext, SearchFilter, SearchResults,
+    SearchSuggestions, Track, WatchNext, WebConfig, YouTubeLinkTarget,
 };
 use crate::pages;
 use crate::session::YouTubeSession;
@@ -456,6 +457,149 @@ impl YtmClient {
         Ok(())
     }
 
+    pub async fn watch_next(&self, video_id: &str) -> Result<WatchNext, YtmError> {
+        let mut body = Map::new();
+        body.insert("videoId".into(), Value::String(video_id.to_string()));
+        body.insert("isAudioOnly".into(), Value::Bool(true));
+        let resp = self
+            .call("next", body, &ClientProfile::web_remix())
+            .await?;
+        Ok(pages::watch_next(&resp))
+    }
+
+    pub async fn ytm_lyrics(&self, browse_id: &str) -> Result<Option<Lyrics>, YtmError> {
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String(browse_id.to_string()));
+        let web = self.web_config().await;
+        let req = Self::inner_tube_request(
+            "browse",
+            body.clone(),
+            &ClientProfile::android_music(),
+            &web,
+            &self.context,
+        );
+        if let Ok(android_resp) = self.send_json(req).await {
+            if let Some(timed) = pages::timed_lyrics(&android_resp) {
+                return Ok(Some(timed));
+            }
+        }
+        let web_resp = self.call("browse", body, &ClientProfile::web_remix()).await?;
+        Ok(pages::lyrics(&web_resp))
+    }
+
+    pub async fn related(&self, browse_id: &str) -> Result<RelatedPage, YtmError> {
+        let mut body = Map::new();
+        body.insert("browseId".into(), Value::String(browse_id.to_string()));
+        let resp = self
+            .call("browse", body, &ClientProfile::web_remix())
+            .await?;
+        Ok(pages::related(&resp))
+    }
+
+    pub async fn comments(&self, token: &str) -> Result<CommentsPage, YtmError> {
+        let mut body = Map::new();
+        body.insert("continuation".into(), Value::String(token.to_string()));
+        let resp = self
+            .call("next", body, &ClientProfile::web_remix())
+            .await?;
+        Ok(pages::comments(&resp))
+    }
+
+    pub async fn resolve_link_track(&self, video_id: &str) -> Result<Track, YtmError> {
+        let mut body = Map::new();
+        body.insert("videoId".into(), Value::String(video_id.to_string()));
+        let web = self.web_config().await;
+        let req = Self::inner_tube_request(
+            "player",
+            body,
+            &ClientProfile::vision_os(),
+            &web,
+            &self.context,
+        );
+        let resp = self.send_json(req).await?;
+        let details = &resp["videoDetails"];
+        let title = details["title"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| YtmError::Unplayable("Track metadata unavailable".into()))?
+            .to_string();
+        let author = details["author"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(|name| {
+                vec![crate::models::BrowseLink {
+                    name: name.to_string(),
+                    browse_id: details["channelId"].as_str().map(str::to_string),
+                }]
+            })
+            .unwrap_or_default();
+        let duration = details["lengthSeconds"]
+            .as_str()
+            .and_then(|s| s.parse::<f64>().ok());
+        let thumbnails = pages::thumbnail_list(&details["thumbnail"]["thumbnails"]);
+        Ok(Track {
+            video_id: video_id.to_string(),
+            title,
+            artists: author,
+            album: None,
+            duration,
+            thumbnails,
+            is_explicit: false,
+            is_video: false,
+            set_video_id: None,
+            note: None,
+            plays: None,
+        })
+    }
+
+    pub fn parse_youtube_url(input: &str) -> Option<YouTubeLinkTarget> {
+        let parsed = url::Url::parse(input.trim()).ok()?;
+        let host = parsed.host_str()?.to_lowercase();
+        let is_yt = host == "youtu.be"
+            || host == "youtube.com"
+            || host.ends_with(".youtube.com");
+        if !is_yt {
+            return None;
+        }
+        let mut video_id: Option<String> = None;
+        let mut list_id: Option<String> = None;
+        let mut start_secs: Option<f64> = None;
+
+        if host == "youtu.be" {
+            if let Some(seg) = parsed.path_segments().and_then(|mut s| s.next()) {
+                if !seg.is_empty() {
+                    video_id = Some(seg.to_string());
+                }
+            }
+        } else if let Some(path_v) = parsed.path().strip_prefix("/shorts/") {
+            let seg = path_v.split('/').next().unwrap_or("");
+            if !seg.is_empty() {
+                video_id = Some(seg.to_string());
+            }
+        }
+
+        for (k, v) in parsed.query_pairs() {
+            if k == "v" && !v.is_empty() && video_id.is_none() {
+                video_id = Some(v.into_owned());
+            } else if k == "list" && !v.is_empty() {
+                list_id = Some(v.into_owned());
+            } else if (k == "t" || k == "start") && start_secs.is_none() {
+                let raw = v.trim_end_matches('s');
+                if let Ok(sec) = raw.parse::<f64>() {
+                    start_secs = Some(sec);
+                }
+            }
+        }
+        if video_id.is_none() && list_id.is_none() {
+            return None;
+        }
+        Some(YouTubeLinkTarget {
+            video_id,
+            list_id,
+            start_secs,
+        })
+    }
+
     pub fn inner_tube_request(
         endpoint: &str,
         mut body: Map<String, Value>,
@@ -732,5 +876,20 @@ mod tests {
         let client = YtmClient::default();
         assert!(client.fetch_image_data_url("http://example.com/a.jpg").await.is_err());
         assert!(client.fetch_image_data_url("not-a-url").await.is_err());
+    }
+
+    #[test]
+    fn parses_youtube_urls_and_timestamps() {
+        let short = YtmClient::parse_youtube_url("https://youtu.be/dQw4w9WgXcQ?t=47s")
+            .expect("youtu.be");
+        assert_eq!(short.video_id.as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(short.start_secs, Some(47.0));
+
+        let music = YtmClient::parse_youtube_url("https://music.youtube.com/watch?v=abc123&list=PLxyz")
+            .expect("music link");
+        assert_eq!(music.video_id.as_deref(), Some("abc123"));
+        assert_eq!(music.list_id.as_deref(), Some("PLxyz"));
+
+        assert!(YtmClient::parse_youtube_url("not a link").is_none());
     }
 }

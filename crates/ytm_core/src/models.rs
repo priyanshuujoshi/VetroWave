@@ -317,6 +317,66 @@ pub enum PlaylistPrivacy {
     Private,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchNext {
+    pub lyrics_id: Option<String>,
+    pub related_id: Option<String>,
+    pub comments_token: Option<String>,
+    pub queue: Vec<Track>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsLine {
+    pub text: String,
+    pub start: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lyrics {
+    pub lines: Vec<LyricsLine>,
+    pub source: Option<String>,
+    pub is_synced: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedPage {
+    pub shelves: Vec<Shelf>,
+    pub about: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentItem {
+    pub id: String,
+    pub author: String,
+    pub author_photo: Option<String>,
+    pub text: String,
+    pub published: Option<String>,
+    pub likes: Option<String>,
+    pub reply_count: Option<String>,
+    pub is_hearted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentsPage {
+    pub count: Option<String>,
+    pub comments: Vec<CommentItem>,
+    pub continuation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeLinkTarget {
+    pub video_id: Option<String>,
+    pub list_id: Option<String>,
+    pub start_secs: Option<f64>,
+}
+
 impl ResolvedStream {
     pub fn codec_label(&self) -> &'static str {
         if self.is_hls {

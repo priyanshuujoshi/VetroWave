@@ -12,6 +12,7 @@ import {
   HeartIcon,
   HistoryIcon,
   HomeIcon,
+  LyricsIcon,
   MusicNoteIcon,
   NextIcon,
   PaletteIcon,
@@ -19,7 +20,9 @@ import {
   PlayIcon,
   PlaylistIcon,
   PrevIcon,
+  RepeatIcon,
   SearchIcon,
+  ShuffleIcon,
   SidebarIcon,
   ThumbDownIcon,
   ThumbUpIcon,
@@ -35,6 +38,7 @@ import {
   loadThemeSettings,
   saveThemeSettings,
   THEME_PRESETS,
+  type GlassMode,
   type ThemePalette,
   type ThemePresetId,
   type ThemeSettings,
@@ -44,14 +48,18 @@ import type {
   AuthState,
   BrowsePage,
   CollectionPage,
+  CommentsPage,
   HistorySection,
   HomePage,
   LibraryPage,
   LibrarySection,
   LibrarySort,
+  Lyrics,
   PlaybackSnapshot,
   PlaylistCard,
   Rating,
+  RelatedPage,
+  ResolvedLink,
   SearchFilter,
   SearchResults,
   SearchSuggestions,
@@ -59,6 +67,7 @@ import type {
   ShelfItem,
   Thumbnail,
   Track,
+  WatchNext,
 } from "./types";
 
 type Route =
@@ -162,14 +171,24 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 860);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
-  const [nowPlayingTab, setNowPlayingTab] = useState<"upNext" | "info">("upNext");
+  const [nowPlayingTab, setNowPlayingTab] = useState<
+    "upNext" | "lyrics" | "comments" | "related"
+  >("upNext");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
   const [themePopoverOpen, setThemePopoverOpen] = useState(false);
 
   const [themeSettings, setThemeSettings] = useState<ThemeSettings>(loadThemeSettings);
   const [albumPalette, setAlbumPalette] = useState<ThemePalette | null>(null);
-  const [isScrolled, setIsScrolled] = useState(false);
+  const [scrollY, setScrollY] = useState(0);
+
+  const [watchNext, setWatchNext] = useState<WatchNext | null>(null);
+  const [lyricsData, setLyricsData] = useState<Lyrics | null>(null);
+  const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [commentsData, setCommentsData] = useState<CommentsPage | null>(null);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [relatedData, setRelatedData] = useState<RelatedPage | null>(null);
+  const [relatedLoading, setRelatedLoading] = useState(false);
 
   const [homePage, setHomePage] = useState<HomePage | null>(null);
   const [activeChip, setActiveChip] = useState<string | null>(null);
@@ -226,7 +245,7 @@ export default function App() {
       setHistoryIdx((i) => i + 1);
       setNowPlayingOpen(false);
       setShowSuggestions(false);
-      setIsScrolled(false);
+      setScrollY(0);
       if (scrollViewRef.current) {
         scrollViewRef.current.scrollTop = 0;
       }
@@ -780,15 +799,108 @@ export default function App() {
     );
   }, [themeSettings, albumPalette]);
 
+  // Load WatchNext tabs (Up Next, Lyrics ID, Comments token, Related ID) when current track changes
+  useEffect(() => {
+    const vid = player.currentTrack?.videoId;
+    setWatchNext(null);
+    setLyricsData(null);
+    setCommentsData(null);
+    setRelatedData(null);
+    if (!vid) return;
+    let cancelled = false;
+    invoke<WatchNext>("watch_next", { videoId: vid })
+      .then((wn) => {
+        if (!cancelled) setWatchNext(wn);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [player.currentTrack?.videoId]);
+
+  useEffect(() => {
+    if (!nowPlayingOpen || nowPlayingTab !== "lyrics" || !watchNext?.lyricsId || lyricsData) {
+      return;
+    }
+    let cancelled = false;
+    setLyricsLoading(true);
+    invoke<Lyrics | null>("ytm_lyrics", { browseId: watchNext.lyricsId })
+      .then((res) => {
+        if (!cancelled) setLyricsData(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLyricsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nowPlayingOpen, nowPlayingTab, watchNext?.lyricsId, lyricsData]);
+
+  useEffect(() => {
+    if (
+      !nowPlayingOpen ||
+      nowPlayingTab !== "comments" ||
+      !watchNext?.commentsToken ||
+      commentsData
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setCommentsLoading(true);
+    invoke<CommentsPage>("comments_page", { token: watchNext.commentsToken })
+      .then((res) => {
+        if (!cancelled) setCommentsData(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCommentsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nowPlayingOpen, nowPlayingTab, watchNext?.commentsToken, commentsData]);
+
+  useEffect(() => {
+    if (!nowPlayingOpen || nowPlayingTab !== "related" || !watchNext?.relatedId || relatedData) {
+      return;
+    }
+    let cancelled = false;
+    setRelatedLoading(true);
+    invoke<RelatedPage>("related_page", { browseId: watchNext.relatedId })
+      .then((res) => {
+        if (!cancelled) setRelatedData(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRelatedLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nowPlayingOpen, nowPlayingTab, watchNext?.relatedId, relatedData]);
+
   const rootThemeStyle = useMemo(() => {
     const p = hexToRgb(effectivePalette.primary);
     const s = hexToRgb(effectivePalette.secondary);
     const d = hexToRgb(effectivePalette.deep);
     const isLight = effectivePalette.mode === "light";
+    const glassMode: GlassMode =
+      themeSettings.liquidGlass === false
+        ? "off"
+        : themeSettings.glassMode ?? "frosted";
     const clarity = themeSettings.glassClarity / 100;
-    const opacity = (themeSettings.glassOpacity ?? 25) / 100;
-    const blurPx = Math.round(24 - clarity * 19); // 24px frosted -> 5px crystal-clear iOS 26 Liquid Glass
-    const tintAlpha = (isLight ? 0.22 + opacity * 0.42 : 0.01 + opacity * 0.22).toFixed(3);
+    const opacity = (themeSettings.glassOpacity ?? 28) / 100;
+    const blurPx =
+      glassMode === "off"
+        ? 0
+        : glassMode === "clear"
+        ? Math.max(8, Math.round(16 - clarity * 6))
+        : Math.round(36 - clarity * 8);
+    const tintAlpha =
+      glassMode === "clear"
+        ? (isLight ? 0.14 + opacity * 0.28 : opacity * 0.16).toFixed(3)
+        : (isLight ? 0.34 + opacity * 0.42 : 0.18 + opacity * 0.32).toFixed(3);
     return {
       "--theme-primary": effectivePalette.primary,
       "--theme-secondary": effectivePalette.secondary,
@@ -799,7 +911,37 @@ export default function App() {
       "--glass-blur": `${blurPx}px`,
       "--glass-tint-alpha": tintAlpha,
     } as React.CSSProperties;
-  }, [effectivePalette, themeSettings.glassClarity, themeSettings.glassOpacity]);
+  }, [
+    effectivePalette,
+    themeSettings.glassClarity,
+    themeSettings.glassOpacity,
+    themeSettings.glassMode,
+    themeSettings.liquidGlass,
+  ]);
+
+  const activePlayerStyle: "toolbar" | "floating" | "sidebar" = useMemo(() => {
+    const pref = themeSettings.playerStyle ?? "auto";
+    if (pref !== "auto") return pref;
+    if (scrollY >= 260) {
+      return sidebarOpen ? "sidebar" : "floating";
+    }
+    if (scrollY >= 80) {
+      return "floating";
+    }
+    return "toolbar";
+  }, [themeSettings.playerStyle, scrollY, sidebarOpen]);
+
+  const activeLyricsIdx = useMemo(() => {
+    if (!lyricsData?.isSynced) return -1;
+    let found = -1;
+    for (let i = 0; i < lyricsData.lines.length; i++) {
+      const start = lyricsData.lines[i].start;
+      if (start != null && start <= (scrubbingSecs ?? player.positionSecs)) {
+        found = i;
+      }
+    }
+    return found;
+  }, [lyricsData, scrubbingSecs, player.positionSecs]);
 
   const selectPreset = (id: ThemePresetId) => {
     const preset = THEME_PRESETS.find((p) => p.id === id);
@@ -1057,11 +1199,14 @@ export default function App() {
     );
   };
 
+  const activeGlassMode: GlassMode =
+    themeSettings.liquidGlass === false ? "off" : themeSettings.glassMode ?? "frosted";
+
   return (
     <div
       className="app-root"
       data-theme-mode={effectivePalette.mode}
-      data-glass={themeSettings.liquidGlass === false ? "off" : "on"}
+      data-glass={activeGlassMode}
       style={rootThemeStyle}
     >
       <div className="wallpaper-rays" />
@@ -1081,11 +1226,32 @@ export default function App() {
             <div className="search-wrap" ref={searchBoxRef}>
               <form
                 className="sidebar-search"
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  if (query.trim()) {
-                    navigate({ kind: "search", query: query.trim(), filter });
+                  const trimmed = query.trim();
+                  if (!trimmed) return;
+                  if (trimmed.includes("youtube.com") || trimmed.includes("youtu.be")) {
+                    try {
+                      const link = await invoke<ResolvedLink | null>("resolve_youtube_link", {
+                        input: trimmed,
+                      });
+                      if (link?.track) {
+                        await playTrack(link.track, [link.track], "YouTube link");
+                        if (link.startSecs && link.startSecs > 0) {
+                          window.setTimeout(() => commitSeek(link.startSecs!), 600);
+                        }
+                        setShowSuggestions(false);
+                        return;
+                      }
+                      if (link?.listId) {
+                        navigate({ kind: "collection", browseId: link.listId });
+                        return;
+                      }
+                    } catch {
+                      // fall through to search
+                    }
                   }
+                  navigate({ kind: "search", query: trimmed, filter });
                 }}
               >
                 <SearchIcon />
@@ -1273,8 +1439,7 @@ export default function App() {
               </div>
             )}
 
-            {(themeSettings.playerStyle ?? "toolbar") === "sidebar" && (
-              <div className="card-player g-surface">
+            <div className={`card-player p-side ${activePlayerStyle === "sidebar" ? "is-visible" : ""}`}>
                 <div className="card-player-top">
                   <button
                     type="button"
@@ -1358,6 +1523,18 @@ export default function App() {
                     className="icon-btn"
                     disabled={!player.currentTrack}
                     onClick={() => {
+                      setNowPlayingTab("lyrics");
+                      setNowPlayingOpen(true);
+                    }}
+                    title="Lyrics"
+                  >
+                    <LyricsIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!player.currentTrack}
+                    onClick={() => {
                       setNowPlayingTab("upNext");
                       setNowPlayingOpen(true);
                     }}
@@ -1386,7 +1563,6 @@ export default function App() {
                   </button>
                 </div>
               </div>
-            )}
 
             <div className="sidebar-footer">
               <span className="status-pill">
@@ -1400,11 +1576,8 @@ export default function App() {
           </aside>
 
         {/* Main Content Area with Floating Glass Top Bar */}
-        <div
-          className={`main-column player-mode-${themeSettings.playerStyle ?? "toolbar"} ${
-            isScrolled ? "is-scrolled" : ""
-          }`}
-        >
+        <div className={`main-column player-mode-${activePlayerStyle}`}>
+          <div className="topblur" />
           <header className="floating-topbar">
             <div className="toolbar-left">
               <button
@@ -1437,9 +1610,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* Apple-style Clear Liquid Glass Clustered Player Bar */}
-            {(themeSettings.playerStyle ?? "toolbar") === "toolbar" && (
-            <div className={`player-cluster ${isScrolled ? "docked-away" : ""}`}>
+            {/* Apple-style Clear / Frosted Liquid Glass Clustered Player Bar */}
+            <div className={`player-cluster p-toolbar ${activePlayerStyle === "toolbar" ? "is-visible" : "docked-away"}`}>
               <div className="glass-capsule cluster-transport">
                 <button
                   type="button"
@@ -1546,6 +1718,18 @@ export default function App() {
                   className="icon-btn"
                   disabled={!player.currentTrack}
                   onClick={() => {
+                    setNowPlayingTab("lyrics");
+                    setNowPlayingOpen(true);
+                  }}
+                  title="Lyrics"
+                >
+                  <LyricsIcon />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!player.currentTrack}
+                  onClick={() => {
                     setNowPlayingTab("upNext");
                     setNowPlayingOpen(true);
                   }}
@@ -1595,7 +1779,6 @@ export default function App() {
                 )}
               </div>
             </div>
-            )}
 
             <div className="toolbar-right">
               <div className="theme-box" ref={themeBoxRef}>
@@ -1622,11 +1805,12 @@ export default function App() {
                     </div>
 
                     <div className="theme-section-label">Player Style</div>
-                    <div className="player-style-pills">
+                    <div className="player-style-pills player-style-4">
                       {(
                         [
+                          { id: "auto", label: "Auto" },
                           { id: "toolbar", label: "Toolbar" },
-                          { id: "floating", label: "Floating bar" },
+                          { id: "floating", label: "Floating" },
                           { id: "sidebar", label: "Sidebar" },
                         ] as const
                       ).map((opt) => (
@@ -1634,7 +1818,7 @@ export default function App() {
                           key={opt.id}
                           type="button"
                           className={`theme-mode-pill ${
-                            (themeSettings.playerStyle ?? "toolbar") === opt.id ? "active" : ""
+                            (themeSettings.playerStyle ?? "auto") === opt.id ? "active" : ""
                           }`}
                           onClick={() =>
                             setThemeSettings((prev) => ({ ...prev, playerStyle: opt.id }))
@@ -1645,29 +1829,30 @@ export default function App() {
                       ))}
                     </div>
 
-                    <div className="theme-toggle-row">
-                      <div>
-                        <div className="theme-toggle-title">Liquid Glass</div>
-                        <div className="theme-toggle-sub">
-                          3D translucent blur &amp; specular rim
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={themeSettings.liquidGlass !== false}
-                        className={`glass-switch ${
-                          themeSettings.liquidGlass !== false ? "on" : ""
-                        }`}
-                        onClick={() =>
-                          setThemeSettings((prev) => ({
-                            ...prev,
-                            liquidGlass: prev.liquidGlass === false,
-                          }))
-                        }
-                      >
-                        <span className="glass-switch-knob" />
-                      </button>
+                    <div className="theme-section-label">Glass Finish</div>
+                    <div className="player-style-pills">
+                      {(
+                        [
+                          { id: "clear", label: "Clear Glass" },
+                          { id: "frosted", label: "Frosted" },
+                          { id: "off", label: "Solid" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`theme-mode-pill ${activeGlassMode === opt.id ? "active" : ""}`}
+                          onClick={() =>
+                            setThemeSettings((prev) => ({
+                              ...prev,
+                              glassMode: opt.id,
+                              liquidGlass: opt.id !== "off",
+                            }))
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
 
                     <div className="theme-toggle-row">
@@ -1958,8 +2143,7 @@ export default function App() {
             ref={scrollViewRef}
             className="scroll-view"
             onScroll={(e) => {
-              const top = (e.currentTarget as HTMLElement).scrollTop;
-              setIsScrolled(top > 120);
+              setScrollY((e.currentTarget as HTMLElement).scrollTop);
             }}
           >
             {pageError && <div className="error-banner">{pageError}</div>}
@@ -2179,61 +2363,70 @@ export default function App() {
                 )}
                 {artistPage && (
                   <>
-                    <div className="collection-hero">
-                      <div className="hero-art round">
-                        {bestThumb(
-                          artistPage.portrait.length > 0
-                            ? artistPage.portrait
-                            : artistPage.banner
-                        ) && (
-                          <img
-                            src={bestThumb(
-                              artistPage.portrait.length > 0
-                                ? artistPage.portrait
-                                : artistPage.banner
-                            )}
-                            alt=""
-                          />
-                        )}
-                      </div>
-                      <div className="hero-meta">
-                        <div className="hero-sub">
-                          {artistPage.isChannel ? "Channel" : "Artist"}
+                    <div className="artist-banner-hero">
+                      {bestThumb(artistPage.banner) && (
+                        <div
+                          className="artist-banner-img"
+                          style={{ backgroundImage: `url(${bestThumb(artistPage.banner)})` }}
+                        />
+                      )}
+                      <div className="artist-banner-scrim" />
+                      <div className="artist-banner-inner">
+                        <div className="hero-art hero-art-artist round">
+                          {bestThumb(
+                            artistPage.portrait.length > 0
+                              ? artistPage.portrait
+                              : artistPage.banner
+                          ) && (
+                            <img
+                              src={bestThumb(
+                                artistPage.portrait.length > 0
+                                  ? artistPage.portrait
+                                  : artistPage.banner
+                              )}
+                              alt=""
+                            />
+                          )}
                         </div>
-                        <h1 className="page-title">{artistPage.name}</h1>
-                        {artistPage.audience && (
-                          <div className="hero-summary">{artistPage.audience}</div>
-                        )}
-                        {(artistPage.songsPlaylist || artistPage.channelId) && (
-                          <div className="hero-actions hero-actions-row">
-                            {artistPage.songsPlaylist && (
-                              <button
-                                type="button"
-                                className="coral-pill"
-                                onClick={() =>
-                                  navigate({
-                                    kind: "collection",
-                                    browseId: artistPage.songsPlaylist!,
-                                  })
-                                }
-                              >
-                                <PlayIcon size={13} />
-                                <span>All songs</span>
-                              </button>
-                            )}
-                            {artistPage.channelId && (
-                              <button
-                                type="button"
-                                className="glass-pill-sm"
-                                onClick={() => handleSubscribe(artistPage.channelId!)}
-                              >
-                                {subscribedChannels[artistPage.channelId]
-                                  ? "Subscribed"
-                                  : "Subscribe"}
-                              </button>
-                            )}
+                        <div className="hero-meta">
+                          <div className="hero-sub">
+                            {artistPage.isChannel ? "Channel" : "Artist"}
                           </div>
-                        )}
+                          <h1 className="page-title">{artistPage.name}</h1>
+                          {artistPage.audience && (
+                            <div className="hero-summary">{artistPage.audience}</div>
+                          )}
+                          {(artistPage.songsPlaylist || artistPage.channelId) && (
+                            <div className="hero-actions hero-actions-row">
+                              {artistPage.songsPlaylist && (
+                                <button
+                                  type="button"
+                                  className="coral-pill"
+                                  onClick={() =>
+                                    navigate({
+                                      kind: "collection",
+                                      browseId: artistPage.songsPlaylist!,
+                                    })
+                                  }
+                                >
+                                  <PlayIcon size={13} />
+                                  <span>Play</span>
+                                </button>
+                              )}
+                              {artistPage.channelId && (
+                                <button
+                                  type="button"
+                                  className="glass-pill-sm"
+                                  onClick={() => handleSubscribe(artistPage.channelId!)}
+                                >
+                                  {subscribedChannels[artistPage.channelId]
+                                    ? "Subscribed"
+                                    : "Subscribe"}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                     {artistPage.shelves.map((s, i) => renderShelf(s, i, false))}
@@ -2405,222 +2598,168 @@ export default function App() {
             )}
           </main>
 
-          {/* Bottom-Left Scroll Dock (Top bar gracefully docks to bottom-left while scrolling) */}
-          {(themeSettings.playerStyle ?? "toolbar") === "toolbar" &&
-            isScrolled &&
-            player.currentTrack && (
-              <div className="bottom-left-dock glass-capsule">
-                {activeArtwork && (
-                  <span
-                    className="capsule-art-glow"
-                    style={{ backgroundImage: `url(${activeArtwork})` }}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="dock-main-btn"
-                  onClick={() => setNowPlayingOpen(true)}
-                  title="Open Now Playing"
-                >
-                  {activeArtwork ? (
-                    <img className="dock-art" src={activeArtwork} alt="" />
-                  ) : (
-                    <div className="dock-art placeholder">
-                      <MusicNoteIcon />
-                    </div>
-                  )}
-                  <div className="dock-meta">
-                    <div className="dock-title">{player.currentTrack.title}</div>
-                    <div className="dock-sub">{artistLine(player.currentTrack)}</div>
-                  </div>
-                </button>
-                <div className="dock-controls">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={() => stepTrack(-1)}
-                    title="Previous"
-                  >
-                    <PrevIcon size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="dock-play-btn"
-                    onClick={togglePlay}
-                    title="Play / Pause"
-                  >
-                    {player.isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={() => stepTrack(1)}
-                    title="Next"
-                  >
-                    <NextIcon size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={() => {
-                      scrollViewRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    title="Back to top bar"
-                  >
-                    <ChevronUpIcon />
-                  </button>
-                </div>
-                <div className="dock-progress-track">
-                  <div
-                    className="capsule-progress-fill"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
+          {/* Bottom Floating Bar Mode (morphs smoothly here first on scroll, or when pinned to Floating bar) */}
+          <div className={`bottom-player-bar glass-capsule p-bar ${activePlayerStyle === "floating" ? "is-visible" : ""}`}>
+            {activeArtwork && (
+              <span
+                className="capsule-art-glow"
+                style={{ backgroundImage: `url(${activeArtwork})` }}
+              />
             )}
-
-          {/* Bottom Floating Bar Mode (ytms Floating bar style) */}
-          {(themeSettings.playerStyle ?? "toolbar") === "floating" && (
-            <div className="bottom-player-bar glass-capsule">
-              {activeArtwork && (
-                <span
-                  className="capsule-art-glow"
-                  style={{ backgroundImage: `url(${activeArtwork})` }}
-                />
-              )}
-              <div className="floating-bar-left">
-                <button
-                  type="button"
-                  className="dock-main-btn"
-                  onClick={() => player.currentTrack && setNowPlayingOpen(true)}
-                >
-                  {activeArtwork ? (
-                    <img className="dock-art" src={activeArtwork} alt="" />
-                  ) : (
-                    <div className="dock-art placeholder">
-                      <MusicNoteIcon />
-                    </div>
-                  )}
-                  <div className="dock-meta">
-                    <div className="dock-title">
-                      {player.currentTrack ? player.currentTrack.title : "Not Playing"}
-                    </div>
-                    <div className="dock-sub">
-                      {player.currentTrack ? artistLine(player.currentTrack) : "Pick a song"}
-                    </div>
+            <div className="floating-bar-left">
+              <button
+                type="button"
+                className="dock-main-btn"
+                onClick={() => player.currentTrack && setNowPlayingOpen(true)}
+              >
+                {activeArtwork ? (
+                  <img className="dock-art" src={activeArtwork} alt="" />
+                ) : (
+                  <div className="dock-art placeholder">
+                    <MusicNoteIcon />
                   </div>
-                </button>
-                {player.currentTrack && (
-                  <button
-                    type="button"
-                    className={`icon-btn cluster-like-btn ${
-                      ratings[player.currentTrack.videoId] === "like" ? "liked-active" : ""
-                    }`}
-                    onClick={() => handleRate(player.currentTrack!.videoId, "like")}
-                    title="Like song"
-                  >
-                    <ThumbUpIcon
-                      filled={ratings[player.currentTrack.videoId] === "like"}
-                      size={14}
-                    />
-                  </button>
                 )}
-              </div>
-
-              <div className="floating-bar-center">
-                <div className="floating-bar-btns">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    disabled={!player.currentTrack}
-                    onClick={() => stepTrack(-1)}
-                    title="Previous"
-                  >
-                    <PrevIcon size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="dock-play-btn"
-                    disabled={!player.currentTrack}
-                    onClick={togglePlay}
-                    title="Play / Pause"
-                  >
-                    {player.isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    disabled={!player.currentTrack}
-                    onClick={() => stepTrack(1)}
-                    title="Next"
-                  >
-                    <NextIcon size={14} />
-                  </button>
-                </div>
-                <div className="floating-bar-scrub">
-                  <span>{formatTime(displayPosition)}</span>
-                  <div className="np-seek-wrap">
-                    <div className="np-seek-fill" style={{ width: `${progressPct}%` }} />
-                    <input
-                      type="range"
-                      className="np-seek-slider"
-                      min={0}
-                      max={maxDuration}
-                      step={0.25}
-                      disabled={player.durationSecs <= 0}
-                      value={Math.min(displayPosition, maxDuration)}
-                      onChange={(e) => setScrubbingSecs(Number(e.target.value))}
-                      onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-                    />
+                <div className="dock-meta">
+                  <div className="dock-title">
+                    {player.currentTrack ? player.currentTrack.title : "Not Playing"}
                   </div>
-                  <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
+                  <div className="dock-sub">
+                    {player.currentTrack ? artistLine(player.currentTrack) : "Pick a song"}
+                  </div>
                 </div>
-              </div>
+              </button>
+              {player.currentTrack && (
+                <button
+                  type="button"
+                  className={`icon-btn cluster-like-btn ${
+                    ratings[player.currentTrack.videoId] === "like" ? "liked-active" : ""
+                  }`}
+                  onClick={() => handleRate(player.currentTrack!.videoId, "like")}
+                  title="Like song"
+                >
+                  <ThumbUpIcon
+                    filled={ratings[player.currentTrack.videoId] === "like"}
+                    size={14}
+                  />
+                </button>
+              )}
+            </div>
 
-              <div className="floating-bar-right">
+            <div className="floating-bar-center">
+              <div className="floating-bar-btns">
                 <button
                   type="button"
                   className="icon-btn"
                   disabled={!player.currentTrack}
-                  onClick={() => {
-                    setNowPlayingTab("upNext");
-                    setNowPlayingOpen(true);
-                  }}
-                  title="Up Next"
+                  onClick={() => stepTrack(-1)}
+                  title="Previous"
                 >
-                  <PlaylistIcon />
+                  <PrevIcon size={14} />
                 </button>
                 <button
                   type="button"
-                  className="icon-btn"
-                  onClick={() =>
-                    changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
-                  }
-                  title="Volume"
+                  className="dock-play-btn"
+                  disabled={!player.currentTrack}
+                  onClick={togglePlay}
+                  title="Play / Pause"
                 >
-                  <VolumeIcon muted={player.volume === 0} />
+                  {player.isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
                 </button>
-                <input
-                  type="range"
-                  className="floating-vol-slider"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={player.volume}
-                  onChange={(e) => changeVolume(Number(e.target.value))}
-                />
                 <button
                   type="button"
                   className="icon-btn"
                   disabled={!player.currentTrack}
-                  onClick={() => setNowPlayingOpen(true)}
-                  title="Open Now Playing"
+                  onClick={() => stepTrack(1)}
+                  title="Next"
                 >
-                  <ExpandIcon />
+                  <NextIcon size={14} />
                 </button>
+              </div>
+              <div className="floating-bar-scrub">
+                <span>{formatTime(displayPosition)}</span>
+                <div className="np-seek-wrap">
+                  <div className="np-seek-fill" style={{ width: `${progressPct}%` }} />
+                  <input
+                    type="range"
+                    className="np-seek-slider"
+                    min={0}
+                    max={maxDuration}
+                    step={0.25}
+                    disabled={player.durationSecs <= 0}
+                    value={Math.min(displayPosition, maxDuration)}
+                    onChange={(e) => setScrubbingSecs(Number(e.target.value))}
+                    onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+                  />
+                </div>
+                <span>{formatRemaining(displayPosition, player.durationSecs)}</span>
               </div>
             </div>
-          )}
+
+            <div className="floating-bar-right">
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={!player.currentTrack}
+                onClick={() => {
+                  setNowPlayingTab("lyrics");
+                  setNowPlayingOpen(true);
+                }}
+                title="Lyrics"
+              >
+                <LyricsIcon />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={!player.currentTrack}
+                onClick={() => {
+                  setNowPlayingTab("upNext");
+                  setNowPlayingOpen(true);
+                }}
+                title="Up Next"
+              >
+                <PlaylistIcon />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() =>
+                  changeVolume(player.volume > 0 ? 0 : lastVolumeRef.current || 0.85)
+                }
+                title="Volume"
+              >
+                <VolumeIcon muted={player.volume === 0} />
+              </button>
+              <input
+                type="range"
+                className="floating-vol-slider"
+                min={0}
+                max={1}
+                step={0.01}
+                value={player.volume}
+                onChange={(e) => changeVolume(Number(e.target.value))}
+              />
+              {scrollY >= 80 && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => scrollViewRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
+                  title="Back to top"
+                >
+                  <ChevronUpIcon />
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={!player.currentTrack}
+                onClick={() => setNowPlayingOpen(true)}
+                title="Open Now Playing"
+              >
+                <ExpandIcon />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2653,20 +2792,23 @@ export default function App() {
             </button>
 
             <div className="np-tabs glass-capsule">
-              <button
-                type="button"
-                className={`np-tab ${nowPlayingTab === "upNext" ? "active" : ""}`}
-                onClick={() => setNowPlayingTab("upNext")}
-              >
-                Up Next
-              </button>
-              <button
-                type="button"
-                className={`np-tab ${nowPlayingTab === "info" ? "active" : ""}`}
-                onClick={() => setNowPlayingTab("info")}
-              >
-                Stream Info
-              </button>
+              {(
+                [
+                  { id: "upNext", label: "Up Next" },
+                  { id: "lyrics", label: "Lyrics" },
+                  { id: "comments", label: "Comments" },
+                  { id: "related", label: "Related" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`np-tab ${nowPlayingTab === tab.id ? "active" : ""}`}
+                  onClick={() => setNowPlayingTab(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             <button
@@ -2727,11 +2869,11 @@ export default function App() {
                       type="button"
                       className="glass-circle np-mini-btn"
                       onClick={() =>
-                        setNowPlayingTab((t) => (t === "upNext" ? "info" : "upNext"))
+                        setNowPlayingTab((t) => (t === "lyrics" ? "upNext" : "lyrics"))
                       }
-                      title="Toggle Stream Info"
+                      title="Lyrics"
                     >
-                      <MusicNoteIcon />
+                      <LyricsIcon />
                     </button>
                   </div>
                 </div>
@@ -2767,6 +2909,9 @@ export default function App() {
                 </div>
 
                 <div className="np-controls">
+                  <button type="button" className="np-ctrl-btn np-ctrl-dim" title="Shuffle">
+                    <ShuffleIcon size={16} />
+                  </button>
                   <button
                     type="button"
                     className="np-ctrl-btn"
@@ -2790,6 +2935,9 @@ export default function App() {
                     title="Next"
                   >
                     <NextIcon size={22} />
+                  </button>
+                  <button type="button" className="np-ctrl-btn np-ctrl-dim" title="Repeat">
+                    <RepeatIcon size={16} />
                   </button>
                 </div>
 
@@ -2832,27 +2980,38 @@ export default function App() {
               </div>
             </div>
 
-            <div className="np-right">
-              {nowPlayingTab === "upNext" ? (
+            <div className={`np-right ${nowPlayingTab === "lyrics" ? "lyrics-open" : ""}`}>
+              {nowPlayingTab === "upNext" && (
                 <>
                   <div className="np-panel-head">
                     <span className="np-panel-kicker">Playing from {contextLabel}</span>
                     <h3>Up Next</h3>
                   </div>
                   <div className="np-queue-list">
-                    {contextTracks.length === 0 ? (
+                    {(contextTracks.length > 0 ? contextTracks : watchNext?.queue ?? []).length === 0 ? (
                       <div className="status-text">
                         Play from a shelf, album, or search list to see upcoming tracks.
                       </div>
                     ) : (
-                      contextTracks.map((t) => {
+                      (contextTracks.length > 1
+                        ? contextTracks
+                        : watchNext?.queue && watchNext.queue.length > 0
+                        ? watchNext.queue
+                        : contextTracks
+                      ).map((t) => {
+                        const list =
+                          contextTracks.length > 1
+                            ? contextTracks
+                            : watchNext?.queue && watchNext.queue.length > 0
+                            ? watchNext.queue
+                            : contextTracks;
                         const active = player.currentTrack?.videoId === t.videoId;
                         return (
                           <button
                             key={t.videoId}
                             type="button"
                             className={`np-queue-row ${active ? "active" : ""}`}
-                            onClick={() => playTrack(t, contextTracks, contextLabel)}
+                            onClick={() => playTrack(t, list, contextLabel)}
                           >
                             <div className="np-queue-thumb">
                               {bestThumb(t.thumbnails) ? (
@@ -2865,43 +3024,172 @@ export default function App() {
                               <div className="tile-title">{t.title}</div>
                               <div className="tile-sub">{artistLine(t)}</div>
                             </div>
-                            <span className="np-queue-grip">≡</span>
+                            {active && player.isPlaying ? (
+                              <span className="eq-bars">
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                            ) : (
+                              <span className="np-queue-grip">≡</span>
+                            )}
                           </button>
                         );
                       })
                     )}
                   </div>
                 </>
-              ) : (
-                <div className="np-info-pane">
-                  <h3>Audio &amp; Track Details</h3>
-                  <dl className="np-info-grid">
-                    <div>
-                      <dt>Title</dt>
-                      <dd>{player.currentTrack.title}</dd>
+              )}
+
+              {nowPlayingTab === "lyrics" && (
+                <div className="np-lyrics-pane">
+                  <div className="np-panel-head">
+                    <span className="np-panel-kicker">
+                      {lyricsData?.source ?? "YouTube Music Lyrics"}
+                    </span>
+                    <h3>Lyrics</h3>
+                  </div>
+                  {lyricsLoading ? (
+                    <div className="status-text">Loading lyrics...</div>
+                  ) : !watchNext?.lyricsId ? (
+                    <div className="status-text">
+                      No YouTube Music lyrics available for this song.
                     </div>
-                    <div>
-                      <dt>Artist</dt>
-                      <dd>{artistLine(player.currentTrack)}</dd>
+                  ) : !lyricsData || lyricsData.lines.length === 0 ? (
+                    <div className="status-text">Lyrics unavailable.</div>
+                  ) : (
+                    <div className="np-lyrics-list">
+                      {lyricsData.lines.map((line, i) => {
+                        const isActive = i === activeLyricsIdx;
+                        const isPast = activeLyricsIdx >= 0 && i < activeLyricsIdx;
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            disabled={line.start == null}
+                            className={`np-lyric-line ${isActive ? "active" : ""} ${
+                              isPast ? "past" : ""
+                            }`}
+                            onClick={() => line.start != null && commitSeek(line.start)}
+                          >
+                            {line.text || "♪"}
+                          </button>
+                        );
+                      })}
                     </div>
-                    {player.currentTrack.album && (
-                      <div>
-                        <dt>Album</dt>
-                        <dd>{player.currentTrack.album.name}</dd>
-                      </div>
-                    )}
-                    <div>
-                      <dt>Codec</dt>
-                      <dd>{player.codec ?? (player.isLoading ? "Resolving..." : "Unknown")}</dd>
+                  )}
+                </div>
+              )}
+
+              {nowPlayingTab === "comments" && (
+                <div className="np-comments-pane">
+                  <div className="np-panel-head">
+                    <span className="np-panel-kicker">
+                      {commentsData?.count ?? "Track Discussion"}
+                    </span>
+                    <h3>Comments</h3>
+                  </div>
+                  {commentsLoading && !commentsData ? (
+                    <div className="status-text">Loading comments...</div>
+                  ) : !watchNext?.commentsToken ? (
+                    <div className="status-text">Comments are unavailable for this track.</div>
+                  ) : !commentsData || commentsData.comments.length === 0 ? (
+                    <div className="status-text">No comments found.</div>
+                  ) : (
+                    <div className="np-comments-list">
+                      {commentsData.comments.map((c) => (
+                        <div key={c.id} className="np-comment-card">
+                          <div className="np-comment-head">
+                            {c.authorPhoto && (
+                              <img className="np-comment-avatar" src={c.authorPhoto} alt="" />
+                            )}
+                            <span className="np-comment-author">{c.author}</span>
+                            {c.published && (
+                              <span className="np-comment-time">{c.published}</span>
+                            )}
+                          </div>
+                          <div className="np-comment-body">{c.text}</div>
+                          {(c.likes || c.replyCount || c.isHearted) && (
+                            <div className="np-comment-meta">
+                              {c.likes && <span>👍 {c.likes}</span>}
+                              {c.isHearted && <span>❤️ Artist</span>}
+                              {c.replyCount && <span>{c.replyCount}</span>}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {commentsData.continuation && (
+                        <button
+                          type="button"
+                          className="glass-pill-sm"
+                          disabled={commentsLoading}
+                          onClick={async () => {
+                            if (!commentsData.continuation) return;
+                            setCommentsLoading(true);
+                            try {
+                              const more = await invoke<CommentsPage>("comments_page", {
+                                token: commentsData.continuation,
+                              });
+                              setCommentsData((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      comments: [...prev.comments, ...more.comments],
+                                      continuation: more.continuation,
+                                    }
+                                  : more
+                              );
+                            } finally {
+                              setCommentsLoading(false);
+                            }
+                          }}
+                        >
+                          {commentsLoading ? "Loading..." : "Load more comments"}
+                        </button>
+                      )}
                     </div>
-                    <div>
-                      <dt>Video ID</dt>
-                      <dd>{player.currentTrack.videoId}</dd>
+                  )}
+                </div>
+              )}
+
+              {nowPlayingTab === "related" && (
+                <div className="np-related-pane">
+                  <div className="np-panel-head">
+                    <span className="np-panel-kicker">Similar tracks &amp; artists</span>
+                    <h3>Related</h3>
+                  </div>
+                  {relatedLoading ? (
+                    <div className="status-text">Loading related music...</div>
+                  ) : !relatedData ? (
+                    <div className="status-text">
+                      No related recommendations available for this track.
                     </div>
-                  </dl>
-                  <p className="sidebar-note">
-                    Synced lyrics (LRCLib &amp; YouTube Music) and crossfade arrive in Milestone 5.
-                  </p>
+                  ) : (
+                    <div className="np-related-scroll">
+                      {relatedData.shelves.map((s, idx) => (
+                        <div key={idx} className="np-related-shelf">
+                          {s.title && <h4>{s.title}</h4>}
+                          <div className="track-list-vertical">
+                            {s.items.slice(0, 6).map((item, i) =>
+                              item.kind === "track"
+                                ? renderTrackTile(
+                                    item.value,
+                                    tracksFromShelf(s),
+                                    s.title ?? "Related"
+                                  )
+                                : renderCard(item, i, tracksFromShelf(s), s.title ?? "Related")
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      {relatedData.about && (
+                        <div className="np-about-card">
+                          <h4>About the artist</h4>
+                          <p>{relatedData.about}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
