@@ -487,6 +487,123 @@ impl YtmClient {
         Ok(pages::lyrics(&web_resp))
     }
 
+    pub async fn lrclib_lyrics(
+        &self,
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+        duration: Option<f64>,
+    ) -> Result<Option<Lyrics>, YtmError> {
+        let ua = "ytms-desktop/0.1 (https://github.com/kasvith/ytms)";
+        let query_get = |with_album: bool| {
+            let mut url = url::Url::parse("https://lrclib.net/api/get").unwrap();
+            {
+                let mut pairs = url.query_pairs_mut();
+                pairs.append_pair("track_name", title);
+                pairs.append_pair("artist_name", artist);
+                if with_album {
+                    if let Some(al) = album.filter(|s| !s.is_empty()) {
+                        pairs.append_pair("album_name", al);
+                    }
+                }
+                if let Some(d) = duration.filter(|d| *d > 0.0) {
+                    pairs.append_pair("duration", &format!("{}", d.round() as i64));
+                }
+            }
+            url
+        };
+
+        for url in [query_get(true), query_get(false)] {
+            if let Ok(resp) = self.http.get(url).header("User-Agent", ua).send().await {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        if let Some(parsed) = pages::lrclib(&json) {
+                            if parsed.is_synced {
+                                return Ok(Some(parsed));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback search endpoint when exact track/duration match misses slightly
+        let mut search_url = url::Url::parse("https://lrclib.net/api/search").unwrap();
+        {
+            let mut pairs = search_url.query_pairs_mut();
+            pairs.append_pair("track_name", title);
+            if !artist.is_empty() {
+                pairs.append_pair("artist_name", artist);
+            }
+        }
+        if let Ok(resp) = self.http.get(search_url).header("User-Agent", ua).send().await {
+            if resp.status().is_success() {
+                if let Ok(Value::Array(arr)) = resp.json::<Value>().await {
+                    let target_dur = duration.unwrap_or(0.0);
+                    let mut best: Option<(f64, Lyrics)> = None;
+                    for item in arr {
+                        let Some(parsed) = pages::lrclib(&item) else {
+                            continue;
+                        };
+                        let rec_dur = item["duration"].as_f64().unwrap_or(target_dur);
+                        let diff = if target_dur > 0.0 {
+                            (rec_dur - target_dur).abs()
+                        } else {
+                            0.0
+                        };
+                        if target_dur > 0.0 && diff > 10.0 {
+                            continue;
+                        }
+                        if parsed.is_synced {
+                            let replace = best
+                                .as_ref()
+                                .map(|(bd, bl)| !bl.is_synced || diff < *bd)
+                                .unwrap_or(true);
+                            if replace {
+                                best = Some((diff, parsed));
+                            }
+                        } else if best.is_none() {
+                            best = Some((diff, parsed));
+                        }
+                    }
+                    if let Some((_, lyrics)) = best {
+                        return Ok(Some(lyrics));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Best available lyrics: timed YouTube Music -> synced LRCLib -> plain YTM -> plain LRCLib.
+    pub async fn best_lyrics(
+        &self,
+        browse_id: Option<&str>,
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+        duration: Option<f64>,
+    ) -> Result<Option<Lyrics>, YtmError> {
+        let mut ytm_plain: Option<Lyrics> = None;
+        if let Some(id) = browse_id {
+            if let Ok(Some(found)) = self.ytm_lyrics(id).await {
+                if found.is_synced {
+                    return Ok(Some(found));
+                }
+                ytm_plain = Some(found);
+            }
+        }
+        if let Ok(Some(lrc_found)) = self.lrclib_lyrics(title, artist, album, duration).await {
+            if lrc_found.is_synced {
+                return Ok(Some(lrc_found));
+            }
+            if ytm_plain.is_none() {
+                return Ok(Some(lrc_found));
+            }
+        }
+        Ok(ytm_plain)
+    }
+
     pub async fn related(&self, browse_id: &str) -> Result<RelatedPage, YtmError> {
         let mut body = Map::new();
         body.insert("browseId".into(), Value::String(browse_id.to_string()));

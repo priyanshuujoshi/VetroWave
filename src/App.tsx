@@ -183,8 +183,11 @@ export default function App() {
   const [scrollY, setScrollY] = useState(0);
 
   const [watchNext, setWatchNext] = useState<WatchNext | null>(null);
+  const [watchNextLoadedFor, setWatchNextLoadedFor] = useState<string | null>(null);
   const [lyricsData, setLyricsData] = useState<Lyrics | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [lyricsForVideo, setLyricsForVideo] = useState<string | null>(null);
+  const [lyricsFollowPaused, setLyricsFollowPaused] = useState(false);
   const [commentsData, setCommentsData] = useState<CommentsPage | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [relatedData, setRelatedData] = useState<RelatedPage | null>(null);
@@ -238,6 +241,9 @@ export default function App() {
   const themeBoxRef = useRef<HTMLDivElement | null>(null);
   const authBoxRef = useRef<HTMLDivElement | null>(null);
   const scrollViewRef = useRef<HTMLElement | null>(null);
+  const lyricsListRef = useRef<HTMLDivElement | null>(null);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const lyricsPauseTimerRef = useRef<number | null>(null);
 
   const navigate = useCallback(
     (next: Route) => {
@@ -803,39 +809,69 @@ export default function App() {
   useEffect(() => {
     const vid = player.currentTrack?.videoId;
     setWatchNext(null);
+    setWatchNextLoadedFor(null);
     setLyricsData(null);
+    setLyricsForVideo(null);
+    setLyricsFollowPaused(false);
     setCommentsData(null);
     setRelatedData(null);
     if (!vid) return;
     let cancelled = false;
     invoke<WatchNext>("watch_next", { videoId: vid })
       .then((wn) => {
-        if (!cancelled) setWatchNext(wn);
+        if (!cancelled) {
+          setWatchNext(wn);
+          setWatchNextLoadedFor(vid);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setWatchNextLoadedFor(vid);
+      });
     return () => {
       cancelled = true;
     };
   }, [player.currentTrack?.videoId]);
 
   useEffect(() => {
-    if (!nowPlayingOpen || nowPlayingTab !== "lyrics" || !watchNext?.lyricsId || lyricsData) {
-      return;
-    }
+    const track = player.currentTrack;
+    if (!track) return;
+    if (lyricsForVideo === track.videoId) return;
+    if (watchNextLoadedFor !== track.videoId) return;
+    if (!nowPlayingOpen && nowPlayingTab !== "lyrics") return;
+
     let cancelled = false;
     setLyricsLoading(true);
-    invoke<Lyrics | null>("ytm_lyrics", { browseId: watchNext.lyricsId })
+    invoke<Lyrics | null>("ytm_lyrics", {
+      browseId: watchNext?.lyricsId ?? null,
+      title: track.title,
+      artist: artistLine(track),
+      album: track.album?.name ?? null,
+      duration: player.durationSecs > 0 ? player.durationSecs : track.duration,
+    })
       .then((res) => {
-        if (!cancelled) setLyricsData(res);
+        if (!cancelled) {
+          setLyricsData(res);
+          setLyricsForVideo(track.videoId);
+        }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setLyricsForVideo(track.videoId);
+      })
       .finally(() => {
         if (!cancelled) setLyricsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [nowPlayingOpen, nowPlayingTab, watchNext?.lyricsId, lyricsData]);
+  }, [
+    player.currentTrack,
+    player.durationSecs,
+    watchNext,
+    watchNextLoadedFor,
+    lyricsForVideo,
+    nowPlayingOpen,
+    nowPlayingTab,
+  ]);
 
   useEffect(() => {
     if (
@@ -933,15 +969,59 @@ export default function App() {
 
   const activeLyricsIdx = useMemo(() => {
     if (!lyricsData?.isSynced) return -1;
+    const pos = (scrubbingSecs ?? player.positionSecs) + 0.15;
     let found = -1;
     for (let i = 0; i < lyricsData.lines.length; i++) {
       const start = lyricsData.lines[i].start;
-      if (start != null && start <= (scrubbingSecs ?? player.positionSecs)) {
+      if (start != null && start <= pos) {
         found = i;
       }
     }
     return found;
   }, [lyricsData, scrubbingSecs, player.positionSecs]);
+
+  const scrollLyricsToActive = useCallback(() => {
+    const container = lyricsListRef.current;
+    const el = activeLyricRef.current;
+    if (!container || !el) return;
+    const targetTop = el.offsetTop - container.clientHeight * 0.42 + el.clientHeight * 0.5;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    if (!nowPlayingOpen || nowPlayingTab !== "lyrics") return;
+    if (lyricsFollowPaused || activeLyricsIdx < 0) return;
+    scrollLyricsToActive();
+  }, [activeLyricsIdx, nowPlayingOpen, nowPlayingTab, lyricsFollowPaused, scrollLyricsToActive]);
+
+  const pauseLyricsAutoScroll = () => {
+    setLyricsFollowPaused(true);
+    if (lyricsPauseTimerRef.current != null) {
+      window.clearTimeout(lyricsPauseTimerRef.current);
+    }
+    lyricsPauseTimerRef.current = window.setTimeout(() => {
+      setLyricsFollowPaused(false);
+    }, 4500);
+  };
+
+  const playFromLyric = async (secs: number) => {
+    setLyricsFollowPaused(false);
+    if (lyricsPauseTimerRef.current != null) {
+      window.clearTimeout(lyricsPauseTimerRef.current);
+      lyricsPauseTimerRef.current = null;
+    }
+    setScrubbingSecs(null);
+    try {
+      const snap = await invoke<PlaybackSnapshot>("seek_playback", { seconds: secs });
+      setPlayer(snap);
+      if (!snap.isPlaying) {
+        const resumed = await invoke<PlaybackSnapshot>("resume_playback");
+        setPlayer(resumed);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  };
 
   const selectPreset = (id: ThemePresetId) => {
     const preset = THEME_PRESETS.find((p) => p.id === id);
@@ -3043,40 +3123,58 @@ export default function App() {
 
               {nowPlayingTab === "lyrics" && (
                 <div className="np-lyrics-pane">
-                  <div className="np-panel-head">
-                    <span className="np-panel-kicker">
-                      {lyricsData?.source ?? "YouTube Music Lyrics"}
-                    </span>
-                    <h3>Lyrics</h3>
-                  </div>
                   {lyricsLoading ? (
-                    <div className="status-text">Loading lyrics...</div>
-                  ) : !watchNext?.lyricsId ? (
-                    <div className="status-text">
-                      No YouTube Music lyrics available for this song.
-                    </div>
+                    <div className="status-text np-lyrics-empty">Loading synced lyrics...</div>
                   ) : !lyricsData || lyricsData.lines.length === 0 ? (
-                    <div className="status-text">Lyrics unavailable.</div>
-                  ) : (
-                    <div className="np-lyrics-list">
-                      {lyricsData.lines.map((line, i) => {
-                        const isActive = i === activeLyricsIdx;
-                        const isPast = activeLyricsIdx >= 0 && i < activeLyricsIdx;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            disabled={line.start == null}
-                            className={`np-lyric-line ${isActive ? "active" : ""} ${
-                              isPast ? "past" : ""
-                            }`}
-                            onClick={() => line.start != null && commitSeek(line.start)}
-                          >
-                            {line.text || "♪"}
-                          </button>
-                        );
-                      })}
+                    <div className="status-text np-lyrics-empty">
+                      No lyrics found for this track on YouTube Music or LRCLib.
                     </div>
+                  ) : (
+                    <>
+                      <div
+                        ref={lyricsListRef}
+                        className="np-lyrics-list"
+                        onWheel={pauseLyricsAutoScroll}
+                        onTouchStart={pauseLyricsAutoScroll}
+                      >
+                        {lyricsData.lines.map((line, i) => {
+                          const isActive = i === activeLyricsIdx;
+                          const isPast = activeLyricsIdx >= 0 && i < activeLyricsIdx;
+                          const clickable = line.start != null;
+                          return (
+                            <button
+                              key={i}
+                              ref={isActive ? activeLyricRef : undefined}
+                              type="button"
+                              disabled={!clickable}
+                              className={`np-lyric-line ${isActive ? "active" : ""} ${
+                                isPast ? "past" : ""
+                              } ${clickable ? "seekable" : ""}`}
+                              onClick={() => clickable && playFromLyric(line.start!)}
+                              title={clickable ? `Jump to ${formatTime(line.start!)}` : undefined}
+                            >
+                              {line.text || "♪"}
+                            </button>
+                          );
+                        })}
+                        <div className="np-lyrics-footer">
+                          {lyricsData.source ?? "YouTube Music"}
+                          {lyricsData.isSynced ? " · synced to the song" : " · plain text"}
+                        </div>
+                      </div>
+                      {lyricsData.isSynced && lyricsFollowPaused && (
+                        <button
+                          type="button"
+                          className="glass-pill-sm np-resync-pill"
+                          onClick={() => {
+                            setLyricsFollowPaused(false);
+                            scrollLyricsToActive();
+                          }}
+                        >
+                          Sync to song
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               )}

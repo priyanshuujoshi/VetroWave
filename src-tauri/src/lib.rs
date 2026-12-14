@@ -668,12 +668,25 @@ async fn watch_next(state: State<'_, AppState>, video_id: String) -> Result<Watc
 #[tauri::command]
 async fn ytm_lyrics(
     state: State<'_, AppState>,
-    browse_id: String,
+    browse_id: Option<String>,
+    title: String,
+    artist: String,
+    album: Option<String>,
+    duration: Option<f64>,
 ) -> Result<Option<Lyrics>, String> {
     let ytm = Arc::clone(&state.ytm);
     state
         .rt
-        .spawn(async move { ytm.ytm_lyrics(&browse_id).await })
+        .spawn(async move {
+            ytm.best_lyrics(
+                browse_id.as_deref(),
+                &title,
+                &artist,
+                album.as_deref(),
+                duration,
+            )
+            .await
+        })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
@@ -901,7 +914,7 @@ pub fn run() {
             std::thread::Builder::new()
                 .name("ytms-ui-sync".into())
                 .spawn(move || loop {
-                    std::thread::sleep(Duration::from_millis(200));
+                    std::thread::sleep(Duration::from_millis(100));
                     if handle.get_webview_window("main").is_none() {
                         break;
                     }

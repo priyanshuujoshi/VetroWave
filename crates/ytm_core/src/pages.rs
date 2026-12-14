@@ -1169,6 +1169,87 @@ pub fn timed_lyrics(v: &Value) -> Option<Lyrics> {
     })
 }
 
+/// Parses an LRCLib record (`syncedLyrics` LRC or `plainLyrics`).
+pub fn lrclib(v: &Value) -> Option<Lyrics> {
+    if v["instrumental"].as_bool() == Some(true) {
+        return None;
+    }
+    if let Some(synced) = v["syncedLyrics"].as_str() {
+        let lines = lrc(synced);
+        if !lines.is_empty() {
+            return Some(Lyrics {
+                lines,
+                source: Some("LRCLib".into()),
+                is_synced: true,
+            });
+        }
+    }
+    let plain = v["plainLyrics"].as_str()?.trim();
+    if plain.is_empty() {
+        return None;
+    }
+    let lines = plain
+        .lines()
+        .map(|l| LyricsLine {
+            text: l.to_string(),
+            start: None,
+        })
+        .collect();
+    Some(Lyrics {
+        lines,
+        source: Some("LRCLib".into()),
+        is_synced: false,
+    })
+}
+
+/// Parses LRC lines like `[mm:ss.xx]Words` (including multiple timestamps per line).
+pub fn lrc(raw: &str) -> Vec<LyricsLine> {
+    let mut lines = Vec::new();
+    for row in raw.lines() {
+        let mut rest = row.trim_start();
+        let mut starts = Vec::new();
+        while let Some(after_open) = rest.strip_prefix('[') {
+            let Some(close) = after_open.find(']') else {
+                break;
+            };
+            let tag = &after_open[..close];
+            let Some(sec) = lrc_time(tag) else {
+                break;
+            };
+            starts.push(sec);
+            rest = &after_open[close + 1..];
+        }
+        if starts.is_empty() {
+            continue;
+        }
+        let words = rest.trim().to_string();
+        for start in starts {
+            lines.push(LyricsLine {
+                text: words.clone(),
+                start: Some(start),
+            });
+        }
+    }
+    lines.sort_by(|a, b| {
+        a.start
+            .unwrap_or(0.0)
+            .partial_cmp(&b.start.unwrap_or(0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    lines
+}
+
+fn lrc_time(tag: &str) -> Option<f64> {
+    let (mins, secs) = tag.split_once(':')?;
+    let m: f64 = mins.trim().parse().ok()?;
+    let s: f64 = secs.trim().parse().ok()?;
+    if m.is_finite() && s.is_finite() && m >= 0.0 && s >= 0.0 {
+        Some(m * 60.0 + s)
+    } else {
+        None
+    }
+}
+
 pub fn related(v: &Value) -> RelatedPage {
     let contents = &v["contents"]["sectionListRenderer"]["contents"];
     let about = as_array(contents)
@@ -1887,5 +1968,17 @@ mod tests {
         assert_eq!(cmt.comments.len(), 1);
         assert_eq!(cmt.comments[0].author, "Alice");
         assert!(cmt.comments[0].is_hearted);
+
+        let parsed_lrc = lrclib(&json!({
+            "syncedLyrics": "[ar:Marsh]\n[00:12.50][01:02.00]Repeated chorus\n[00:05.25]First line\n"
+        }))
+        .expect("lrc lyrics");
+        assert!(parsed_lrc.is_synced);
+        assert_eq!(parsed_lrc.source.as_deref(), Some("LRCLib"));
+        assert_eq!(parsed_lrc.lines.len(), 3);
+        assert_eq!(parsed_lrc.lines[0].text, "First line");
+        assert_eq!(parsed_lrc.lines[0].start, Some(5.25));
+        assert_eq!(parsed_lrc.lines[1].start, Some(12.50));
+        assert_eq!(parsed_lrc.lines[2].start, Some(62.0));
     }
 }

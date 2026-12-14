@@ -98,17 +98,18 @@ input {
 
 .app-root[data-theme-mode="light"] {
   background:
-    radial-gradient(ellipse 86% 60% at 16% 8%, rgba(var(--theme-primary-rgb), 0.18) 0%, transparent 55%),
-    radial-gradient(ellipse 82% 58% at 86% 12%, rgba(var(--theme-secondary-rgb), 0.34) 0%, transparent 56%),
-    linear-gradient(172deg, var(--theme-deep) 0%, #f9fafc 44%, #ffffff 78%, rgba(var(--theme-secondary-rgb), 0.18) 100%);
+    radial-gradient(ellipse 88% 62% at 14% 8%, rgba(var(--theme-primary-rgb), 0.36) 0%, transparent 56%),
+    radial-gradient(ellipse 84% 58% at 86% 12%, rgba(var(--theme-secondary-rgb), 0.44) 0%, transparent 58%),
+    radial-gradient(ellipse 96% 68% at 50% 94%, rgba(var(--theme-primary-rgb), 0.2) 0%, transparent 66%),
+    linear-gradient(170deg, var(--theme-deep) 0%, rgba(var(--theme-secondary-rgb), 0.28) 52%, #e9edf5 100%);
   color: #1d1d1f;
-  --gl: rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.16));
+  --gl: rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.14));
   --hi: rgba(255, 255, 255, 0.95);
   --rim: rgba(0, 0, 0, 0.08);
   --spec: rgba(255, 255, 255, 0.65);
   --sh: rgba(15, 23, 42, 0.13);
   --liquid-glass: linear-gradient(180deg, var(--spec), transparent 44%), var(--gl);
-  --liquid-glass-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.82), transparent 46%), rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.3));
+  --liquid-glass-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.82), transparent 46%), rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.28));
   --liquid-border: transparent;
   --liquid-rim:
     inset 0 1px 0 var(--hi),
@@ -224,11 +225,7 @@ input {
 }
 
 .app-root[data-theme-mode="light"] .ambient-scrim {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.18) 100%
-  );
+  background: transparent;
 }
 
 .shell-frame {
@@ -444,8 +441,8 @@ input {
 }
 
 .app-root[data-theme-mode="light"] .main-column {
-  background: rgba(255, 255, 255, 0.28);
-  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.6);
 }
 
 /* Floating Clear Liquid Glass Top Bar */
@@ -557,8 +554,8 @@ input {
   overflow: hidden;
   background: var(--liquid-glass);
   border: 1px solid var(--liquid-border);
-  backdrop-filter: blur(var(--glass-blur)) saturate(220%) brightness(1.14);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(220%) brightness(1.14);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.9);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.9);
   box-shadow: var(--liquid-rim), var(--liquid-shadow);
   border-radius: 999px;
 }
@@ -568,15 +565,10 @@ input {
 }
 
 .glass-panel {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.08)) 0%,
-    rgba(12, 18, 30, calc(var(--glass-tint-alpha) * 2.2 + 0.14)) 46%,
-    rgba(255, 255, 255, calc(var(--glass-tint-alpha) + 0.02)) 100%
-  );
+  background: var(--liquid-glass);
   border: 1px solid var(--liquid-border);
-  backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(205%) brightness(1.1);
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(205%) brightness(1.1);
+  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.95);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.95);
   box-shadow: var(--liquid-rim), var(--liquid-shadow);
 }
 
@@ -2842,26 +2834,80 @@ input {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
+  padding: 0;
+}
+
+.np-lyrics-pane {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.np-lyrics-empty {
+  margin: auto 0;
+  font-size: 1rem;
+  opacity: 0.72;
+}
+
+.np-right.lyrics-open .np-lyrics-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26% 14px 36% 6px;
+  scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(transparent 0%, #000 16%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(transparent 0%, #000 16%, #000 84%, transparent 100%);
 }
 
 .np-right.lyrics-open .np-lyric-line {
-  font-size: 1.48rem;
+  font-size: clamp(1.36rem, 2.25vw, 1.85rem);
   font-weight: 700;
-  line-height: 1.42;
-  color: rgba(255, 255, 255, 0.44);
+  line-height: 1.38;
+  letter-spacing: -0.022em;
+  color: rgba(255, 255, 255, 0.36);
+  transition: color 0.24s ease, transform 0.24s ease, opacity 0.24s ease;
+}
+
+.np-right.lyrics-open .np-lyric-line.seekable:hover {
+  color: rgba(255, 255, 255, 0.9);
+  transform: translateX(4px);
 }
 
 .np-right.lyrics-open .np-lyric-line.past {
-  color: rgba(255, 255, 255, 0.28);
+  color: rgba(255, 255, 255, 0.26);
 }
 
 .np-right.lyrics-open .np-lyric-line.active {
   color: #ffffff;
-  text-shadow: 0 0 22px rgba(255, 255, 255, 0.35);
+  text-shadow: 0 2px 26px rgba(255, 255, 255, 0.34);
+  transform: scale(1.025);
+  transform-origin: left center;
+}
+
+.np-lyrics-footer {
+  margin-top: 16px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  opacity: 0.56;
+}
+
+.np-resync-pill {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  z-index: 4;
 }
 
 .app-root[data-theme-mode="light"] .np-right.lyrics-open .np-lyric-line {
-  color: rgba(17, 24, 39, 0.38);
+  color: rgba(17, 24, 39, 0.34);
+}
+
+.app-root[data-theme-mode="light"] .np-right.lyrics-open .np-lyric-line.seekable:hover {
+  color: rgba(17, 24, 39, 0.85);
 }
 
 .app-root[data-theme-mode="light"] .np-right.lyrics-open .np-lyric-line.active,
