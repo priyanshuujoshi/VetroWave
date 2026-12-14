@@ -319,30 +319,34 @@ fun GlassPillChip(
   val bg =
     if (selected) {
       Brush.linearGradient(
-        colors = listOf(theme.palette.primary, blendColor(theme.palette.primary, Color.White, 0.20f))
+        colors =
+          listOf(
+            Color.White.copy(alpha = if (theme.isDark) 0.25f else 0.78f),
+            Color.White.copy(alpha = if (theme.isDark) 0.12f else 0.46f),
+          )
       )
     } else {
       Brush.linearGradient(
         colors =
           listOf(
-            theme.surfaceTint.copy(alpha = theme.glassFillTopAlpha),
-            theme.surfaceTint.copy(alpha = theme.glassFillBottomAlpha),
+            Color.White.copy(alpha = if (theme.isDark) theme.glassFillTopAlpha * 0.72f else 0.36f),
+            Color.White.copy(alpha = if (theme.isDark) theme.glassFillBottomAlpha * 0.55f else 0.16f),
           )
       )
     }
   val border =
-    if (selected) Color.White.copy(alpha = 0.55f)
+    if (selected) Color.White.copy(alpha = if (theme.isDark) 0.62f else 0.90f)
     else theme.rowBorder
-  val labelColor = if (selected) Color.White else theme.textPrimary
+  val labelColor = theme.textPrimary
 
   Box(
     modifier =
       modifier
         .clip(CircleShape)
         .background(bg)
-        .border(1.dp, border, CircleShape)
+        .border(if (selected) 1.dp else 0.75.dp, border, CircleShape)
         .clickable(onClick = onClick)
-        .padding(horizontal = 15.dp, vertical = 8.dp),
+        .padding(horizontal = 15.dp, vertical = 7.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
@@ -533,7 +537,7 @@ fun ShelfView(
   val allButtons = shelf.items.all { it is ShelfItem.ButtonItem }
   val mostlyTracks = allTracks.size >= (shelf.items.size * 2 / 3) && shelf.items.size >= 4
 
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     if (!shelf.title.isNullOrBlank() || shelf.seeAll != null) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -543,29 +547,25 @@ fun ShelfView(
         Text(
           text = shelf.title.orEmpty(),
           color = theme.textPrimary,
-          fontSize = 20.sp,
+          fontSize = 21.sp,
           fontWeight = FontWeight.Bold,
+          letterSpacing = (-0.3).sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
         )
         if (shelf.seeAll != null && onSeeAllClick != null) {
-          Box(
+          Text(
+            text = "See all ›",
+            color = theme.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
             modifier =
               Modifier
                 .clip(CircleShape)
-                .background(theme.rowBg)
-                .border(0.75.dp, theme.rowBorder, CircleShape)
                 .clickable { onSeeAllClick(shelf.seeAll) }
-                .padding(horizontal = 12.dp, vertical = 5.dp)
-          ) {
-            Text(
-              text = "See all",
-              color = theme.textPrimary,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Medium,
-            )
-          }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+          )
         }
       }
     }
@@ -579,15 +579,15 @@ fun ShelfView(
           items(shelf.items) { item ->
             val btn = (item as ShelfItem.ButtonItem).value
             LiquidGlassContainer(
-              shape = RoundedCornerShape(18.dp),
+              shape = CircleShape,
               modifier = Modifier.clickable { onBrowseButtonClick(btn) },
             ) {
               Text(
                 text = btn.title,
                 color = theme.textPrimary,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
               )
             }
           }
@@ -595,17 +595,24 @@ fun ShelfView(
       }
 
       mostlyTracks -> {
-        Column(
-          modifier = Modifier.padding(horizontal = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+        val columns = allTracks.take(20).chunked(4)
+        LazyRow(
+          contentPadding = PaddingValues(horizontal = 20.dp),
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          allTracks.take(16).forEachIndexed { idx, track ->
-            TrackListRow(
-              track = track,
-              index = idx + 1,
-              isPlayingNow = track.videoId == playingVideoId,
-              onClick = { onTrackClick(track, allTracks) },
-            )
+          items(columns) { columnTracks ->
+            Column(
+              modifier = Modifier.width(292.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              columnTracks.forEach { track ->
+                CompactHomeTrackRow(
+                  track = track,
+                  isPlayingNow = track.videoId == playingVideoId,
+                  onClick = { onTrackClick(track, allTracks) },
+                )
+              }
+            }
           }
         }
       }
@@ -651,23 +658,84 @@ fun ShelfView(
 }
 
 @Composable
+private fun CompactHomeTrackRow(
+  track: Track,
+  isPlayingNow: Boolean,
+  onClick: () -> Unit,
+) {
+  val theme = LocalVetroTheme.current
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .then(
+          if (isPlayingNow) {
+            Modifier.background(Color.White.copy(alpha = if (theme.isDark) 0.11f else 0.42f))
+              .border(0.75.dp, Color.White.copy(alpha = if (theme.isDark) 0.28f else 0.72f), RoundedCornerShape(14.dp))
+          } else {
+            Modifier
+          }
+        )
+        .clickable(onClick = onClick)
+        .padding(horizontal = 4.dp, vertical = 5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    ArtThumb(
+      url = track.bestArtUrl(),
+      size = 50.dp,
+      cornerRadius = 11.dp,
+      isWide = track.isVideo,
+    )
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        text = track.title,
+        color = if (isPlayingNow) theme.palette.primary else theme.textPrimary,
+        fontSize = 14.sp,
+        fontWeight = if (isPlayingNow) FontWeight.Bold else FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = track.artistLine(),
+        color = theme.textMuted,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    if (isPlayingNow) {
+      Box(
+        modifier =
+          Modifier
+            .padding(end = 6.dp)
+            .size(7.dp)
+            .clip(CircleShape)
+            .background(theme.palette.primary)
+      )
+    }
+  }
+}
+
+@Composable
 private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit) {
   val theme = LocalVetroTheme.current
   Column(
-    modifier = Modifier.width(if (track.isVideo) 200.dp else 148.dp).clickable(onClick = onClick),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier.width(if (track.isVideo) 216.dp else 156.dp).clickable(onClick = onClick),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
           .aspectRatio(if (track.isVideo) 16f / 9f else 1f)
-          .clip(RoundedCornerShape(16.dp))
+          .clip(RoundedCornerShape(18.dp))
           .background(theme.rowBg)
           .border(
-            1.dp,
+            if (isPlaying) 1.25.dp else 0.6.dp,
             if (isPlaying) theme.palette.primary else theme.rowBorder,
-            RoundedCornerShape(16.dp),
+            RoundedCornerShape(18.dp),
           )
     ) {
       AsyncImage(
@@ -677,21 +745,23 @@ private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit)
         modifier = Modifier.fillMaxSize(),
       )
     }
-    Text(
-      text = track.title,
-      color = if (isPlaying) theme.palette.primary else theme.textPrimary,
-      fontSize = 13.sp,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-    Text(
-      text = track.artistLine(),
-      color = theme.textSecondary,
-      fontSize = 12.sp,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+      Text(
+        text = track.title,
+        color = if (isPlaying) theme.palette.primary else theme.textPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = track.artistLine(),
+        color = theme.textMuted,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 
@@ -699,16 +769,16 @@ private fun TrackCardTile(track: Track, isPlaying: Boolean, onClick: () -> Unit)
 private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
   val theme = LocalVetroTheme.current
   Column(
-    modifier = Modifier.width(148.dp).clickable(onClick = onClick),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier.width(156.dp).clickable(onClick = onClick),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
     Box(
       modifier =
         Modifier
-          .size(148.dp)
-          .clip(RoundedCornerShape(16.dp))
+          .size(156.dp)
+          .clip(RoundedCornerShape(18.dp))
           .background(theme.rowBg)
-          .border(1.dp, theme.rowBorder, RoundedCornerShape(16.dp)),
+          .border(0.6.dp, theme.rowBorder, RoundedCornerShape(18.dp)),
       contentAlignment = Alignment.Center,
     ) {
       val art = album.bestArtUrl()
@@ -723,21 +793,23 @@ private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
         Icon(Icons.Rounded.Album, null, tint = theme.textSecondary, modifier = Modifier.size(40.dp))
       }
     }
-    Text(
-      text = album.title,
-      color = theme.textPrimary,
-      fontSize = 13.sp,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-    Text(
-      text = album.subtitle.ifBlank { "Album" },
-      color = theme.textSecondary,
-      fontSize = 12.sp,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+      Text(
+        text = album.title,
+        color = theme.textPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = album.subtitle.ifBlank { "Album" },
+        color = theme.textMuted,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 
@@ -745,16 +817,16 @@ private fun AlbumCardTile(album: AlbumCard, onClick: () -> Unit) {
 private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
   val theme = LocalVetroTheme.current
   Column(
-    modifier = Modifier.width(148.dp).clickable(onClick = onClick),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier.width(156.dp).clickable(onClick = onClick),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
     Box(
       modifier =
         Modifier
-          .size(148.dp)
-          .clip(RoundedCornerShape(16.dp))
+          .size(156.dp)
+          .clip(RoundedCornerShape(18.dp))
           .background(theme.rowBg)
-          .border(1.dp, theme.rowBorder, RoundedCornerShape(16.dp)),
+          .border(0.6.dp, theme.rowBorder, RoundedCornerShape(18.dp)),
       contentAlignment = Alignment.Center,
     ) {
       val art = playlist.bestArtUrl()
@@ -769,21 +841,23 @@ private fun PlaylistCardTile(playlist: PlaylistCard, onClick: () -> Unit) {
         Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = theme.textSecondary, modifier = Modifier.size(40.dp))
       }
     }
-    Text(
-      text = playlist.title,
-      color = theme.textPrimary,
-      fontSize = 13.sp,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-    Text(
-      text = playlist.subtitle.ifBlank { "Playlist" },
-      color = theme.textSecondary,
-      fontSize = 12.sp,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+      Text(
+        text = playlist.title,
+        color = theme.textPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = playlist.subtitle.ifBlank { "Playlist" },
+        color = theme.textMuted,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 

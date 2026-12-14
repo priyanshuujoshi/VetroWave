@@ -86,16 +86,15 @@ import me.kasvith.ytms.android.ui.components.LiquidGlassContainer
 import me.kasvith.ytms.android.ui.components.LoadingGlassState
 import me.kasvith.ytms.android.ui.components.ShelfView
 import me.kasvith.ytms.android.ui.components.TrackListRow
-import me.kasvith.ytms.android.ui.components.VetroWaveMark
 import me.kasvith.ytms.android.ui.theme.LocalVetroTheme
 import me.kasvith.ytms.android.ui.theme.blendColor
 
 private fun greetingForHour(): String {
   val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
   return when {
-    hour < 12 -> "GOOD MORNING"
-    hour < 17 -> "GOOD AFTERNOON"
-    else -> "GOOD EVENING"
+    hour < 12 -> "Good morning"
+    hour < 17 -> "Good afternoon"
+    else -> "Good evening"
   }
 }
 
@@ -109,36 +108,38 @@ private fun HeaderActionIcons(
   onOpenAccountSheet: () -> Unit,
 ) {
   val theme = LocalVetroTheme.current
-  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(
-      modifier =
-        Modifier
-          .size(38.dp)
-          .clip(CircleShape)
-          .background(theme.rowBg)
-          .border(1.dp, theme.rowBorder, CircleShape)
-          .clickable(onClick = onRefresh),
-      contentAlignment = Alignment.Center,
+  LiquidGlassContainer(shape = CircleShape) {
+    Row(
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      if (isLoading) {
-        CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-      } else {
-        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
+      Box(
+        modifier =
+          Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onRefresh),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (isLoading) {
+          CircularProgressIndicator(color = theme.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+        } else {
+          Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = theme.textPrimary, modifier = Modifier.size(17.dp))
+        }
       }
+      Box(
+        modifier =
+          Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onOpenAppearance),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(17.dp))
+      }
+      AccountAvatarPill(photoUrl = accountPhotoUrl, isSignedIn = isSignedIn, onClick = onOpenAccountSheet)
     }
-    Box(
-      modifier =
-        Modifier
-          .size(38.dp)
-          .clip(CircleShape)
-          .background(theme.rowBg)
-          .border(1.dp, theme.rowBorder, CircleShape)
-          .clickable(onClick = onOpenAppearance),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = theme.textPrimary, modifier = Modifier.size(18.dp))
-    }
-    AccountAvatarPill(photoUrl = accountPhotoUrl, isSignedIn = isSignedIn, onClick = onOpenAccountSheet)
   }
 }
 
@@ -177,8 +178,8 @@ fun HomeFeedScreen(
   val greeting = remember { greetingForHour() }
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(top = 8.dp, bottom = bottomOverlayPadding),
-    verticalArrangement = Arrangement.spacedBy(20.dp),
+    contentPadding = PaddingValues(top = 10.dp, bottom = bottomOverlayPadding),
+    verticalArrangement = Arrangement.spacedBy(26.dp),
   ) {
     item {
       Row(
@@ -186,26 +187,19 @@ fun HomeFeedScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            VetroWaveMark(size = 16.dp)
-            Text(
-              text = "VETROWAVE · $greeting",
-              color = theme.palette.secondary,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-              letterSpacing = 1.2.sp,
-            )
-          }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+          Text(
+            text = greeting,
+            color = theme.textMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+          )
           Text(
             text = "Home",
             color = theme.textPrimary,
-            fontSize = 30.sp,
+            fontSize = 34.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp,
+            letterSpacing = (-0.8).sp,
           )
         }
 
