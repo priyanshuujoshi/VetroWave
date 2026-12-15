@@ -83,6 +83,18 @@ object AppUpdateChecker {
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available = _available.asStateFlow()
 
+    /** Status of the most recent update check, for the Settings → Updates screen. */
+    sealed interface CheckStatus {
+        data object Idle : CheckStatus
+        data object Checking : CheckStatus
+        data object UpToDate : CheckStatus
+        data class Available(val info: UpdateInfo) : CheckStatus
+        data class Error(val message: String) : CheckStatus
+    }
+
+    private val _checkStatus = MutableStateFlow<CheckStatus>(CheckStatus.Idle)
+    val checkStatus = _checkStatus.asStateFlow()
+
     /** Where this update's APK download currently stands, for the dialog's progress row. */
     sealed interface DownloadState {
         data object Idle : DownloadState
@@ -99,19 +111,24 @@ object AppUpdateChecker {
     private var downloadCancelled = false
 
     suspend fun check() = withContext(Dispatchers.IO) {
+        _checkStatus.value = CheckStatus.Checking
         runCatching {
             val request = Request.Builder().url(LATEST_RELEASE_URL).build()
             val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@runCatching
-            val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
-            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
+                check(response.isSuccessful) { "GitHub returned HTTP ${response.code}" }
+                response.body?.string() ?: throw IOException("Empty release response")
+            }
+            val release = json.parseToJsonElement(body) as? JsonObject
+                ?: throw IOException("Invalid release JSON")
+            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull
+                ?: throw IOException("Missing release tag")
+            val url = release["html_url"]?.jsonPrimitive?.contentOrNull
+                ?: throw IOException("Missing release URL")
             val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
             val notes = release["body"]?.jsonPrimitive?.contentOrNull
             val latest = tag.removePrefix("v")
             if (isNewer(latest, BuildConfig.VERSION_NAME)) {
-                _available.value = UpdateInfo(
+                val info = UpdateInfo(
                     version = latest,
                     releaseUrl = url,
                     apkUrl = asset?.url,
@@ -119,7 +136,14 @@ object AppUpdateChecker {
                     apkSize = asset?.size,
                     notes = notes,
                 )
+                _available.value = info
+                _checkStatus.value = CheckStatus.Available(info)
+            } else {
+                _available.value = null
+                _checkStatus.value = CheckStatus.UpToDate
             }
+        }.onFailure { err ->
+            _checkStatus.value = CheckStatus.Error(err.message ?: "Unable to check for updates")
         }
     }
 

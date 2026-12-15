@@ -357,8 +357,9 @@
     <string name="show_nerd_stats_subtitle">Codec, bitrate and sample rate on the player</string>
     <string name="show_listen_together_button">Show Listen Together button</string>
     <string name="show_listen_together_button_subtitle">Off, the player shows only the audio output button between lyrics and the queue</string>
-    <string name="app_icon">App icon</string>
-    <string name="app_icon_default">Default</string>
+    <string name="app_icon">App logo</string>
+    <string name="app_icon_default">Minimal</string>
+    <string name="app_icon_og">OG Gradient</string>
     <string name="app_icon_monochrome" translatable="false">Monochrome</string>
     <string name="app_icon_liquid_glass" translatable="false">Liquid Glass</string>
     <string name="app_icon_liquid_glass_dark" translatable="false">Liquid Glass Dark</string>
@@ -1614,11 +1615,17 @@
     <string name="quick_light_backdrops">Quick Light Backdrops</string>
     <string name="auto_resume_focus">Auto-resume after interruptions</string>
     <string name="auto_resume_focus_subtitle">Resumes music after voice typing or brief audio focus pauses unless you paused manually</string>
+    <string name="updates">Updates</string>
+    <string name="updates_subtitle">Installed version: %1$s</string>
     <string name="check_for_updates">Check for updates</string>
-    <string name="check_for_updates_subtitle">Current version: %1$s</string>
+    <string name="check_for_updates_subtitle">Check GitHub Releases and install directly in-app</string>
     <string name="checking_updates">Checking...</string>
     <string name="up_to_date">You are on the latest version (%1$s)</string>
     <string name="update_available_status">Update v%1$s available</string>
+    <string name="update_download_install">Download &amp; install v%1$s</string>
+    <string name="update_downloading_pct">Downloading update (%1$d%%)</string>
+    <string name="update_open_release">Open GitHub Releases</string>
+    <string name="update_error_status">Could not check for updates: %1$s</string>
     <string name="play_again">Play again</string>
     <string name="loop_track">Loop mode</string>
     <string name="loop_one">Repeat one</string>

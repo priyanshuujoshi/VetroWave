@@ -9,7 +9,7 @@
     <sub>Clear &amp; Frosted Liquid Glass &nbsp;·&nbsp; 27 Dynamic Aura &amp; Pastel Themes &nbsp;·&nbsp; Vinyl &amp; Waveform Player &nbsp;·&nbsp; Word-Synced Motion Lyrics</sub>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Release-v2.0.0%20Android%208.0%2B-f97316?style=for-the-badge&logo=android&logoColor=white" alt="Release v2.0.0" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Release-v2.0.1%20Android%208.0%2B-f97316?style=for-the-badge&logo=android&logoColor=white" alt="Release v2.0.1" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge&logo=gnu&logoColor=white" alt="License GPL-3.0" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
@@ -37,7 +37,7 @@
 
 ### 1 · Personalized Onboarding & Clear Glass Home
 
-Drifting multi-color gradient greeting (`What should we call you?` → optional Google sign-in), crisp **`Home`** header with a time-of-day welcome, dismissible (`×`) sign-in banner, infinite scroll pagination, and a refracting **Clear Liquid Glass** bottom dock with an enlarged `40dp` floating mini-player.
+Drifting multi-color gradient greeting (`What should we call you?` → optional Google sign-in), crisp **`Home`** header with a time-of-day welcome, dismissible (`×`) sign-in banner, infinite scroll pagination, and a refracting **Clear Liquid Glass** bottom dock with an enlarged `64dp` floating mini-player.
 
 <p align="center">
   <img src="screenshots/01_welcome.png" alt="Animated Onboarding Greeting" width="44%" />
@@ -72,9 +72,9 @@ Streams **official studio audio by default** with one-tap **Convert to video / C
 <br />
 
 <p align="center">
-  <img src="screenshots/08_player_menu.png" alt="Plain Cover with Quick 3-Button and More Menu" width="44%" />
-  &nbsp;&nbsp;
-  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="44%" />
+  <img src="screenshots/08_player_menu.png" alt="Quick 3-Button and More Menu" width="32%" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="36%" />
 </p>
 
 ---
@@ -91,9 +91,9 @@ Synced motion lyrics across **12+ providers** with live language translation & r
 
 ---
 
-### 5 · 27 Themes, Full-Spectrum Custom Palette & Minimal Settings
+### 5 · 27 Themes, Custom Palette, App Logo Chooser & Direct Updates
 
-Clean text-first Settings with **Follow album art** dynamic tinting, **27 curated Aura Gradient, Classic Dark & Light presets**, `Frosted` / `Clear` / `Solid` glass materials, and an interactive **Full Spectrum Custom Color Palette** builder.
+Clean text-first Settings with **Follow album art** dynamic tinting, **27 curated Aura Gradient, Classic Dark & Light presets**, `Frosted` / `Clear` / `Solid` glass materials, an interactive **Full Spectrum Custom Color Palette** builder, an **App logo chooser** (shipped **Minimal V** default or classic **OG Gradient**), and a dedicated **Updates** page for direct in-app downloads and installation.
 
 <p align="center">
   <img src="screenshots/12_settings_themes.png" alt="27 VetroWave Themes and Clear Glass" width="44%" />
@@ -104,23 +104,25 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 <br />
 
 <p align="center">
-  <img src="screenshots/11_settings.png" alt="Minimal Text-First Settings" width="44%" />
+  <img src="screenshots/14_app_logos.png" alt="App Logo Picker with Minimal and OG Logos" width="44%" />
   &nbsp;&nbsp;
-  <img src="screenshots/02_onboarding_signin.png" alt="Optional Google Account Onboarding" width="44%" />
+  <img src="screenshots/15_updates.png" alt="Dedicated Updates Screen in Settings" width="44%" />
 </p>
 
 ---
 
-## What's New in v2.0.0
+## What's New in v2.0.1
 
-- **Clear & Frosted Liquid Glass Upgrade:** Enabled by default on Android 12+, featuring a crisp specular rim around the active tab pill over bright artwork, `Clear` / `Frosted` / `Solid` glass modes, and an enlarged `40dp` floating mini-player bar with `15sp` / `13sp` typography.
+- **New Minimal VetroWave Logo + Logo Switcher:** Ships by default with the new minimal plain obsidian badge housing VetroWave's crisp white/translucent **`V`** emblem, while **Settings → Appearance → App logo** lets you switch back to **OG Gradient**, **Monochrome**, **Liquid Glass**, or **Neon** badges anytime.
+- **Dedicated `Updates` Screen in Settings:** Check GitHub Releases, monitor live APK download progress, review the changelog, and install updates directly inside **Settings → Updates**.
+- **64dp Market-Standard Floating Mini-Player:** Expanded the Clear Liquid Glass & standard floating mini-player bar to `64dp` height (`46dp` album art, `15.5sp` / `13.5sp` typography) matching modern Android & iOS streaming players.
+- **Clear & Frosted Liquid Glass Upgrade:** Enabled by default on Android 12+, featuring a crisp specular rim around the active tab pill over bright artwork and `Clear` / `Frosted` / `Solid` glass modes.
 - **27 Themes + Follow Album Art + Custom Color Picker:** Browse **Aura Gradient**, **Classic Dark**, and **Light** presets with opaque high-contrast swatch cards, enable live **Follow album art** tinting, or design custom dark/light palettes in **Settings → Appearance**.
 - **Personalized Home & Clean Onboarding:** Smooth animated gradient onboarding (`What should we call you?` → optional Google sign-in), crisp `Home` header + `Good morning / afternoon / evening` greeting, dismissible YouTube sign-in banner, and automatic infinite scroll.
 - **Audio by Default + Instant Video Switch:** Songs stream official studio audio by default; switch any track to video inside Now Playing `⋯ → Convert to video`.
 - **Player Appearance Studio (`⋯ → Player appearance`):** Switch cover styles live between `Immersive`, `Plain`, spinning `Vinyl`, and grooved `Vinyl Legacy`, and switch seekbars between `Capsule` and `Waveform`.
 - **Restored Quick Controls & Sleep Timer:** Top 3-button quick bar (`Like | Dislike | Share`) plus the `★` Like button stay accessible even while signed out (syncing when signed in), alongside **Play again**, **Loop mode**, **Sleep timer**, and **Lyrics offset**.
 - **Smart Auto-Resume After Voice Typing & Focus Loss:** Automatically resumes music after voice typing or brief external audio interruptions (< 90s) unless you paused manually (**Settings → Playback → Auto-resume after interruptions**).
-- **Minimal Settings & In-App Updater:** Clean card-free Settings rows plus one-tap **Check for updates** under **Settings → Miscellaneous** targeting GitHub Releases directly.
 - **Complete Audiophile Suite:** Multi-provider synced motion lyrics + translation, Equalizer, Automix DJ / Crossfade, Loudness Normalization, USB-DAC Bit-Perfect audio, Offline Downloads, Spotify Playlist Link Import, Listen Together, Replay / Yearly Recap, Last.fm / ListenBrainz, Discord RPC, Google Drive Backup, and Android Auto / Wear OS support.
 
 ---
@@ -130,18 +132,18 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.0%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.1%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.0 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.0.1 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.0_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.0.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.0_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.0_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
-3. Install the APK on **Android 8.0+**. Future updates can be checked and installed directly inside **Settings → Miscellaneous → Check for updates**.
+   - **`VetroWave-v2.0.1_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.1.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.1_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.1_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---
 

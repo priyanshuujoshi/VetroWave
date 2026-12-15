@@ -1520,4 +1520,11 @@
     <string name="artwork_style_immersive">Immersive</string>
     <string name="artwork_style_vinyl">Vinyl</string>
     <string name="artwork_style_vinyl_legacy">Vinyl Legacy</string>
+    <string name="app_icon_og">OG Gradient</string>
+    <string name="updates">Updates</string>
+    <string name="updates_subtitle">Installed version: %1$s</string>
+    <string name="update_download_install">Download &amp; install v%1$s</string>
+    <string name="update_downloading_pct">Downloading update (%1$d%%)</string>
+    <string name="update_open_release">Open GitHub Releases</string>
+    <string name="update_error_status">Could not check for updates: %1$s</string>
 </resources>

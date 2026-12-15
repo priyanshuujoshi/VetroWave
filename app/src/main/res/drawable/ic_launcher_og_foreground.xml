@@ -1,0 +1,69 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimal glowing V-wave crest using Image #1 spectrum: Indigo-Blue/Sage -> Amber/Scarlet -->
+    <!-- Left wing: Electric Indigo-Cobalt -> Sage-Mint -->
+    <path android:pathData="M31.5,38 C31.5,34.4 35.8,32.5 38.6,35.4 L57.2,64.8 C59.4,68.2 56.2,73.4 51.8,73.4 C49.4,73.4 47.4,72.1 46.2,70 L32.2,43.2 C31.7,41.6 31.5,39.8 31.5,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="31.5"
+                android:startY="34"
+                android:endX="57.5"
+                android:endY="73.4"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF818CF8" />
+                <item android:offset="0.48" android:color="#FF4F46E5" />
+                <item android:offset="1.0" android:color="#FF6EE7B7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right wing: Sunburst Amber -> Fiery Orange -> Crimson Red -->
+    <path android:pathData="M76.5,38 C76.5,34.4 72.2,32.5 69.4,35.4 L50.8,64.8 C48.6,68.2 51.8,73.4 56.2,73.4 C58.6,73.4 60.6,72.1 61.8,70 L75.8,43.2 C76.3,41.6 76.5,39.8 76.5,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="76.5"
+                android:startY="34"
+                android:endX="50.5"
+                android:endY="73.4"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFBBF24" />
+                <item android:offset="0.48" android:color="#FFF97316" />
+                <item android:offset="1.0" android:color="#FFDC2626" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Translucent glass overlap at the crest valley -->
+    <path android:pathData="M54,59.5 L59.9,68.8 C58.4,71.8 56.3,73.4 54,73.4 C51.7,73.4 49.6,71.8 48.1,68.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="59.5"
+                android:endX="54"
+                android:endY="73.4"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#EEFFFFFF" />
+                <item android:offset="1.0" android:color="#7AFED7AA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm ember pulse dot floating above valley -->
+    <path android:pathData="M54,35.2 A4.3,4.3 0 1,0 54,43.8 A4.3,4.3 0 1,0 54,35.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="51"
+                android:startY="35.2"
+                android:endX="57"
+                android:endY="43.8"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="1.0" android:color="#FFFDBA74" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

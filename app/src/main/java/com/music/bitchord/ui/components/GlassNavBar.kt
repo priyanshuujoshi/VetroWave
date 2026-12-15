@@ -341,7 +341,7 @@ private fun GlassNowPlaying(
         fontSize = if (isInline) ACCESSORY_ARTIST_SIZE else EXPANDED_ARTIST_SIZE,
         letterSpacing = if (isInline) ACCESSORY_ARTIST_TRACKING else 0.1.sp,
     )
-    val glyphSlot = if (isInline) 32.dp else 40.dp
+    val glyphSlot = if (isInline) 32.dp else 44.dp
     val glyphSize = if (isInline) 24.dp else EXPANDED_GLYPH_SIZE
 
     Box(
@@ -390,10 +390,10 @@ private fun GlassNowPlaying(
                 .padding(
                     // The artwork sits in the end of a capsule, which curves
                     // away from it; at 8dp its corner met the curve.
-                    start = if (isInline) 14.dp else 12.dp,
+                    start = 14.dp,
                     end = if (isInline) 8.dp else 12.dp,
-                    top = if (isInline) 4.dp else 7.dp,
-                    bottom = if (isInline) 4.dp else 7.dp,
+                    top = if (isInline) 4.dp else 9.dp,
+                    bottom = if (isInline) 4.dp else 9.dp,
                 ),
         ) {
             // A music video plays in the cover's place at its own 16:9, as in
@@ -517,7 +517,7 @@ private val INLINE_LIFT = 7.dp
  * Semibold +0.4 read loose and the cut's own spacing tight.
  */
 private val ACCESSORY_TITLE_SIZE = 13.5.sp
-private val EXPANDED_TITLE_SIZE = 15.sp
+private val EXPANDED_TITLE_SIZE = 15.5.sp
 
 /**
  * W700, which in this app's family draws the Semibold cut (see SFProDisplay):
@@ -527,14 +527,14 @@ private val EXPANDED_TITLE_SIZE = 15.sp
 private val ACCESSORY_TITLE_WEIGHT = FontWeight.W700
 private val ACCESSORY_TITLE_TRACKING = 0.15.sp
 private val ACCESSORY_ARTIST_SIZE = 12.sp
-private val EXPANDED_ARTIST_SIZE = 13.sp
+private val EXPANDED_ARTIST_SIZE = 13.5.sp
 private val ACCESSORY_ARTIST_TRACKING = 0.35.sp
 
-/** The accessory's artwork, sized generously when expanded and balanced inline. */
+/** Market-standard 64dp expanded floating mini-player bar (46dp art + 18dp vertical padding). */
 private val ACCESSORY_ART_SIZE = 32.dp
 private val ACCESSORY_ART_CORNER = 6.dp
-private val EXPANDED_ART_SIZE = 40.dp
-private val EXPANDED_ART_CORNER = 8.dp
+private val EXPANDED_ART_SIZE = 46.dp
+private val EXPANDED_ART_CORNER = 10.dp
 
 /** The expanded play glyph: its triangle about Apple's 15pt tall. */
 private val EXPANDED_GLYPH_SIZE = 29.dp

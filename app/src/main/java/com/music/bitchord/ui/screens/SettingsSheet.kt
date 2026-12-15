@@ -96,6 +96,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -186,6 +187,10 @@ import com.music.bitchord.data.settings.GlassStyle
 import com.music.bitchord.data.settings.VetroThemePreset
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
+import com.halilibo.richtext.markdown.Markdown
+import com.halilibo.richtext.ui.RichTextStyle
+import com.halilibo.richtext.ui.material3.RichText
+import com.music.bitchord.BuildConfig
 import com.music.bitchord.ui.theme.VETRO_THEME_SPECS
 import com.music.bitchord.ui.theme.spec
 import kotlinx.coroutines.launch
@@ -326,8 +331,10 @@ fun SettingsScreen(
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val autoPlayOnBluetoothConnection by AppSettings.autoPlayOnBluetoothConnection.collectAsStateWithLifecycle()
     val autoResumeAfterFocusLoss by AppSettings.autoResumeAfterFocusLoss.collectAsStateWithLifecycle()
-    var checkingForUpdates by remember { mutableStateOf(false) }
-    var updateStatusMessage by remember { mutableStateOf<String?>(null) }
+    val checkStatus by AppUpdateChecker.checkStatus.collectAsStateWithLifecycle()
+    val availableUpdate by AppUpdateChecker.available.collectAsStateWithLifecycle()
+    val updateDownload by AppUpdateChecker.download.collectAsStateWithLifecycle()
+    val checkingForUpdates = checkStatus is AppUpdateChecker.CheckStatus.Checking
     val updateScope = rememberCoroutineScope()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
@@ -1473,6 +1480,87 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
+            val appLogoTitle = stringResource(R.string.app_icon)
+            row(appLogoTitle, "logo", "icon", "launcher", "og", "minimal", "default") {
+                var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
+                SettingsRow(
+                    icon = SfIcons.Apps,
+                    title = appLogoTitle,
+                    subtitle = stringResource(selectedIcon.labelRes),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AppIcon.entries.forEach { option ->
+                        val selected = option == selectedIcon
+                        Column(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .then(
+                                    if (selected) {
+                                        Modifier
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            .border(
+                                                1.5.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                                RoundedCornerShape(16.dp),
+                                            )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable {
+                                    selectedIcon = option
+                                    AppIcon.apply(context, option)
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val preview = option.previewRes
+                            if (preview == null) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        android.widget.ImageView(ctx).apply {
+                                            setImageResource(option.iconRes)
+                                            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                                        }
+                                    },
+                                    update = { view ->
+                                        view.setImageResource(option.iconRes)
+                                    },
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(RoundedCornerShape(18.dp)),
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(preview),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .scale(1.5f),
+                                )
+                            }
+                            Text(
+                                text = stringResource(option.labelRes),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
                 SettingsRow(
@@ -2195,91 +2283,140 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowNerdStats(!nerdStats) },
                 )
             }
-            val appIconTitle = stringResource(R.string.app_icon)
-            row(appIconTitle, "icon", "launcher", "logo") {
-                var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
-                SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AppIcon.entries.forEach { option ->
-                        val selected = option == selectedIcon
-                        Column(
-                            modifier = Modifier
-                                .width(84.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    selectedIcon = option
-                                    AppIcon.apply(context, option)
-                                }
-                                .padding(vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            // A glass foreground holds the finished icon in its own shape on the
-                            // central 72 of 108 dp: scaled 1.5× it fills the tile as designed.
-                            // Only the default goes through an adaptive mask.
-                            val preview = option.previewRes
-                            if (preview == null) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        android.widget.ImageView(ctx).apply { setImageResource(option.iconRes) }
-                                    },
+        }
+
+        if (shows(SettingsCategory.UPDATES)) SearchableSettingsGroup(search, header = stringResource(R.string.updates)) {
+            val checkUpdatesTitle = stringResource(R.string.check_for_updates)
+            val upToDateText = stringResource(R.string.up_to_date, version)
+            val statusSummary = when (val st = checkStatus) {
+                is AppUpdateChecker.CheckStatus.Checking -> stringResource(R.string.checking_updates)
+                is AppUpdateChecker.CheckStatus.UpToDate -> upToDateText
+                is AppUpdateChecker.CheckStatus.Available -> stringResource(R.string.update_available_status, st.info.version)
+                is AppUpdateChecker.CheckStatus.Error -> stringResource(R.string.update_error_status, st.message)
+                AppUpdateChecker.CheckStatus.Idle -> stringResource(R.string.updates_subtitle, version)
+            }
+            row(checkUpdatesTitle, "update", "updates", "version", "release", "download", "latest") {
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = checkUpdatesTitle,
+                    subtitle = statusSummary,
+                    value = if (checkingForUpdates) {
+                        stringResource(R.string.checking_updates)
+                    } else if (availableUpdate != null) {
+                        "v${availableUpdate!!.version}"
+                    } else {
+                        "v$version"
+                    },
+                    enabled = !checkingForUpdates,
+                    onClick = {
+                        updateScope.launch {
+                            AppUpdateChecker.check()
+                            when (val res = AppUpdateChecker.checkStatus.value) {
+                                is AppUpdateChecker.CheckStatus.UpToDate ->
+                                    Toast.makeText(context, upToDateText, Toast.LENGTH_SHORT).show()
+                                is AppUpdateChecker.CheckStatus.Error ->
+                                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                else -> {}
+                            }
+                        }
+                    },
+                )
+            }
+            availableUpdate?.let { info ->
+                row("download_update", "install", "update", "apk") {
+                    when (val dl = updateDownload) {
+                        is AppUpdateChecker.DownloadState.Downloading -> {
+                            val pct = (dl.fraction * 100f).roundToInt().coerceIn(0, 100)
+                            SettingsRow(
+                                icon = SfIcons.Download,
+                                title = stringResource(R.string.update_downloading_pct, pct),
+                                subtitle = stringResource(R.string.cancel),
+                                onClick = { AppUpdateChecker.cancelDownload() },
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = ROW_INSET, vertical = 6.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(RoundedCornerShape(22.dp)),
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(preview),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .scale(1.5f),
+                                        .fillMaxWidth(dl.fraction.coerceIn(0f, 1f))
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(MaterialTheme.colorScheme.primary),
                                 )
                             }
-                            Text(
-                                text = stringResource(option.labelRes),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.padding(top = 6.dp),
+                        }
+                        is AppUpdateChecker.DownloadState.Ready -> {
+                            SettingsRow(
+                                icon = SfIcons.Check,
+                                title = stringResource(R.string.install_now),
+                                subtitle = "v${info.version} · APK verified",
+                                onClick = { AppUpdateChecker.installApk(context, dl.file) },
                             )
+                        }
+                        is AppUpdateChecker.DownloadState.Failed -> {
+                            SettingsRow(
+                                icon = SfIcons.Download,
+                                title = stringResource(R.string.try_again),
+                                subtitle = dl.message,
+                                onClick = {
+                                    if (info.apkUrl != null) {
+                                        AppUpdateChecker.startDownload(context)
+                                    } else {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl)))
+                                    }
+                                },
+                            )
+                        }
+                        AppUpdateChecker.DownloadState.Idle -> {
+                            SettingsRow(
+                                icon = SfIcons.Download,
+                                title = stringResource(R.string.update_download_install, info.version),
+                                subtitle = stringResource(R.string.update_available_body, info.version),
+                                onClick = {
+                                    if (info.apkUrl != null) {
+                                        AppUpdateChecker.startDownload(context)
+                                    } else {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl)))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (!info.notes.isNullOrBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = ROW_INSET, end = ROW_INSET, bottom = 12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.whats_new),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                                RichText(style = RichTextStyle.Default) {
+                                    Markdown(info.notes)
+                                }
+                            }
                         }
                     }
                 }
             }
-            val checkUpdatesTitle = stringResource(R.string.check_for_updates)
-            row(checkUpdatesTitle, "update", "version", "release", "download") {
-                val upToDateText = stringResource(R.string.up_to_date, version)
+            row("releases", "github", "updates", "changelog", divided = availableUpdate != null) {
                 SettingsRow(
-                    icon = SfIcons.Download,
-                    title = checkUpdatesTitle,
-                    subtitle = updateStatusMessage ?: stringResource(R.string.check_for_updates_subtitle, version),
-                    value = if (checkingForUpdates) stringResource(R.string.checking_updates) else null,
-                    enabled = !checkingForUpdates,
+                    icon = SfIcons.Language,
+                    title = stringResource(R.string.update_open_release),
+                    subtitle = "github.com/priyanshuujoshi/VetroWave/releases",
                     onClick = {
-                        checkingForUpdates = true
-                        updateStatusMessage = null
-                        updateScope.launch {
-                            AppUpdateChecker.check()
-                            checkingForUpdates = false
-                            val found = AppUpdateChecker.available.value
-                            if (found != null) {
-                                updateStatusMessage = context.getString(R.string.update_available_status, found.version)
-                                onOpenUpdateDialog()
-                            } else {
-                                updateStatusMessage = upToDateText
-                                Toast.makeText(context, upToDateText, Toast.LENGTH_SHORT).show()
-                            }
-                        }
+                        val url = availableUpdate?.releaseUrl ?: "https://github.com/priyanshuujoshi/VetroWave/releases/latest"
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     },
                 )
             }
@@ -3333,6 +3470,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     NETWORK(R.string.network),
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
+    UPDATES(R.string.updates),
     LANGUAGE(R.string.language),
     ;
 
@@ -3348,6 +3486,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             NETWORK -> SfIcons.Dns
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
+            UPDATES -> SfIcons.Download
             LANGUAGE -> SfIcons.Language
         }
 }
