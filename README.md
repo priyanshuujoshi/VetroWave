@@ -15,8 +15,8 @@
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
-    <a href="#screenshots-gallery"><strong>Gallery</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v200"><strong>Highlights</strong></a> &nbsp;·&nbsp;
+    <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v200"><strong>What's New</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
     <a href="#contact"><strong>Contact</strong></a> &nbsp;·&nbsp;
@@ -27,104 +27,95 @@
 <br />
 
 > [!NOTE]
-> **Free Software & Attribution:** **VetroWave Mobile** is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Built on top of the open-source audio & playback engine of [**BitChord**](https://github.com/kushagrasinghx/BitChord) (`GPL-3.0`) with VetroWave's own Liquid Glass skin, custom theme builder, onboarding, and player customizations.
+> **Free Software & Attribution:** **VetroWave Mobile** is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Built on the open-source playback core of [**BitChord**](https://github.com/kushagrasinghx/BitChord) (`GPL-3.0`) with VetroWave's own Liquid Glass skin, 27 dynamic & pastel themes, custom palette builder, onboarding flow, and player visual studio.
 
 ---
 
-## Screenshots Gallery
+## Visual Showcase
 
-All screenshots below were captured live on Android with **Clear Liquid Glass** enabled:
+*(Captured live on Android in **Clear Liquid Glass** mode — responsive layout adapts automatically between mobile screens and desktop monitors.)*
 
-<table>
-  <tr>
-    <td align="center" width="25%">
-      <img src="screenshots/01_welcome.png" alt="Animated Onboarding Greeting" width="200" /><br />
-      <b>Welcome &amp; Name Setup</b><br />
-      <sub>Drifting mesh gradient greeting with VetroWave emblem</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/03_home.png" alt="Home Screen in Clear Glass" width="200" /><br />
-      <b>Home &amp; Clear Glass Dock</b><br />
-      <sub>Time-of-day greeting, dismissible sign-in card &amp; refracting pill dock</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/04b_explore.png" alt="Explore Moods" width="200" /><br />
-      <b>Explore &amp; Moods</b><br />
-      <sub>Genre hubs, moods &amp; floating Clear Glass mini-player</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/04_search.png" alt="Search" width="200" /><br />
-      <b>Instant Search</b><br />
-      <sub>Songs, artists, albums &amp; lossless/local filters</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="25%">
-      <img src="screenshots/10_now_playing_vinyl_waveform.png" alt="Now Playing Vinyl Legacy and Waveform" width="200" /><br />
-      <b>Vinyl Legacy &amp; Waveform</b><br />
-      <sub>Spinning grooved vinyl cover, waveform scrubber &amp; inline lyric cue</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/08_player_menu.png" alt="Player Three-Dot Quick Menu" width="200" /><br />
-      <b>Quick 3-Button &amp; ⋯ Menu</b><br />
-      <sub>Like / Dislike / Share tiles, Convert to video, Play again &amp; Loop</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/06_lyrics.png" alt="Synced Lyrics with Providers" width="200" /><br />
-      <b>Synced Motion Lyrics</b><br />
-      <sub>Blur-depth lyrics with 12+ providers &amp; live translation</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/07_lyrics_immersive.png" alt="Auto-Hide Lyrics Canvas" width="200" /><br />
-      <b>Idle Auto-Hide Lyrics</b><br />
-      <sub>Controls melt away automatically while reading lyrics</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="25%">
-      <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="200" /><br />
-      <b>Player Appearance</b><br />
-      <sub>Switch Plain, Immersive, Vinyl &amp; Vinyl Legacy styles live</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/11_settings.png" alt="Minimal Settings Screen" width="200" /><br />
-      <b>Minimal Settings</b><br />
-      <sub>Clean text-first hierarchy without cluttered cards</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/12_settings_themes.png" alt="27 VetroWave Themes" width="200" /><br />
-      <b>27 VetroWave Themes</b><br />
-      <sub>Aura Gradient, Classic Dark, Light &amp; Follow Album Art toggle</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="screenshots/13_settings_custom_palette.png" alt="Full Spectrum Custom Color Palette" width="200" /><br />
-      <b>Custom Palette Builder</b><br />
-      <sub>Full-spectrum S×V picker, 360° hue bar &amp; quick swatches</sub>
-    </td>
-  </tr>
-</table>
+### Onboarding, Home & Discovery
+
+Drifting gradient name greeting, `Home` with a personalized time-of-day welcome, dismissible (`×`) YouTube sign-in banner, automatic infinite scroll, and a refracting **Clear Liquid Glass** bottom dock with an expanded `40dp` floating mini-player.
+
+<p align="center">
+  <img src="screenshots/01_welcome.png" alt="Animated Onboarding Greeting" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/03_home.png" alt="Home Screen in Clear Glass" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/04b_explore.png" alt="Explore Moods" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/04_search.png" alt="Instant Search" width="245" />
+</p>
+
+---
+
+### Now Playing, Vinyl Studio & `⋯` Controls
+
+Streams **official audio by default** with one-tap **Convert to video / Convert to audio** switching, restored **`Like | Dislike | Share`** quick tiles even while signed out, **Play again**, **Loop mode**, **Sleep timer**, spinning **Vinyl** & grooved **Vinyl Legacy** art modes, and **Capsule / Waveform** seekbars.
+
+<p align="center">
+  <img src="screenshots/05_now_playing_immersive.png" alt="Now Playing Immersive" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/10_now_playing_vinyl_waveform.png" alt="Spinning Vinyl Legacy and Waveform Seekbar" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/08_player_menu.png" alt="Player Quick 3-Button Menu" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="245" />
+</p>
+
+---
+
+### Blur-Depth Synced Motion Lyrics
+
+Apple Music-inspired blur-depth synced lyrics across **12+ providers** with live language translation/romanization, tap-to-expand inline lyric previews, and **auto-hiding player controls** while reading.
+
+<p align="center">
+  <img src="screenshots/06_lyrics.png" alt="Synced Lyrics with Providers and Translation" width="265" />
+  &nbsp;&nbsp;
+  <img src="screenshots/07_lyrics_immersive.png" alt="Idle Auto-Hide Synced Lyrics" width="265" />
+</p>
+
+---
+
+### 27 VetroWave Themes, Custom Palette Builder & Minimal Settings
+
+Clean text-first Settings with **Follow album art** dynamic theming, **27 curated Aura Gradient, Classic Dark & Light presets**, `Frosted` / `Clear` / `Solid` glass materials, and an interactive **Full Spectrum Custom Color Palette** builder.
+
+<p align="center">
+  <img src="screenshots/11_settings.png" alt="Minimal Settings Screen" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/12_settings_themes.png" alt="27 VetroWave Themes and Clear Glass" width="245" />
+  &nbsp;&nbsp;
+  <img src="screenshots/13_settings_custom_palette.png" alt="Full Spectrum Custom Color Palette Builder" width="245" />
+</p>
 
 ---
 
 ## What's New in v2.0.0
 
-- **VetroWave Clear & Frosted Liquid Glass:** Enabled by default on Android 12+, with crisp specular selection-pill rims over artwork, `Frosted` / `Clear` / `Solid` materials, and a generous `40dp` floating mini-player bar.
-- **27 Themes + Dynamic Album Art + Custom Color Picker:** Choose from **Aura Gradient**, **Classic Dark**, or **Light** presets, toggle **Follow album art**, or craft any Dark/Light theme using the full-spectrum **Custom Color Palette** builder (`Settings → Appearance`).
-- **Personalized Home & Onboarding:** Animated gradient onboarding without filler step counters, crisp `Home` header + `Good morning / afternoon / evening` personal greeting, dismissible YouTube sign-in banner, and automatic infinite scroll.
-- **Audio by Default + Effortless Video Switcher:** Music streams studio audio first (`Convert to video` / `Convert to audio` one tap away inside Now Playing `⋯`).
-- **Player Visual Studio (`⋯ → Player appearance`):** Switch between `Immersive`, `Plain`, spinning `Vinyl`, and grooved `Vinyl Legacy` covers alongside `Capsule` or `Waveform` seekbars.
-- **Quick Controls & Restored 3-Button Bar:** `Like | Dislike | Share` tiles plus the `★` Like star stay accessible even while signed out, alongside `Play again`, `Loop mode` (`Off / All / One`), `Sleep timer`, and `Lyrics offset`.
-- **Smart Auto-Resume After Interruptions:** Automatically resumes playback after voice typing or brief external audio focus pauses (< 90s) unless you paused manually (`Settings → Playback`).
-- **In-App Updater & Minimal Settings:** Text-first Settings groups plus one-tap **Check for updates** (`Settings → Miscellaneous`) pulling directly from GitHub Releases.
-- **Complete Audiophile & Social Suite:** Multi-provider blur-depth synced lyrics + translation, Equalizer, Crossfade / Automix, Loudness Normalization, USB-DAC / Bit-Perfect output, Offline Downloads, Spotify Playlist Link Import, Listen Together, Last.fm / ListenBrainz, Discord RPC, Replay Year Story, Google Drive Backup, and Android Auto / Wear OS support.
+- **Clear & Frosted Liquid Glass Upgrade:** Enabled by default on Android 12+, featuring a crisp specular rim around the active tab pill over bright artwork, `Clear` / `Frosted` / `Solid` glass modes, and an enlarged `40dp` floating mini-player bar with `15sp` / `13sp` typography.
+- **27 Themes + Follow Album Art + Custom Color Picker:** Browse **Aura Gradient**, **Classic Dark**, and **Light** presets with opaque high-contrast swatch cards, enable live **Follow album art** tinting, or design custom dark/light palettes in **Settings → Appearance**.
+- **Personalized Home & Clean Onboarding:** Smooth animated gradient onboarding (`What should we call you?` → optional Google sign-in), crisp `Home` header + `Good morning / afternoon / evening` greeting, dismissible YouTube sign-in banner, and automatic infinite scroll.
+- **Audio by Default + Instant Video Switch:** Songs stream official studio audio by default; switch any track to video inside Now Playing `⋯ → Convert to video`.
+- **Player Appearance Studio (`⋯ → Player appearance`):** Switch cover styles live between `Immersive`, `Plain`, spinning `Vinyl`, and grooved `Vinyl Legacy`, and switch seekbars between `Capsule` and `Waveform`.
+- **Restored Quick Controls & Sleep Timer:** Top 3-button quick bar (`Like | Dislike | Share`) plus the `★` Like button stay accessible even while signed out (syncing when signed in), alongside **Play again**, **Loop mode**, **Sleep timer**, and **Lyrics offset**.
+- **Smart Auto-Resume After Voice Typing & Focus Loss:** Automatically resumes music after voice typing or brief external audio interruptions (< 90s) unless you paused manually (**Settings → Playback → Auto-resume after interruptions**).
+- **Minimal Settings & In-App Updater:** Clean card-free Settings rows plus one-tap **Check for updates** under **Settings → Miscellaneous** targeting GitHub Releases directly.
+- **Complete Audiophile Suite:** Multi-provider synced motion lyrics + translation, Equalizer, Automix DJ / Crossfade, Loudness Normalization, USB-DAC Bit-Perfect audio, Offline Downloads, Spotify Playlist Link Import, Listen Together, Replay / Yearly Recap, Last.fm / ListenBrainz, Discord RPC, Google Drive Backup, and Android Auto / Wear OS support.
 
 ---
 
 ## Download & Installation
 
-1. Open **[Releases](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**.
-2. Pick your APK (`VetroWave-v2.0.0_arm64-v8a.apk` for modern Android phones, or `VetroWave-v2.0.0.apk` universal build).
-3. Install on **Android 8.0+ (API 26+)**. Future updates can be downloaded directly inside **Settings → Miscellaneous → Check for updates**.
+1. Open the **[v2.0.0 Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**.
+2. Download the APK matching your device:
+   - **`VetroWave-v2.0.0_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.0.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.0_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.0_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+3. Install the APK on **Android 8.0+**. Future updates can be checked and installed directly inside **Settings → Miscellaneous → Check for updates**.
 
 ---
 
