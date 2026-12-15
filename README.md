@@ -177,7 +177,13 @@ If **VetroWave Mobile** improves your daily listening, consider supporting ongoi
 
 ---
 
-## License & Upstream Attribution
+## Credits, Upstream Attribution & License
 
-- Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md).
-- Based on **[BitChord](https://github.com/kushagrasinghx/BitChord)** by Kushagra Singh and contributors (`GPL-3.0`).
+VetroWave Mobile is open-source free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md). Huge thanks and full credit to the creators whose open-source engineering makes this app possible:
+
+- **Core Music Player Foundation — [BitChord](https://github.com/kushagrasinghx/BitChord) (`GPL-3.0`):** Created by **Kushagra Singh** and contributors. Powers the core YouTube Music streaming engine, Media3 ExoPlayer & USB-DAC bit-perfect pipeline, offline downloads, Equalizer, Automix, Replay analytics, Listen Together, and Wear OS / Android Auto integration upon which VetroWave Mobile's Liquid Glass skin and custom theme engine are built.
+- **Apple Music Word-Synced Lyrics & Providers:**
+  - **[lrc.red](https://lrc.red)** & **BiniLyrics / [binimum/am-lyrics](https://github.com/binimum/am-lyrics)** — Apple Music TTML syllable-by-syllable timing source and blur-depth motion-lyrics experience.
+  - **[BetterLyrics](https://github.com/boidushya/better-lyrics)** (`boidushya`) — Keyless Apple Music TTML word timings and Portato karaoke timings.
+  - **LyricsPlus**, **Unison**, **LRCLIB**, **KuGou**, **YouTube Music / Captions**, and **Genius** — Community synced lyrics and multi-provider fallbacks.
+- **Liquid Glass & UI Optics:** Built on **Echo-Music** (`EchoMusicApp/Echo-Music`, `GPL-3.0`) and Compose backdrop shaders, extended with **VetroWave's** Clear Glass specular pill rims, 27-theme engine, full-spectrum Custom Color Palette, and spinning Vinyl studio.
