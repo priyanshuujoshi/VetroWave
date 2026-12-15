@@ -33,62 +33,80 @@
 
 ## Visual Showcase
 
-*(Captured live on Android in **Clear Liquid Glass** mode — responsive layout adapts automatically between mobile screens and desktop monitors.)*
+*(Every pair below uses fluid percentage sizing so two screenshots sit balanced side-by-side on both phones and desktop monitors without awkward vertical stacking.)*
 
-### Onboarding, Home & Discovery
+### 1 · Personalized Onboarding & Clear Glass Home
 
-Drifting gradient name greeting, `Home` with a personalized time-of-day welcome, dismissible (`×`) YouTube sign-in banner, automatic infinite scroll, and a refracting **Clear Liquid Glass** bottom dock with an expanded `40dp` floating mini-player.
+Drifting multi-color gradient greeting (`What should we call you?` → optional Google sign-in), crisp **`Home`** header with a time-of-day welcome, dismissible (`×`) sign-in banner, infinite scroll pagination, and a refracting **Clear Liquid Glass** bottom dock with an enlarged `40dp` floating mini-player.
 
 <p align="center">
-  <img src="screenshots/01_welcome.png" alt="Animated Onboarding Greeting" width="245" />
+  <img src="screenshots/01_welcome.png" alt="Animated Onboarding Greeting" width="44%" />
   &nbsp;&nbsp;
-  <img src="screenshots/03_home.png" alt="Home Screen in Clear Glass" width="245" />
-  &nbsp;&nbsp;
-  <img src="screenshots/04b_explore.png" alt="Explore Moods" width="245" />
-  &nbsp;&nbsp;
-  <img src="screenshots/04_search.png" alt="Instant Search" width="245" />
+  <img src="screenshots/03_home.png" alt="Home Screen in Clear Liquid Glass" width="44%" />
 </p>
 
 ---
 
-### Now Playing, Vinyl Studio & `⋯` Controls
+### 2 · Explore Moods & Instant Search
 
-Streams **official audio by default** with one-tap **Convert to video / Convert to audio** switching, restored **`Like | Dislike | Share`** quick tiles even while signed out, **Play again**, **Loop mode**, **Sleep timer**, spinning **Vinyl** & grooved **Vinyl Legacy** art modes, and **Capsule / Waveform** seekbars.
+Browse mood & genre hubs, new releases, and live catalog results filtered cleanly across Songs, Artists, Albums, and Local/Addon sources with luminous active-tab lens rims over colorful artwork.
 
 <p align="center">
-  <img src="screenshots/05_now_playing_immersive.png" alt="Now Playing Immersive" width="245" />
+  <img src="screenshots/04b_explore.png" alt="Explore Moods in Clear Glass" width="44%" />
   &nbsp;&nbsp;
-  <img src="screenshots/10_now_playing_vinyl_waveform.png" alt="Spinning Vinyl Legacy and Waveform Seekbar" width="245" />
-  &nbsp;&nbsp;
-  <img src="screenshots/08_player_menu.png" alt="Player Quick 3-Button Menu" width="245" />
-  &nbsp;&nbsp;
-  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="245" />
+  <img src="screenshots/04_search.png" alt="Instant Search Results" width="44%" />
 </p>
 
 ---
 
-### Blur-Depth Synced Motion Lyrics
+### 3 · Now Playing, Vinyl Studio & `⋯` Quick Controls
 
-Apple Music-inspired blur-depth synced lyrics across **12+ providers** with live language translation/romanization, tap-to-expand inline lyric previews, and **auto-hiding player controls** while reading.
+Plays **official studio audio by default** with one-tap **Convert to video / Convert to audio** switching, restored **`Like | Dislike | Share`** quick tiles even while signed out, **Play again**, **Loop mode**, **Sleep timer**, spinning **Vinyl** & grooved **Vinyl Legacy** art modes, and **Capsule / Waveform** seekbars.
 
 <p align="center">
-  <img src="screenshots/06_lyrics.png" alt="Synced Lyrics with Providers and Translation" width="265" />
+  <img src="screenshots/05_now_playing_immersive.png" alt="Now Playing Immersive Cover" width="44%" />
   &nbsp;&nbsp;
-  <img src="screenshots/07_lyrics_immersive.png" alt="Idle Auto-Hide Synced Lyrics" width="265" />
+  <img src="screenshots/10_now_playing_vinyl_waveform.png" alt="Spinning Vinyl Legacy and Waveform Seekbar" width="44%" />
+</p>
+
+<br />
+
+<p align="center">
+  <img src="screenshots/08_player_menu.png" alt="Quick 3-Button and More Menu" width="44%" />
+  &nbsp;&nbsp;
+  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="44%" />
 </p>
 
 ---
 
-### 27 VetroWave Themes, Custom Palette Builder & Minimal Settings
+### 4 · Apple Music-Style Blur-Depth Synced Lyrics
 
-Clean text-first Settings with **Follow album art** dynamic theming, **27 curated Aura Gradient, Classic Dark & Light presets**, `Frosted` / `Clear` / `Solid` glass materials, and an interactive **Full Spectrum Custom Color Palette** builder.
+Synced motion lyrics across **12+ providers** with live language translation & romanization, inline tap-to-expand lyric previews above the seekbar, and **auto-hiding player controls** while reading.
 
 <p align="center">
-  <img src="screenshots/11_settings.png" alt="Minimal Settings Screen" width="245" />
+  <img src="screenshots/06_lyrics.png" alt="Synced Lyrics with Providers and Translation" width="44%" />
   &nbsp;&nbsp;
-  <img src="screenshots/12_settings_themes.png" alt="27 VetroWave Themes and Clear Glass" width="245" />
+  <img src="screenshots/07_lyrics_immersive.png" alt="Idle Auto-Hide Synced Lyrics" width="44%" />
+</p>
+
+---
+
+### 5 · 27 Themes, Full-Spectrum Custom Palette & Minimal Settings
+
+Clean text-first Settings with **Follow album art** dynamic tinting, **27 curated Aura Gradient, Classic Dark & Light presets**, `Frosted` / `Clear` / `Solid` glass materials, and an interactive **Full Spectrum Custom Color Palette** builder.
+
+<p align="center">
+  <img src="screenshots/12_settings_themes.png" alt="27 VetroWave Themes and Clear Glass" width="44%" />
   &nbsp;&nbsp;
-  <img src="screenshots/13_settings_custom_palette.png" alt="Full Spectrum Custom Color Palette Builder" width="245" />
+  <img src="screenshots/13_settings_custom_palette.png" alt="Full Spectrum Custom Color Palette Builder" width="44%" />
+</p>
+
+<br />
+
+<p align="center">
+  <img src="screenshots/11_settings.png" alt="Minimal Text-First Settings" width="44%" />
+  &nbsp;&nbsp;
+  <img src="screenshots/02_onboarding_signin.png" alt="Optional Google Account Onboarding" width="44%" />
 </p>
 
 ---
