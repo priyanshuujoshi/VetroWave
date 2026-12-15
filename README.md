@@ -59,12 +59,12 @@ Browse mood & genre hubs, new releases, and live catalog results filtered cleanl
 
 ---
 
-### 3 · Now Playing, Vinyl Studio & `⋯` Quick Controls
+### 3 · Now Playing (`Immersive`, `Plain`, `Vinyl Legacy`) & `⋯` Quick Controls
 
-Plays **official studio audio by default** with one-tap **Convert to video / Convert to audio** switching, restored **`Like | Dislike | Share`** quick tiles even while signed out, **Play again**, **Loop mode**, **Sleep timer**, spinning **Vinyl** & grooved **Vinyl Legacy** art modes, and **Capsule / Waveform** seekbars.
+Streams **official studio audio by default** with one-tap **Convert to video / Convert to audio** switching, restored **`Like | Dislike | Share`** quick tiles even while signed out, **Play again**, **Loop mode**, **Sleep timer**, interchangeable **Immersive / Plain / Vinyl / Vinyl Legacy** playing skins, and **Capsule / Waveform** seekbars.
 
 <p align="center">
-  <img src="screenshots/05_now_playing_immersive.png" alt="Now Playing Immersive Cover" width="44%" />
+  <img src="screenshots/05_now_playing_immersive.png" alt="Now Playing Immersive Full-Screen Cover" width="44%" />
   &nbsp;&nbsp;
   <img src="screenshots/10_now_playing_vinyl_waveform.png" alt="Spinning Vinyl Legacy and Waveform Seekbar" width="44%" />
 </p>
@@ -72,7 +72,7 @@ Plays **official studio audio by default** with one-tap **Convert to video / Con
 <br />
 
 <p align="center">
-  <img src="screenshots/08_player_menu.png" alt="Quick 3-Button and More Menu" width="44%" />
+  <img src="screenshots/08_player_menu.png" alt="Plain Cover with Quick 3-Button and More Menu" width="44%" />
   &nbsp;&nbsp;
   <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="44%" />
 </p>
@@ -127,8 +127,16 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ## Download & Installation
 
-1. Open the **[v2.0.0 Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**.
-2. Download the APK matching your device:
+<div align="center">
+  <p>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.0%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+    </a>
+  </p>
+</div>
+
+1. Click **Download for Android** above (or open the **[v2.0.0 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+2. Pick the APK matching your device:
    - **`VetroWave-v2.0.0_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
    - **`VetroWave-v2.0.0.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
    - **`VetroWave-v2.0.0_armeabi-v7a.apk`** *(32-bit ARM devices)*
@@ -177,13 +185,23 @@ If **VetroWave Mobile** improves your daily listening, consider supporting ongoi
 
 ---
 
+## Disclaimer & Non-Affiliation
+
+> [!IMPORTANT]
+> **VetroWave Mobile** is a completely independent, community-built open-source media player. It has **no connection, affiliation, partnership, sponsorship, or endorsement** with **Google LLC**, **YouTube / YouTube Music**, **Apple Inc. / Apple Music**, **Spotify AB**, **Dolby Laboratories**, **Last.fm**, **ListenBrainz**, **Discord Inc.**, **Genius**, or any other technology company, streaming service, or platform referenced, compatible with, or integrated inside this project.
+>
+> All product names, logos, trademarks, album artwork, audio streams, and lyrics remain the exclusive property of their respective owners and are accessed solely on the client side using publicly accessible endpoints or user-authorized sessions.
+
+---
+
 ## Credits, Upstream Attribution & License
 
 VetroWave Mobile is open-source free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md). Huge thanks and full credit to the creators whose open-source engineering makes this app possible:
 
 - **Core Music Player Foundation — [BitChord](https://github.com/kushagrasinghx/BitChord) (`GPL-3.0`):** Created by **Kushagra Singh** and contributors. Powers the core YouTube Music streaming engine, Media3 ExoPlayer & USB-DAC bit-perfect pipeline, offline downloads, Equalizer, Automix, Replay analytics, Listen Together, and Wear OS / Android Auto integration upon which VetroWave Mobile's Liquid Glass skin and custom theme engine are built.
 - **Apple Music Word-Synced Lyrics & Providers:**
-  - **[lrc.red](https://lrc.red)** & **BiniLyrics / [binimum/am-lyrics](https://github.com/binimum/am-lyrics)** — Apple Music TTML syllable-by-syllable timing source and blur-depth motion-lyrics experience.
-  - **[BetterLyrics](https://github.com/boidushya/better-lyrics)** (`boidushya`) — Keyless Apple Music TTML word timings and Portato karaoke timings.
-  - **LyricsPlus**, **Unison**, **LRCLIB**, **KuGou**, **YouTube Music / Captions**, and **Genius** — Community synced lyrics and multi-provider fallbacks.
+  - **[`binimum/am-lyrics`](https://github.com/binimum/am-lyrics)** (`@uimaxbai/am-lyrics` by **binimum / uimaxbai**, `MPL-2.0`) & **BiniLyrics** (`lyrics-api.binimum.org`) — Apple Music TTML syllable-by-syllable timing engine, wipe curve & blur-depth motion-lyrics experience.
+  - **[`boidushya/better-lyrics`](https://github.com/boidushya/better-lyrics)** (**BetterLyrics** by **Boidushya**) — Keyless Apple Music TTML word timings, Unison & Portato karaoke timings.
+  - **[`lrc.red`](https://lrc.red)** — ISRC-indexed Apple Music syllable-synced TTML catalogue.
+  - **LyricsPlus**, **LRCLIB**, **KuGou**, **YouTube Music / Captions**, and **Genius** — Community synced lyrics and multi-provider fallbacks.
 - **Liquid Glass & UI Optics:** Built on **Echo-Music** (`EchoMusicApp/Echo-Music`, `GPL-3.0`) and Compose backdrop shaders, extended with **VetroWave's** Clear Glass specular pill rims, 27-theme engine, full-spectrum Custom Color Palette, and spinning Vinyl studio.
