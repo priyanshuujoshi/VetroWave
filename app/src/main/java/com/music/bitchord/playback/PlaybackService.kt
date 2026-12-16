@@ -2713,12 +2713,12 @@ class PlaybackService : MediaLibraryService() {
     private fun notificationButtons(forCar: Boolean = false): List<CommandButton> {
         val liked = isLiked(player?.currentMediaItem)
         // The icon constant tells controllers like Android Auto what the button
-        // means; the custom drawable swaps Material's sharp star for the
+        // means; the custom drawable swaps Material's sharp heart for the
         // player's rounded one on the notification itself.
         val favorite = if (!canLike(player?.currentMediaItem)) null else CommandButton.Builder(
-            if (liked) CommandButton.ICON_STAR_FILLED else CommandButton.ICON_STAR_UNFILLED,
+            if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
         )
-            .setCustomIconResId(if (liked) R.drawable.ic_notification_star_filled else R.drawable.ic_notification_star)
+            .setCustomIconResId(if (liked) R.drawable.ic_notification_heart_filled else R.drawable.ic_notification_heart)
             .setSessionCommand(favoriteCommand)
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .setDisplayName(getString(if (liked) R.string.remove_from_liked else R.string.like))

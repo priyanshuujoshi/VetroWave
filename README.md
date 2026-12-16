@@ -16,7 +16,8 @@
   </p>
   <p>
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v200"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v201"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
     <a href="#contact"><strong>Contact</strong></a> &nbsp;·&nbsp;
@@ -121,9 +122,56 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 - **Personalized Home & Clean Onboarding:** Smooth animated gradient onboarding (`What should we call you?` → optional Google sign-in), crisp `Home` header + `Good morning / afternoon / evening` greeting, dismissible YouTube sign-in banner, and automatic infinite scroll.
 - **Audio by Default + Instant Video Switch:** Songs stream official studio audio by default; switch any track to video inside Now Playing `⋯ → Convert to video`.
 - **Player Appearance Studio (`⋯ → Player appearance`):** Switch cover styles live between `Immersive`, `Plain`, spinning `Vinyl`, and grooved `Vinyl Legacy`, and switch seekbars between `Capsule` and `Waveform`.
-- **Restored Quick Controls & Sleep Timer:** Top 3-button quick bar (`Like | Dislike | Share`) plus the `★` Like button stay accessible even while signed out (syncing when signed in), alongside **Play again**, **Loop mode**, **Sleep timer**, and **Lyrics offset**.
+- **Restored Quick Controls & Sleep Timer:** Top 3-button quick bar (`Like | Dislike | Share`) plus the `♥` Like button stay accessible even while signed out (syncing when signed in), alongside **Play again**, **Loop mode**, **Sleep timer**, and **Lyrics offset**.
 - **Smart Auto-Resume After Voice Typing & Focus Loss:** Automatically resumes music after voice typing or brief external audio interruptions (< 90s) unless you paused manually (**Settings → Playback → Auto-resume after interruptions**).
 - **Complete Audiophile Suite:** Multi-provider synced motion lyrics + translation, Equalizer, Automix DJ / Crossfade, Loudness Normalization, USB-DAC Bit-Perfect audio, Offline Downloads, Spotify Playlist Link Import, Listen Together, Replay / Yearly Recap, Last.fm / ListenBrainz, Discord RPC, Google Drive Backup, and Android Auto / Wear OS support.
+
+---
+
+## Android Auto and Gemini Support
+
+VetroWave Mobile implements a full Jetpack Media3 `MediaLibraryService` and standard Android `MEDIA_PLAY_FROM_SEARCH` voice routing for cars and hands-free listening.
+
+### How to Enable VetroWave in Android Auto (Sideloaded / GitHub Builds)
+
+Android Auto hides non-Play-Store APKs by default. Enable Developer Mode once on your phone:
+
+1. Open **Settings → Connected devices → Android Auto** (or **Apps → Android Auto → Configure in Android Auto**).
+2. Scroll to the bottom, tap **Version** **10 times**, and accept the Developer mode prompt.
+3. Tap the **`⋮`** menu (top right) → **Developer settings**.
+4. Turn **ON** **Unknown sources** and restart Android Auto.
+
+### Android Auto Features & Playlist End Behavior
+
+- **4 Car Browse Tabs:** **Quick picks**, **Recents**, **Liked** (includes Shuffle), and **Library** (**Playlists**, **Explore**, **Downloads**, **Local Music**, and **Listen Together** when active).
+- **Car Controls:** **Like / Unlike**, **Shuffle**, **Start Radio**, **Playback Resumption**, and one-tap auto-play from queue rows.
+- **Skipping the Last Song in a Playlist:**
+  - **AutoPlay ON (default):** Automatically queues related radio tracks so pressing **Next** on the last song continues seamlessly into radio playback.
+  - **Repeat All ON:** Stashes AutoPlay and wraps **Next** back cleanly to track 1.
+  - **Both OFF (or offline):** Stops cleanly on the last track without advancing past the end.
+
+### Gemini & Google Assistant Voice Support (What Works vs. Platform Limits)
+
+| Scenario | Behavior | Why |
+| :--- | :--- | :--- |
+| **Android Auto (VetroWave active):** *"Hey Google, play \<song / playlist\>"* | **Supported** | Android Auto routes voice queries (`searchQuery` / `ACTION_PLAY_FROM_SEARCH`) straight to VetroWave's active `MediaLibraryService`. |
+| **Classic Google Assistant on phone:** *"Play \<song\> on VetroWave"* | **Supported** | Classic Assistant routes `MEDIA_PLAY_FROM_SEARCH` intents to installed music apps. |
+| **Gemini on phone:** *"Play \<song\> on VetroWave"* | **Blocked by Gemini** | Gemini only launches officially partnered Connected Apps (e.g. YouTube Music, Spotify) by name and asks you to open third-party apps manually. |
+
+> [!TIP]
+> **Phone Voice Workaround:** Open **Gemini → Profile → Settings → Digital assistants from Google** and switch back to **Google Assistant** if you want *"Play \<song\> on VetroWave"* hands-free on your phone.
+
+### Testing Without a Car (Desktop Head Unit / DHU)
+
+You can run Android Auto directly on Windows/macOS/Linux over USB using Google's official **Desktop Head Unit (DHU)**:
+
+1. Install **Android Auto Desktop Head Unit Emulator** from Android Studio → **SDK Manager → SDK Tools**.
+2. Enable **Unknown sources** + tap **`⋮` → Start head unit server** inside Android Auto Developer settings on your phone (with USB Debugging enabled).
+3. Run:
+   ```powershell
+   adb forward tcp:5277 tcp:5277
+   desktop-head-unit.exe
+   ```
 
 ---
 

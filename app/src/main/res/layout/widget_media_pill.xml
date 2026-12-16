@@ -86,9 +86,9 @@
                 android:orientation="vertical">
 
                 <!--
-                  Inset by the star's own inset inside its button (9dp of padding
+                  Inset by the heart's own inset inside its button (9dp of padding
                   plus the glyph's side bearing), so the text starts exactly above
-                  the star rather than to the left of it.
+                  the heart rather than to the left of it.
                 -->
                 <TextView
                     android:id="@+id/widget_title"
@@ -116,7 +116,7 @@
                         android:background="@drawable/widget_transport_button"
                         android:contentDescription="@string/like"
                         android:padding="9dp"
-                        android:src="@drawable/ic_widget_star" />
+                        android:src="@drawable/ic_widget_heart" />
 
                     <FrameLayout
                         android:layout_width="0dp"

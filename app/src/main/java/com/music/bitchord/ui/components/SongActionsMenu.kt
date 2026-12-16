@@ -235,7 +235,7 @@ fun SongActionsMenu(
         if (startsGroup()) IosMenuSeparator()
         IosMenuQuickActions {
             IosMenuQuickAction(
-                icon = if (liked) SfIcons.StarFill else SfIcons.Star,
+                icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
                 label = stringResource(R.string.like),
                 tint = if (liked) palette.accent else null,
                 onClick = onToggleLike,
