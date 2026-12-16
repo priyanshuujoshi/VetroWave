@@ -1827,6 +1827,17 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    /**
+     * When specified (wide desktop/landscape), aligns the top of the lyric list
+     * and active verse anchor with the album cover art's top edge rather than
+     * jumping to the very top or pushing the first verse halfway down.
+     */
+    alignedTopOffset: Dp = Dp.Unspecified,
+    /**
+     * Optional footer appended at the very end of the scrollable lyrics list
+     * (used on desktop so translation & source appear when scrolling to the end).
+     */
+    bottomFooter: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -1864,10 +1875,17 @@ internal fun LyricsPanel(
             }
         }
     }
-    // What the stack arranges itself around. The outgoing line starts dimming
-    // as the panel leaves it rather than when its last word ends, so the dim,
-    // the blur and the movement are one gesture.
-    val focusLine = if (leadLine >= 0) leadLine else scrollLine
+    val topAnchored = alignedTopOffset != Dp.Unspecified
+    val centered = centerFocus && isSynced && !topAnchored
+    // When anchored to the album art's top edge, hold the active vocal on-screen
+    // rather than pre-scrolling away 550ms early and clipping the upper half.
+    val focusLine = if (topAnchored && scrollLine >= 0) {
+        scrollLine
+    } else if (leadLine >= 0) {
+        leadLine
+    } else {
+        scrollLine
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -1968,20 +1986,17 @@ internal fun LyricsPanel(
     // every line while the reader's place in the song is unchanged, and a reset
     // here would snap the panel back to the top mid-read.
     var placed by remember(trackKey) { mutableStateOf(false) }
-    // Unsynced text has no line to hold anywhere, and centred it would only
-    // open with half a screen of nothing above the first verse.
-    val centered = centerFocus && isSynced
-    // Where a row [size] tall has to sit, in the list's own item offsets, to be
-    // the line being read: its top on the top padding, or its middle on the
-    // middle of the viewport.
-    val focusOffset: (Int) -> Int = { size ->
-        if (!centered) {
-            0
-        } else {
-            val info = listState.layoutInfo
-            (info.viewportStartOffset + info.viewportEndOffset) / 2 - size / 2
+    val targetViewportOffset: (Int) -> Int = { size ->
+        when {
+            topAnchored -> listState.layoutInfo.beforeContentPadding
+            centered -> {
+                val info = listState.layoutInfo
+                (info.viewportStartOffset + info.viewportEndOffset) / 2 - size / 2
+            }
+            else -> 0
         }
     }
+    val initialScrollOffset = if (centered) -targetViewportOffset(0) else 0
     // Nothing resets [browsing] off [controlsOpen] any more. It used to, so
     // that tapping the controls back resumed following — but the controls now
     // also come back by scrolling up, and clearing the flag there handed the
@@ -2004,13 +2019,13 @@ internal fun LyricsPanel(
             val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
             when {
                 !placed -> {
-                    listState.scrollToItem(focusLine, scrollOffset = -focusOffset(0))
+                    listState.scrollToItem(focusLine, scrollOffset = initialScrollOffset)
                     // The row's height is only known once it is laid out, and
                     // centring needs half of it.
                     if (centered) {
                         listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == focusLine }
-                            ?.let { listState.scrollBy((it.offset - focusOffset(it.size)).toFloat()) }
+                            ?.let { listState.scrollBy((it.offset - targetViewportOffset(it.size)).toFloat()) }
                     }
                     placed = true
                 }
@@ -2020,7 +2035,7 @@ internal fun LyricsPanel(
                 // list's default spring.
                 visible != null -> {
                     val span = scrollLead(lines, clock.longValue).toInt()
-                    val distance = (visible.offset - focusOffset(visible.size)).toFloat()
+                    val distance = (visible.offset - targetViewportOffset(visible.size)).toFloat()
                     run = ScrollRun(run.id + 1, distance, span)
                     // The same curve the rows catch up on. Two different
                     // curves and a row with no delay at all still trails the
@@ -2035,7 +2050,7 @@ internal fun LyricsPanel(
                 // scrolled past. How far is not known without laying the rows
                 // out, so this hands back to the list's own staged scroll.
                 else -> {
-                    listState.animateScrollToItem(focusLine, scrollOffset = -focusOffset(0))
+                    listState.animateScrollToItem(focusLine, scrollOffset = initialScrollOffset)
                     // That lands the row's top on the middle; the last half
                     // line is settled once its height is known.
                     if (centered) {
@@ -2043,7 +2058,7 @@ internal fun LyricsPanel(
                             .firstOrNull { it.index == focusLine }
                             ?.let {
                                 listState.animateScrollBy(
-                                    value = (it.offset - focusOffset(it.size)).toFloat(),
+                                    value = (it.offset - targetViewportOffset(it.size)).toFloat(),
                                     animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                                 )
                             }
@@ -2082,19 +2097,29 @@ internal fun LyricsPanel(
             // below takes taps at the initial pass, so while a pick is open it
             // would swallow every choice before the row ever saw it.
             .revealLyricsControlsOnTap(!controlsOpen && !picking, onBottomHalfTap)
-            .fadingEdges(),
+            .then(
+                if (topAnchored) {
+                    Modifier.fadingEdges(topFadePx = { 0f })
+                } else {
+                    Modifier.fadingEdges()
+                },
+            ),
         // Each row carries GLOW_ROOM of its own inset for the halo, so the
         // list hands that much back — otherwise the lines would sit a glow's
         // width further apart and further in than they used to.
         // Centred, half the viewport above the first line, so that it too can
         // be brought to the middle.
         contentPadding = PaddingValues(
-            top = if (centered) {
-                with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
-            } else {
-                40.dp - GLOW_ROOM
+            top = when {
+                topAnchored -> alignedTopOffset.coerceAtLeast(8.dp)
+                centered -> with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
+                else -> 40.dp - GLOW_ROOM
             },
-            bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
+            bottom = if (bottomFooter != null) {
+                72.dp
+            } else {
+                with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f
+            },
             start = PLAYER_GUTTER - GLOW_ROOM,
             end = PLAYER_GUTTER - GLOW_ROOM,
         ),
@@ -2564,6 +2589,17 @@ internal fun LyricsPanel(
                         }
                     }
                 }
+                }
+            }
+        }
+        if (bottomFooter != null) {
+            item(key = "desktop_lyrics_footer") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 28.dp, bottom = 12.dp, start = GLOW_ROOM, end = GLOW_ROOM),
+                ) {
+                    bottomFooter()
                 }
             }
         }

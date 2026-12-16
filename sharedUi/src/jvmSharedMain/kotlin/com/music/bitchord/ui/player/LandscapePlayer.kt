@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.menuAnchor
@@ -146,7 +148,13 @@ internal fun LandscapePlayerLayout(
     actions: @Composable () -> Unit,
     /** Credits and transport. [compact] is a phone-height window. */
     mainPane: @Composable (compact: Boolean) -> Unit,
-    lyricsPane: @Composable () -> Unit,
+    /**
+     * Optional Apple-Music-style compact deck rendered under the artwork on
+     * tall desktop/tablet screens while the right column is showing lyrics
+     * (title, artist, heart like, ⋯ menu, scrubber, and transport).
+     */
+    lyricsLeftDeck: (@Composable () -> Unit)? = null,
+    lyricsPane: @Composable (artTopInset: Dp) -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -164,6 +172,7 @@ internal fun LandscapePlayerLayout(
             val compact = maxHeight < LANDSCAPE_COMPACT_HEIGHT
             val gutter = if (compact) LANDSCAPE_GUTTER_COMPACT else PLAYER_GUTTER
 
+            var artTopInset by remember { mutableStateOf(0.dp) }
             Row(
                 modifier = Modifier
                     .widthIn(max = LANDSCAPE_PLAYER_MAX_WIDTH)
@@ -191,10 +200,18 @@ internal fun LandscapePlayerLayout(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        artwork(Modifier.size(minOf(maxWidth, maxHeight)))
+                        val artSize = minOf(maxWidth, maxHeight)
+                        val computedTop = ((maxHeight - artSize) * 0.5f).coerceAtLeast(0.dp)
+                        if (artTopInset != computedTop) artTopInset = computedTop
+                        artwork(Modifier.size(artSize))
                     }
-                    Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
-                    actions()
+                    if (!compact && pane == PlayerPane.Lyrics && lyricsLeftDeck != null) {
+                        Spacer(Modifier.height(18.dp))
+                        lyricsLeftDeck()
+                    } else {
+                        Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
+                        actions()
+                    }
                 }
 
                 AnimatedContent(
@@ -232,7 +249,7 @@ internal fun LandscapePlayerLayout(
                                 .fillMaxSize()
                                 .padding(horizontal = PLAYER_GUTTER),
                         ) {
-                            lyricsPane()
+                            lyricsPane(artTopInset)
                         }
                         PlayerPane.Queue -> Box(
                             Modifier
@@ -559,10 +576,51 @@ internal fun LandscapeLyricsPane(
     pickBar: @Composable () -> Unit = {},
     romanizationToggle: @Composable () -> Unit,
     translationToggle: @Composable () -> Unit,
+    controlsAtTop: Boolean = false,
+    hideBottomControls: Boolean = false,
+    topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
     panel: @Composable (Modifier) -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
+    val controlsRow: @Composable () -> Unit = {
+        if (picking) {
+            Box(Modifier.fillMaxWidth()) { pickBar() }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (controlsAtTop) 0.dp else 10.dp, bottom = if (controlsAtTop) 8.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.height(34.dp).widthIn(min = LYRICS_TOGGLE_SLOT), contentAlignment = Alignment.CenterStart) {
+                    if (hasLyrics) romanizationToggle()
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LyricsStatusWithChange(
+                        status = status,
+                        onStatusClick = onStatusClick,
+                    )
+                }
+                Box(Modifier.height(34.dp).widthIn(min = LYRICS_TOGGLE_SLOT), contentAlignment = Alignment.CenterEnd) {
+                    translationToggle()
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (topInset > 0.dp) Modifier.padding(top = topInset).clipToBounds() else Modifier),
+    ) {
+        if (controlsAtTop) {
+            controlsRow()
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -571,10 +629,6 @@ internal fun LandscapeLyricsPane(
             if (hasLyrics) {
                 panel(Modifier.fillMaxSize())
             } else {
-                // Held at a fixed line rather than through
-                // [LyricsUnavailableLine] or [LyricsLoadingLine]: those fade
-                // out after a few seconds, which here would leave the whole
-                // column blank for as long as the track keeps playing.
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.titleMedium,
@@ -584,40 +638,8 @@ internal fun LandscapeLyricsPane(
                 )
             }
         }
-        // While a pick is open the row below gives way to the bar: the two
-        // toggles in it would redraw the very lines the pick is indexing, and
-        // the status line is the one thing the bar's own Cancel and Share sit
-        // where.
-        if (picking) {
-            Box(Modifier.fillMaxWidth()) { pickBar() }
-        } else {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Slots either side, two buttons wide whether or not the toggles are
-            // drawn, so the status line stays centred as lyrics arrive. Karaoke, on
-            // the right, is there with lyrics or without: it splits the audio itself.
-            Box(Modifier.height(34.dp).widthIn(min = LYRICS_TOGGLE_SLOT), contentAlignment = Alignment.CenterStart) {
-                if (hasLyrics) romanizationToggle()
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                LyricsStatusWithChange(
-                    status = status,
-                    onStatusClick = onStatusClick,
-                )
-            }
-            Box(Modifier.height(34.dp).widthIn(min = LYRICS_TOGGLE_SLOT), contentAlignment = Alignment.CenterEnd) {
-                translationToggle()
-            }
-        }
+        if (!controlsAtTop && !hideBottomControls) {
+            controlsRow()
         }
     }
 }

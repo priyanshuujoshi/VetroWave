@@ -69,6 +69,9 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -90,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
@@ -851,6 +855,21 @@ private fun SlidingPlayerDeck(
  * glyphs, a volume capsule flanked by speaker icons, and lyrics / AirPlay /
  * queue along the bottom.
  */
+/**
+ * Out-of-band bridge allowing desktop hosts to switch wide player panes
+ * ("MAIN", "LYRICS", "QUEUE") and observe lyrics-mode state without expanding
+ * [NowPlayingScreen]'s Composable parameter signature.
+ */
+class NowPlayingPaneBridge(
+    val onLyricsOpenChanged: (Boolean) -> Unit = {},
+) {
+    var lyricsFocusRequest by mutableIntStateOf(0)
+    var paneSelectionRequest by mutableStateOf<Pair<Int, String>?>(null)
+    var isFullscreen by mutableStateOf(false)
+}
+
+val LocalNowPlayingPaneBridge = staticCompositionLocalOf<NowPlayingPaneBridge?> { null }
+
 @Composable
 @OptIn(ExperimentalHazeApi::class, ExperimentalHazeMaterialsApi::class)
 fun NowPlayingScreen(
@@ -984,6 +1003,7 @@ fun NowPlayingScreen(
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val paneBridge = LocalNowPlayingPaneBridge.current
     val density = LocalDensity.current
     val haptics = rememberHaptics()
 
@@ -1261,6 +1281,7 @@ fun NowPlayingScreen(
         derivedStateOf { playerDeckReveal.value >= 0.999f }
     }
     LaunchedEffect(lyricsOpen, queueOpen) {
+        paneBridge?.onLyricsOpenChanged?.invoke(lyricsOpen)
         PlayerSettings.setLastPlayerScreen(
             when {
                 lyricsOpen -> LastPlayerScreen.LYRICS
@@ -1284,6 +1305,26 @@ fun NowPlayingScreen(
     val closeLyrics: () -> Unit = {
         lyricsControlsOpen = false
         lyricsOpen = false
+    }
+    LaunchedEffect(paneBridge?.lyricsFocusRequest) {
+        if ((paneBridge?.lyricsFocusRequest ?: 0) > 0) {
+            openLyrics()
+        }
+    }
+    LaunchedEffect(paneBridge?.paneSelectionRequest?.first) {
+        when (paneBridge?.paneSelectionRequest?.second) {
+            "LYRICS" -> openLyrics()
+            "QUEUE" -> {
+                queueVisit++
+                queueControlsOpen = true
+                queueOpen = true
+                closeLyrics()
+            }
+            "MAIN" -> {
+                queueOpen = false
+                closeLyrics()
+            }
+        }
     }
     val toggleLyrics: () -> Unit = {
         if (lyricsOpen) closeLyrics() else openLyrics()
@@ -2657,9 +2698,96 @@ fun NowPlayingScreen(
                             },
                         )
                     },
-                    lyricsPane = {
+                    lyricsLeftDeck = if (windowWidth >= TABLET_PLAYER_MIN_WIDTH && windowHeight >= 540.dp) {
+                        {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                LandscapeCredits(
+                                    song = song,
+                                    infoTransition = infoTransition,
+                                    signedIn = signedIn,
+                                    likeStatus = likeStatus,
+                                    showRevertCue = showRevertCue,
+                                    onToggleLike = onToggleLike,
+                                    onOpenMenu = onOpenMenu,
+                                    onOpenAlbum = onOpenAlbum,
+                                    onOpenArtist = onOpenArtist,
+                                    iconSize = 24.dp,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                PlayerScrubber(
+                                    shown = shown,
+                                    durationMs = durationMs,
+                                    loading = versionAligning || audioVersionSwitching,
+                                    mixing = mixing && !scrub.scrubbing,
+                                    transitionWindow = transitionWindow
+                                        ?.takeIf { !scrub.scrubbing && it.end > it.start }
+                                        ?.let { it.start..it.end },
+                                    onScrub = onScrub,
+                                    onScrubFinished = onScrubFinished,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircleGlyph(
+                                        icon = Icons.Rounded.Shuffle,
+                                        contentDescription = stringResource(
+                                            if (shuffleEnabled) Res.string.shuffle_off else Res.string.shuffle_on,
+                                        ),
+                                        onClick = { if (!controlsLocked) onToggleShuffle() },
+                                        active = shuffleEnabled,
+                                        showDisc = false,
+                                        iconSize = 18.dp,
+                                    )
+                                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                        TransportRow(
+                                            isPlaying = isPlaying,
+                                            isLoading = isLoading || audioVersionSwitching,
+                                            previousEnabled = !controlsLocked &&
+                                                (hasPrevious || pastRestartPoint),
+                                            nextEnabled = !controlsLocked && hasNext,
+                                            onPrevious = onPrevious,
+                                            onPlayPause = onPlayPause,
+                                            onNext = onNext,
+                                            compact = true,
+                                            animationsActive = !panelOpen,
+                                        )
+                                    }
+                                    CircleGlyph(
+                                        icon = if (repeatMode == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                        contentDescription = stringResource(
+                                            when (repeatMode) {
+                                                1 -> Res.string.repeat_all
+                                                2 -> Res.string.repeat_one
+                                                else -> Res.string.repeat_off
+                                            },
+                                        ),
+                                        onClick = { if (!controlsLocked) onCycleRepeat() },
+                                        active = repeatMode != 0,
+                                        showDisc = false,
+                                        iconSize = 18.dp,
+                                    )
+                                }
+                                if (!hideVolumeBar) {
+                                    Spacer(Modifier.height(8.dp))
+                                    VolumeRow(
+                                        value = { volume.level.value },
+                                        onValueChange = onVolumeChange,
+                                        onValueChangeFinished = onVolumeChangeFinished,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    lyricsPane = { artTopInset ->
+                        val desktopHost = paneBridge != null
+                        val fullscreen = paneBridge?.isFullscreen == true
+                        val hasLyrics = lyricsTranslation.displayedLyrics.isNotEmpty()
                         LandscapeLyricsPane(
-                            hasLyrics = lyricsTranslation.displayedLyrics.isNotEmpty(),
+                            hasLyrics = hasLyrics,
                             placeholder = if (lyricsUnavailable) {
                                 stringResource(Res.string.lyrics_not_available)
                             } else {
@@ -2683,18 +2811,45 @@ fun NowPlayingScreen(
                             translationToggle = {
                                 LyricsToggles(lyricsTranslation, lyrics, karaokeFeature, left = false)
                             },
+                            controlsAtTop = false,
+                            hideBottomControls = desktopHost,
+                            topInset = if (desktopHost) artTopInset else 0.dp,
                         ) { panelModifier ->
                             LyricsTranslationMotion(
                                 trigger = lyricsTranslation.transition,
                                 reduceMotion = lyricsTranslation.reduceMotion,
                                 modifier = panelModifier,
                             ) { particleProgress ->
-                                // [controlsOpen] is a constant `true`: that flag
-                                // exists because the portrait player hides its
-                                // transport behind the lyrics and needs a tap to
-                                // bring it back. Here there is nothing hidden for
-                                // a tap to reveal, and leaving the reveal gesture
-                                // armed would only eat taps meant for the lines.
+                                val scrollFooter: (@Composable () -> Unit)? = if (desktopHost && !fullscreen) {
+                                    {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(Modifier.height(34.dp).widthIn(min = 76.dp), contentAlignment = Alignment.CenterStart) {
+                                                if (hasLyrics) {
+                                                    LyricsToggles(lyricsTranslation, lyrics, karaokeFeature, left = true)
+                                                }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(horizontal = 12.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                LyricsStatusWithChange(
+                                                    status = lyricsTranslation.status,
+                                                    onStatusClick = { showLyricsProviders = true },
+                                                )
+                                            }
+                                            Box(Modifier.height(34.dp).widthIn(min = 76.dp), contentAlignment = Alignment.CenterEnd) {
+                                                LyricsToggles(lyricsTranslation, lyrics, karaokeFeature, left = false)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
                                 LyricsPanel(
                                     lines = lyrics.orEmpty(),
                                     subLines = lyricsTranslation.subLines,
@@ -2712,7 +2867,9 @@ fun NowPlayingScreen(
                                     picked = lyricPicker.picks,
                                     onPickLine = lyricPicker.pick,
                                     onTogglePick = lyricPicker.toggle,
-                                    centerFocus = true,
+                                    centerFocus = false,
+                                    alignedTopOffset = if (desktopHost) 0.dp else artTopInset,
+                                    bottomFooter = scrollFooter,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

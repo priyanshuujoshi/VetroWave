@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.playback.PlaybackPosition
 
@@ -20,6 +21,7 @@ fun SyncedLyricsPanel(
     onSeekToLine: (Long) -> Unit,
     /** See [LyricsPanel]'s own: the sung line held mid-panel, not at its top. */
     centerFocus: Boolean = false,
+    alignedTopOffset: Dp = Dp.Unspecified,
     modifier: Modifier = Modifier,
 ) {
     LyricsPanel(
@@ -33,6 +35,7 @@ fun SyncedLyricsPanel(
         onRevealControls = {},
         onHideControls = {},
         centerFocus = centerFocus,
+        alignedTopOffset = alignedTopOffset,
         modifier = modifier,
     )
 }

@@ -37,6 +37,7 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerMana
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream as NpVideoStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -1150,6 +1151,53 @@ object StreamResolver {
      * long a single holder can keep the gate is [EXTRACTOR_TIMEOUT_SECONDS].
      */
     private val extractionGate = Mutex()
+
+    class VideoFallbackStream(
+        val url: String,
+        val width: Int,
+        val height: Int,
+        val heights: List<Int>,
+    )
+
+    suspend fun resolveVideoFallback(videoId: String, maxHeight: Int = 720): VideoFallbackStream? {
+        init
+        return try {
+            extractionGate.withLock {
+                withContext(Dispatchers.IO) {
+                    val extractor = ServiceList.YouTube.getStreamExtractor(
+                        "https://www.youtube.com/watch?v=$videoId",
+                    )
+                    extractor.fetchPage()
+                    val all: List<NpVideoStream> = (extractor.videoOnlyStreams.orEmpty() + extractor.videoStreams.orEmpty())
+                        .filter {
+                            !it.content.isNullOrBlank() &&
+                                it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                                (it.height > 0 || !it.resolution.isNullOrBlank())
+                        }
+                    if (all.isEmpty()) return@withContext null
+                    val heights = all.mapNotNull { it.height.takeIf { h -> h > 0 } }.distinct().sortedDescending()
+                    val underCap = all.filter { it.height in 1..maxHeight }
+                    val picked = (underCap.ifEmpty { all }).maxByOrNull { s ->
+                        val resScore = s.height * 10
+                        val mp4Bonus = if (s.format?.mimeType?.contains("mp4", ignoreCase = true) == true) 5 else 0
+                        val voBonus = if (s.isVideoOnly) 2 else 0
+                        resScore + mp4Bonus + voBonus
+                    } ?: return@withContext null
+                    VideoFallbackStream(
+                        url = picked.content,
+                        width = picked.width.takeIf { it > 0 } ?: ((picked.height * 16) / 9),
+                        height = picked.height.takeIf { it > 0 } ?: 720,
+                        heights = heights,
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "NewPipe video fallback failed for $videoId: ${e.message}")
+            null
+        }
+    }
 
     private suspend fun extractStream(
         videoId: String,

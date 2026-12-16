@@ -529,21 +529,91 @@ object YtMusicRepository {
             return video
         }
         val target = TrackMatcher.targetOf(song)
-        for (query in TrackMatcher.queries(target)) {
+        val cleanTitle = TrackMatcher.searchableTitle(song.title, song.artist)
+        val primaryArtist = TrackMatcher.primaryArtist(song.artist)
+        val videoQueries = buildList {
+            if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
+                add("$cleanTitle $primaryArtist official music video")
+                add("$cleanTitle $primaryArtist official video")
+            }
+            addAll(TrackMatcher.queries(target))
+        }.distinct()
+
+        for (query in videoQueries) {
             val candidates = search(query, SearchFilter.VIDEOS)
                 .getOrNull()
                 ?.filterIsInstance<SearchResult.Track>()
                 ?.map { it.song }
                 .orEmpty()
-            TrackMatcher.best(candidates, target)?.let { match ->
-                Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' ($query)")
+            pickOfficialVideoMatch(candidates, song, target)?.let { match ->
+                Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' by '${match.artist}' ($query)")
                 videoVersionCache[song.videoId] = match
                 return match
             }
         }
-        Log.w(TAG, "video switch: no video match for '${song.title}' by '${song.artist}'")
-        videoVersionCache[song.videoId] = null
+        Log.w(TAG, "video switch: no official video match for '${song.title}' by '${song.artist}'")
         return null
+    }
+
+    private fun pickOfficialVideoMatch(
+        candidates: List<Song>,
+        source: Song,
+        target: TrackMatcher.Target,
+    ): Song? {
+        if (candidates.isEmpty()) return null
+        val srcTitleLower = source.title.lowercase()
+        val wanted = TrackMatcher.parseTitle(source.title, source.artist)
+        val primaryArtist = TrackMatcher.primaryArtist(source.artist)
+        val junkMarkers = listOf(
+            "slowed", "reverb", "8d ", " 8d", "karaoke", "cover", "whatsapp", "status",
+            "ringtone", "reaction", "mashup", "lofi", "lo-fi", "sped up", "nightcore", "8d audio",
+        )
+        val officialLabels = listOf(
+            "official", "vevo", "t-series", "saregama", "sony music", "zee music", "yrf",
+            "tips", "aditya music", "speed records", "universal", "warner", "columbia",
+            "atlantic", "interscope", "republic", "records", "music", "studios", "topic",
+        )
+
+        var bestSong: Song? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (c in candidates) {
+            val cTitleLower = c.title.lowercase()
+            val cArtistLower = c.artist.lowercase()
+
+            // Never match derivative fan edits/reuploads unless source song is itself one.
+            if (junkMarkers.any { m -> m in cTitleLower && m !in srcTitleLower }) continue
+
+            val got = TrackMatcher.parseTitle(c.title, c.artist)
+            val titleMatch = wanted.core == got.core ||
+                (wanted.core.length > 3 && (got.core.contains(wanted.core) || wanted.core.contains(got.core)))
+            if (!titleMatch) continue
+            if (wanted.versions != got.versions) continue
+
+            val sharesArtist = TrackMatcher.sharesArtist(source.artist, c.artist)
+            val artistInTitle = primaryArtist.length >= 2 && cTitleLower.contains(primaryArtist)
+            val isOfficialLabel = officialLabels.any { lbl -> lbl in cArtistLower || lbl in cTitleLower }
+
+            // Strict guard against random unrelated fan channels: require artist overlap OR
+            // artist named in title alongside an official channel/MV tag.
+            if (!sharesArtist && !(artistInTitle && isOfficialLabel)) continue
+
+            var score = 0
+            if (wanted.core == got.core) score += 200
+            if (sharesArtist) score += 160
+            if (artistInTitle) score += 90
+            if ("official music video" in cTitleLower || "official video" in cTitleLower) score += 140
+            else if ("official" in cTitleLower || "official" in cArtistLower || "vevo" in cArtistLower) score += 100
+            if (officialLabels.any { it in cArtistLower }) score += 60
+            if ("lyric" in cTitleLower || "lyrical" in cTitleLower || "audio" in cTitleLower) score -= 90
+            if (c.isVideo) score += 40
+
+            if (score > bestScore) {
+                bestScore = score
+                bestSong = c
+            }
+        }
+        return bestSong?.copy(isVideo = true)
     }
 
     /**
@@ -557,7 +627,6 @@ object YtMusicRepository {
      * Signed out, YouTube pairs nothing, so the request is not made at all.
      */
     private suspend fun officialVersion(song: Song, wantAudio: Boolean): Song? {
-        if (Innertube.cookie == null) return null
         val pair = try {
             InnertubeParser.parseVersionPair(Innertube.next(song.videoId), song.videoId, wantAudio)
         } catch (e: CancellationException) {
