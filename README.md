@@ -124,7 +124,7 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 - **Player Appearance Studio (`⋯ → Player appearance`):** Switch cover styles live between `Immersive`, `Plain`, spinning `Vinyl`, and grooved `Vinyl Legacy`, and switch seekbars between `Capsule` and `Waveform`.
 - **Restored Quick Controls & Sleep Timer:** Top 3-button quick bar (`Like | Dislike | Share`) plus the `♥` Like button stay accessible even while signed out (syncing when signed in), alongside **Play again**, **Loop mode**, **Sleep timer**, and **Lyrics offset**.
 - **Smart Auto-Resume After Voice Typing & Focus Loss:** Automatically resumes music after voice typing or brief external audio interruptions (< 90s) unless you paused manually (**Settings → Playback → Auto-resume after interruptions**).
-- **Complete Audiophile Suite:** Multi-provider synced motion lyrics + translation, Equalizer, Automix DJ / Crossfade, Loudness Normalization, USB-DAC Bit-Perfect audio, Offline Downloads, Spotify Playlist Link Import, Listen Together, Replay / Yearly Recap, Last.fm / ListenBrainz, Discord RPC, Google Drive Backup, and Android Auto / Wear OS support.
+- **Complete Audiophile Suite:** Multi-provider synced motion lyrics + translation, Equaliser, Automix DJ / Crossfade, Loudness Normalisation, USB-DAC Bit-Perfect audio, Offline Downloads, Spotify Playlist Link Import, Listen Together, Replay / Yearly Recap, Last.fm / ListenBrainz, Discord RPC, Google Drive Backup, and Android Auto / Wear OS support.
 
 ---
 
@@ -141,7 +141,7 @@ Android Auto hides non-Play-Store APKs by default. Enable Developer Mode once on
 3. Tap the **`⋮`** menu (top right) → **Developer settings**.
 4. Turn **ON** **Unknown sources** and restart Android Auto.
 
-### Android Auto Features & Playlist End Behavior
+### Android Auto Features & Playlist End Behaviour
 
 - **4 Car Browse Tabs:** **Quick picks**, **Recents**, **Liked** (includes Shuffle), and **Library** (**Playlists**, **Explore**, **Downloads**, **Local Music**, and **Listen Together** when active).
 - **Car Controls:** **Like / Unlike**, **Shuffle**, **Start Radio**, **Playback Resumption**, and one-tap auto-play from queue rows.
@@ -152,7 +152,7 @@ Android Auto hides non-Play-Store APKs by default. Enable Developer Mode once on
 
 ### Gemini & Google Assistant Voice Support (What Works vs. Platform Limits)
 
-| Scenario | Behavior | Why |
+| Scenario | Behaviour | Why |
 | :--- | :--- | :--- |
 | **Android Auto (VetroWave active):** *"Hey Google, play \<song / playlist\>"* | **Supported** | Android Auto routes voice queries (`searchQuery` / `ACTION_PLAY_FROM_SEARCH`) straight to VetroWave's active `MediaLibraryService`. |
 | **Classic Google Assistant on phone:** *"Play \<song\> on VetroWave"* | **Supported** | Classic Assistant routes `MEDIA_PLAY_FROM_SEARCH` intents to installed music apps. |
