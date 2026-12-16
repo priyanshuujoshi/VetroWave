@@ -9,14 +9,14 @@
     <sub>Clear &amp; Frosted Liquid Glass &nbsp;·&nbsp; 27 Dynamic Aura &amp; Pastel Themes &nbsp;·&nbsp; Vinyl &amp; Waveform Player &nbsp;·&nbsp; Word-Synced Motion Lyrics</sub>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Release-v2.0.1%20Android%208.0%2B-f97316?style=for-the-badge&logo=android&logoColor=white" alt="Release v2.0.1" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Release-v2.0.2%20Android%208.0%2B-f97316?style=for-the-badge&logo=android&logoColor=white" alt="Release v2.0.2" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge&logo=gnu&logoColor=white" alt="License GPL-3.0" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v201"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v202"><strong>What's New</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
@@ -112,19 +112,11 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## What's New in v2.0.1
+## What's New in v2.0.2
 
-- **New Minimal VetroWave Logo + Logo Switcher:** Ships by default with the new minimal plain obsidian badge housing VetroWave's crisp white/translucent **`V`** emblem, while **Settings → Appearance → App logo** lets you switch back to **OG Gradient**, **Monochrome**, **Liquid Glass**, or **Neon** badges anytime.
-- **Dedicated `Updates` Screen in Settings:** Check GitHub Releases, monitor live APK download progress, review the changelog, and install updates directly inside **Settings → Updates**.
-- **64dp Market-Standard Floating Mini-Player:** Expanded the Clear Liquid Glass & standard floating mini-player bar to `64dp` height (`46dp` album art, `15.5sp` / `13.5sp` typography) matching modern Android & iOS streaming players.
-- **Clear & Frosted Liquid Glass Upgrade:** Enabled by default on Android 12+, featuring a crisp specular rim around the active tab pill over bright artwork and `Clear` / `Frosted` / `Solid` glass modes.
-- **27 Themes + Follow Album Art + Custom Color Picker:** Browse **Aura Gradient**, **Classic Dark**, and **Light** presets with opaque high-contrast swatch cards, enable live **Follow album art** tinting, or design custom dark/light palettes in **Settings → Appearance**.
-- **Personalized Home & Clean Onboarding:** Smooth animated gradient onboarding (`What should we call you?` → optional Google sign-in), crisp `Home` header + `Good morning / afternoon / evening` greeting, dismissible YouTube sign-in banner, and automatic infinite scroll.
-- **Audio by Default + Instant Video Switch:** Songs stream official studio audio by default; switch any track to video inside Now Playing `⋯ → Convert to video`.
-- **Player Appearance Studio (`⋯ → Player appearance`):** Switch cover styles live between `Immersive`, `Plain`, spinning `Vinyl`, and grooved `Vinyl Legacy`, and switch seekbars between `Capsule` and `Waveform`.
-- **Restored Quick Controls & Sleep Timer:** Top 3-button quick bar (`Like | Dislike | Share`) plus the `♥` Like button stay accessible even while signed out (syncing when signed in), alongside **Play again**, **Loop mode**, **Sleep timer**, and **Lyrics offset**.
-- **Smart Auto-Resume After Voice Typing & Focus Loss:** Automatically resumes music after voice typing or brief external audio interruptions (< 90s) unless you paused manually (**Settings → Playback → Auto-resume after interruptions**).
-- **Complete Audiophile Suite:** Multi-provider synced motion lyrics + translation, Equaliser, Automix DJ / Crossfade, Loudness Normalisation, USB-DAC Bit-Perfect audio, Offline Downloads, Spotify Playlist Link Import, Listen Together, Replay / Yearly Recap, Last.fm / ListenBrainz, Discord RPC, Google Drive Backup, and Android Auto / Wear OS support.
+- **Heart (`♥`) Like Icons Everywhere:** Replaced the star icon with a crisp **Heart** (`♥`) Like button across Now Playing, Quick Actions (`⋯`), the Android media notification, and the home screen widget (`MediaWidgetPill`).
+- **Android Auto & Voice Search Polish:** Full `MediaLibraryService` + `ACTION_PLAY_FROM_SEARCH` voice routing when active in Android Auto, seamless AutoPlay radio continuation on skipping past the last playlist track, and verified test coverage (`AndroidAutoVoiceAndSkipTest`).
+- **Shared Player Engine & UI Polish:** Shared Kotlin Multiplatform player, lyrics, and Media3 updates plus all `v2.0.1` features (`V` Minimal logo + App Logo switcher, dedicated **Settings → Updates** GitHub APK updater, `64dp` Liquid Glass mini-player, 27 themes + custom palette, audio-first streaming, Player Appearance Skins, and smart auto-resume).
 
 ---
 
@@ -180,17 +172,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.1%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.2%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.1 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.0.2 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.1_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.1.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.1_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.1_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.0.2_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.2.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.2_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.2_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---
