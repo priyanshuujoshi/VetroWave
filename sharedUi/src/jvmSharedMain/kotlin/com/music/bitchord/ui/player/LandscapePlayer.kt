@@ -9,6 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -428,8 +431,8 @@ internal fun LandscapeMainPane(
     credits: @Composable () -> Unit,
     /** The one-line lyric over the scrubber; null where synced lyrics are off. */
     lyricStrip: (@Composable () -> Unit)?,
-    scrubber: @Composable () -> Unit,
-    transport: @Composable () -> Unit,
+    scrubber: (@Composable () -> Unit)?,
+    transport: (@Composable () -> Unit)?,
     /** Null where Settings hides the volume bar. */
     volume: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
@@ -449,14 +452,18 @@ internal fun LandscapeMainPane(
             Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
         }
         credits()
-        Spacer(Modifier.height(if (compact) 2.dp else 10.dp))
-        lyricStrip?.invoke()
-        scrubber()
-        Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
-        transport()
-        if (volume != null) {
-            Spacer(Modifier.height(if (compact) 0.dp else 12.dp))
-            volume()
+        if (lyricStrip != null || scrubber != null || transport != null || volume != null) {
+            Spacer(Modifier.height(if (compact) 2.dp else 10.dp))
+            lyricStrip?.invoke()
+            scrubber?.invoke()
+            if (transport != null) {
+                Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
+                transport()
+            }
+            if (volume != null) {
+                Spacer(Modifier.height(if (compact) 0.dp else 12.dp))
+                volume()
+            }
         }
     }
 }
@@ -483,8 +490,14 @@ internal fun LandscapeCredits(
     onOpenArtist: (browseId: String?, name: String) -> Unit,
     modifier: Modifier = Modifier,
     iconSize: androidx.compose.ui.unit.Dp = 19.dp,
+    cleanCoverOnly: Boolean = false,
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+    val rowInteraction = remember { MutableInteractionSource() }
+    val rowHovered by rowInteraction.collectIsHoveredAsState()
+    Row(
+        modifier = modifier.then(if (cleanCoverOnly) Modifier.hoverable(rowInteraction) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         SlidingSongInfo(
             song = song,
             transition = infoTransition,
@@ -527,7 +540,7 @@ internal fun LandscapeCredits(
         // guest — but a local file or a finished download is liked on the
         // device, which needs none.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (signedIn || song.localUri != null) {
+            if (!cleanCoverOnly && (signedIn || song.localUri != null)) {
                 val liked = likeStatus == LikeStatus.LIKE
                 CircleGlyph(
                     icon = if (liked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
@@ -546,7 +559,9 @@ internal fun LandscapeCredits(
                 icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
                 contentDescription = stringResource(Res.string.more),
                 onClick = onOpenMenu,
-                modifier = Modifier.menuAnchor(),
+                modifier = Modifier
+                    .menuAnchor()
+                    .then(if (cleanCoverOnly) Modifier.alpha(if (rowHovered) 1f else 0f) else Modifier),
                 showDisc = false,
                 iconSize = iconSize,
             )

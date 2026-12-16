@@ -276,6 +276,7 @@ interface PlayerSettingsSource {
     val hideLyricsPreview: StateFlow<Boolean>
     val showQueueHistory: StateFlow<Boolean>
     val hideVolumeBar: StateFlow<Boolean>
+    val albumArtOnlyMode: StateFlow<Boolean> get() = defaultAlbumArtOnlyMode
     /** Hides the drag handle at the top of the main player. */
     val hidePlayerHandle: StateFlow<Boolean>
     /** Hide the device status bar while the player is up. Always false where there is none. */
@@ -354,6 +355,7 @@ internal val PlayerSettings: PlayerSettingsSource
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
 private val defaultSeekbarStyle: StateFlow<SeekbarStyle> = MutableStateFlow(SeekbarStyle.STANDARD)
 private val defaultArtworkStyle: StateFlow<ArtworkStyle> = MutableStateFlow(ArtworkStyle.IMMERSIVE)
+private val defaultAlbumArtOnlyMode: StateFlow<Boolean> = MutableStateFlow(false)
 
 /** The lyric offset sheet's range, in milliseconds either way. */
 const val MIN_LYRICS_OFFSET_MS = -5_000

@@ -5473,6 +5473,7 @@ fun DesktopModals(controller: DesktopAppController) {
                                 val repeatMode by controller.repeatMode.collectAsState()
                                 val autoplayOn by controller.autoplayEnabled.collectAsState()
                                 val hideVolumeBar by DesktopSettings.hideVolumeBar.collectAsState()
+                                val albumArtOnly by DesktopSettings.albumArtOnlyMode.collectAsState()
 
                                 PhoneStyleMenuRow(
                                     icon = if (preferMusicOnly) Icons.Rounded.Videocam else Icons.Rounded.MusicNote,
@@ -5480,6 +5481,13 @@ fun DesktopModals(controller: DesktopAppController) {
                                 ) {
                                     controller.dismissSongMenu()
                                     controller.togglePreferAudioVideo()
+                                }
+                                PhoneStyleMenuRow(
+                                    icon = if (albumArtOnly) Icons.Rounded.OpenInFull else Icons.Rounded.Album,
+                                    label = if (albumArtOnly) "Show player controls" else "Album art & title only",
+                                ) {
+                                    DesktopSettings.setAlbumArtOnlyMode(!albumArtOnly)
+                                    controller.dismissSongMenu()
                                 }
                                 PhoneStyleMenuRow(
                                     icon = if (hideVolumeBar) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,

@@ -824,53 +824,54 @@ private fun NowPlayingOverlay(
                     menuOpen = { controller.songMenuTarget.value != null },
                 )
 
-                // Top bar: keep ALWAYS mounted & clickable in fullscreen (subtle resting alpha) so Exit Fullscreen & Close X can never lock up.
-                val showTopControls = (!lyricsOpenNow && !isFullscreen) || hoverTop || introRevealTop
+                // Top bar (back dropdown, fullscreen, close): hidden cleanly until the cursor hovers near the top edge.
                 val topControlsAlpha by animateFloatAsState(
-                    targetValue = if (showTopControls) 1f else if (isFullscreen) 0.52f else 0.72f,
+                    targetValue = if (hoverTop) 1f else 0f,
                     animationSpec = tween(200),
                     label = "overlayTopControlsAlpha",
                 )
-                Box(
-                    modifier = Modifier
-                        .zIndex(10f)
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                        .alpha(topControlsAlpha),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                if (topControlsAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .zIndex(10f)
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .alpha(topControlsAlpha),
                     ) {
-                        GlassOverlayIconButton(
-                            icon = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Back",
-                            onClick = {
-                                if (isFullscreen) onToggleFullscreen(false)
-                                controller.nowPlayingOpen.value = false
-                            },
-                        )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             GlassOverlayIconButton(
-                                icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = if (isFullscreen) "Exit Full Screen" else "Full Screen",
-                                onClick = {
-                                    onToggleFullscreen(!isFullscreen)
-                                },
-                            )
-                            GlassOverlayIconButton(
-                                icon = Icons.Rounded.Close,
-                                contentDescription = "Close Player Preview",
+                                icon = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Back",
                                 onClick = {
                                     if (isFullscreen) onToggleFullscreen(false)
                                     controller.nowPlayingOpen.value = false
                                 },
                             )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                GlassOverlayIconButton(
+                                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                    contentDescription = if (isFullscreen) "Exit Full Screen" else "Full Screen",
+                                    onClick = {
+                                        onToggleFullscreen(!isFullscreen)
+                                    },
+                                )
+                                GlassOverlayIconButton(
+                                    icon = Icons.Rounded.Close,
+                                    contentDescription = "Close Player Preview",
+                                    onClick = {
+                                        if (isFullscreen) onToggleFullscreen(false)
+                                        controller.nowPlayingOpen.value = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }

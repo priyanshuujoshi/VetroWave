@@ -113,6 +113,7 @@ data class PersistedDesktopConfig(
     val audioQuality: String = AudioQuality.HIGH.name,
     val showNerdStats: Boolean = false,
     val hideVolumeBar: Boolean = false,
+    val albumArtOnlyMode: Boolean = false,
     val hidePlayerHandle: Boolean = false,
     val showTotalDuration: Boolean = false,
     val hideLyricsPreview: Boolean = false,
@@ -203,6 +204,7 @@ object DesktopSettings {
     val audioQuality = MutableStateFlow(parseEnum(persisted.audioQuality, AudioQuality.HIGH))
     val showNerdStats = MutableStateFlow(persisted.showNerdStats)
     val hideVolumeBar = MutableStateFlow(persisted.hideVolumeBar)
+    val albumArtOnlyMode = MutableStateFlow(persisted.albumArtOnlyMode)
     val hidePlayerHandle = MutableStateFlow(persisted.hidePlayerHandle)
     val showTotalDuration = MutableStateFlow(persisted.showTotalDuration)
     val hideLyricsPreview = MutableStateFlow(persisted.hideLyricsPreview)
@@ -448,6 +450,11 @@ object DesktopSettings {
         it.copy(hideVolumeBar = value)
     }
 
+    fun setAlbumArtOnlyMode(value: Boolean) = update {
+        albumArtOnlyMode.value = value
+        it.copy(albumArtOnlyMode = value)
+    }
+
     fun setHidePlayerHandle(value: Boolean) = update {
         hidePlayerHandle.value = value
         it.copy(hidePlayerHandle = value)
@@ -603,6 +610,7 @@ object DesktopSettings {
         translationLanguage.value = parsed.translationLanguage
         showNerdStats.value = parsed.showNerdStats
         hideVolumeBar.value = parsed.hideVolumeBar
+        albumArtOnlyMode.value = parsed.albumArtOnlyMode
         hidePlayerHandle.value = parsed.hidePlayerHandle
         showTotalDuration.value = parsed.showTotalDuration
         hideLyricsPreview.value = parsed.hideLyricsPreview
@@ -671,6 +679,7 @@ object DesktopSettings {
         override val hideLyricsPreview = DesktopSettings.hideLyricsPreview
         override val showQueueHistory = DesktopSettings.showQueueHistory
         override val hideVolumeBar = DesktopSettings.hideVolumeBar
+        override val albumArtOnlyMode = DesktopSettings.albumArtOnlyMode
         override val hidePlayerHandle = DesktopSettings.hidePlayerHandle
         override val hideStatusBar = MutableStateFlow(false)
         override val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)

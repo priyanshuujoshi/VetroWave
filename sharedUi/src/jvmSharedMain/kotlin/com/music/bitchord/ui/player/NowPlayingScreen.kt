@@ -1059,6 +1059,7 @@ fun NowPlayingScreen(
         onSeek(adjustedLyricsSeekTarget(lineTimeMs, lyricsOffsetMs))
     }
     val hideVolumeBar by PlayerSettings.hideVolumeBar.collectAsStateWithLifecycle()
+    val albumArtOnly by PlayerSettings.albumArtOnlyMode.collectAsStateWithLifecycle()
     val hidePlayerHandle by PlayerSettings.hidePlayerHandle.collectAsStateWithLifecycle()
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
     // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
@@ -2614,11 +2615,11 @@ fun NowPlayingScreen(
                             )
                         }
                     },
-                    actions = playerActions,
+                    actions = if (albumArtOnly) ({}) else playerActions,
                     mainPane = { compact ->
                         LandscapeMainPane(
                             compact = compact,
-                            caption = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                            caption = if (hideSongStatus || albumArtOnly) null else playbackOriginText(song, playedBy),
                             onOpenCaption = openPlaybackOrigin,
                             credits = {
                                 LandscapeCredits(
@@ -2632,9 +2633,10 @@ fun NowPlayingScreen(
                                     onOpenAlbum = onOpenAlbum,
                                     onOpenArtist = onOpenArtist,
                                     iconSize = 25.dp,
+                                    cleanCoverOnly = albumArtOnly,
                                 )
                             },
-                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview) {
+                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview && !albumArtOnly) {
                                 {
                                     CurrentLyricStrip(
                                         lines = lyricsTranslation.displayedLyrics,
@@ -2650,7 +2652,7 @@ fun NowPlayingScreen(
                             } else {
                                 null
                             },
-                            scrubber = {
+                            scrubber = if (albumArtOnly) null else ({
                                 PlayerScrubber(
                                     shown = shown,
                                     durationMs = durationMs,
@@ -2670,8 +2672,8 @@ fun NowPlayingScreen(
                                             .padding(horizontal = 8.dp),
                                     )
                                 }
-                            },
-                            transport = {
+                            }),
+                            transport = if (albumArtOnly) null else ({
                                 TransportRow(
                                     isPlaying = isPlaying,
                                     isLoading = isLoading || audioVersionSwitching,
@@ -2684,8 +2686,8 @@ fun NowPlayingScreen(
                                     compact = compact,
                                     animationsActive = !panelOpen,
                                 )
-                            },
-                            volume = if (hideVolumeBar) {
+                            }),
+                            volume = if (hideVolumeBar || albumArtOnly) {
                                 null
                             } else {
                                 {
@@ -4800,7 +4802,7 @@ fun NowPlayingScreen(
                         // as it is on, and a scroll that would reveal it is refused
                         // (see [LyricsPanel]'s bottom-half tap), so nothing brings the
                         // player back under somebody choosing lines.
-                        visible = !lyricPicker.picking &&
+                        visible = !albumArtOnly && !lyricPicker.picking &&
                             (!lyricsOpen || lyricsControlsOpen) &&
                             (!queueOpen || (queueControlsOpen && !queueSelection.active)) &&
                             (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
