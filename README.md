@@ -23,6 +23,7 @@
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
     <a href="#whats-new-in-v203"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#feature-comparison-v202--v203"><strong>v2.0.2 vs v2.0.3</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
@@ -41,7 +42,7 @@
 ## Update Highlights
 
 <div align="center">
-  <img src="assets/release-highlights.png" alt="VetroWave Mobile v2.0.3 & Desktop v2.0.2 Feature Highlights" width="100%" />
+  <img src="assets/release-highlights.png" alt="VetroWave Mobile v2.0.3 Feature Highlights" width="100%" />
 </div>
 
 ---
@@ -132,6 +133,19 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 - **Liquid Glass Bar & Theme Studio Organization:** Refined lens-refracting **Liquid** (default) vs **Classic** bar animation style toggle, organized **Color Themes** into clean `Aura`, `Dark`, `Light`, and `Custom` category pills separate from Neutral presets, and added the **Nothing Style** monochrome app icon.
 - **Unified Heart (`♥`) Likes, Offline Wi-Fi Transfer & VetroPerfect:** Replaced remaining Artist page stars with **Hearts (`♥`)**, added offline local Wi-Fi file send/receive with a **Show Received Files** folder shortcut, renamed playback output to **VetroPerfect Output**, and added an in-app **What's New in This Version** viewer inside **Settings → Updates**.
 - **R8 Release Speed:** Built with full R8 Compose optimization and shrinker enabled for smooth cold launches and scrolling.
+
+---
+
+## Feature Comparison (`v2.0.2 → v2.0.3`)
+
+| Feature Area | Previous (`v2.0.2`) | New (`v2.0.3`) |
+| :--- | :--- | :--- |
+| **AI Karaoke Engine** | Quantized int8 model (`stems_scnet_q8.onnx`), cluster seeking dropouts | Official **FP32 SCNet** (`scnet_cpu.onnx`) single-pass sequential decode, `0%` default vocals & frosted **Preparing / Ready** card over player & home |
+| **Navigation & Glass Bar** | Single glass pill transition style | **Liquid Glass** (lens-refracting, default) vs **Classic** animation switcher preserving `2.0.1` bar thickness |
+| **Themes & App Icons** | Flat theme list & 2 app icons | Neutral presets separated from categorized **Aura / Dark / Light / Custom** studio + **Nothing Style** monochrome icon |
+| **Wireless & Cross-Device Sync** | Manual file import & local queue | **Offline LAN Wi-Fi Send/Receive** with **Show Received Files** shortcut, **Phone-to-Desktop** handoff & wireless remote sync |
+| **Audio Power Tools & UI** | Star icon left on Artist profiles, BitPerfect label | **10-Band EQ**, **ReplayGain**, **Smart Playlists**, **VetroPerfect Output**, **Hearts (`♥`)** everywhere & **What's New** inside Settings |
+| **Performance** | Debug/heavy main UI pass | Full **R8 Release optimization** for rapid startup & fluid `120Hz` scrolling |
 
 ### Previous (`v2.0.2`)
 
