@@ -2244,6 +2244,16 @@ object AudioCache {
 
     private val karaokeCachingKeys = ConcurrentHashMap.newKeySet<String>()
 
+    /** Current cached fraction (0..1) of [uri]'s primary rendition for Karaoke buffering feedback. */
+    fun cachedProgressForKaraoke(uri: Uri): Float {
+        if (uri.scheme == "file" || uri.scheme == "content") return 1f
+        if (!::cache.isInitialized) return 0f
+        val key = cacheKeyOf(uri)
+        val total = contentLengthOf(uri).takeIf { it > 0 } ?: return 0f
+        val cached = cache.getCachedBytes(key, 0L, total).coerceAtLeast(0L)
+        return (cached.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
+
     /** Pulls any missing byte chunks of [uri] into the disk cache for full-song Karaoke conversion. */
     fun ensureFullTrackForKaraoke(uri: Uri) {
         if (uri.scheme == "file" || uri.scheme == "content" || !::cache.isInitialized) return
@@ -2258,11 +2268,11 @@ object AudioCache {
                     val len = minOf(CHUNK_BYTES, total - pos)
                     if (cache.getCachedBytes(key, pos, len) < len) {
                         var attempt = 0
-                        while (attempt < 20 && cache.getCachedBytes(key, pos, len) < len) {
+                        while (attempt < 45 && cache.getCachedBytes(key, pos, len) < len) {
                             fetch(key, uri, pos, len, pinKey = true)
                             if (cache.getCachedBytes(key, pos, len) >= len) break
                             attempt++
-                            delay(350L)
+                            delay(200L)
                         }
                     }
                     pos += len

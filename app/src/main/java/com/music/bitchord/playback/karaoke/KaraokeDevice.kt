@@ -113,16 +113,17 @@ object KaraokeDevice {
     private const val KEY_VERSION = "version"
     private const val KEY_POLICY_REV = "policy_rev"
     private const val KEY_MODEL = "model"
-    private const val POLICY_REV = 4
-    private const val CONSECUTIVE_SLOW_TO_FAIL = 3
+    private const val POLICY_REV = 5
+    private const val CONSECUTIVE_SLOW_TO_FAIL = 5
 
-    /** Usable RAM floor covering 6 GB / 8 GB Android devices after kernel carveouts. */
-    private const val MIN_MEMORY_BYTES = 3_500_000_000L
-    private const val MIN_CORES = 6
+    /** Usable RAM floor covering 4 GB / 6 GB / 8 GB Android devices after kernel carveouts. */
+    private const val MIN_MEMORY_BYTES = 2_800_000_000L
+    private const val MIN_CORES = 4
 
     /**
      * Background full-song stem conversion waits until all stems are ready before cutting,
-     * so mid-speed throughput converts cleanly without live drop-outs.
+     * so any phone finishing ~12x slower than realtime or faster still converts cleanly without
+     * live audio drop-outs or false slow-phone popups.
      */
-    private const val MIN_SPEED = 0.25
+    private const val MIN_SPEED = 0.08
 }

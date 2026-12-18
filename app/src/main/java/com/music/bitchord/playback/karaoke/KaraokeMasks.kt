@@ -99,96 +99,52 @@ class KaraokeMasks(context: Context) {
         awaitingModel = false
         if (!LocalAudioSource.isLocal(item.uri)) {
             AudioCache.ensureFullTrackForKaraoke(item.uri)
+            val cacheFraction = AudioCache.cachedProgressForKaraoke(item.uri)
+            track.updatePreparationProgress(0.02f + 0.05f * cacheFraction)
         }
         val copy = copyOf(item.uri) ?: return false
         if (!copy.complete) return false
 
+        track.updatePreparationProgress(0.08f)
         val source = copy.open() ?: return false
-        return source.use { dataSource ->
-            separateSequentially(dataSource, item, track)
-        }
+        val decoded = source.use { dataSource ->
+            decodeToPcm(dataSource, item, track)
+        } ?: return false
+
+        return separateDecoded(decoded, item, track)
     }
 
-    private fun separateSequentially(
+    /** Compact resampled 44.1 kHz 16-bit PCM segments ready for sliding-window SCNet inference. */
+    private class DecodedPcm(
+        val startSeconds: Double,
+        val chunksL: ArrayList<ShortArray?>,
+        val chunksR: ArrayList<ShortArray?>,
+        val chunkOffsets: LongArray,
+        val totalSamples: Long,
+    )
+
+    /**
+     * Decodes [source] and resamples it to [TrackMasks.MODEL_RATE] as compact 16-bit PCM chunks
+     * in a single uninterrupted pass (~1 s), closing MediaCodec and the cache source before any
+     * heavy ONNX inference starts so codecs never stall 75-85% through a song.
+     */
+    private fun decodeToPcm(
         source: MediaDataSource,
         item: Item,
         track: TrackMasks,
-    ): Boolean {
-        var sampleRate = 0
+    ): DecodedPcm? {
+        val chunksL = ArrayList<ShortArray?>()
+        val chunksR = ArrayList<ShortArray?>()
+        var totalSamples = 0L
         var baseStartSeconds: Double? = null
-        var stepRaw = 0
-        var segRaw = 0
-        var accL = FloatArray(0)
-        var accR = FloatArray(0)
-        var accLen = 0
-        var rawEmitted = 0L
-        var index = 0
         var aborted = false
-        var failed = false
-        var windowStartedAt = System.currentTimeMillis()
-
-        fun ensureCapacity(needed: Int) {
-            if (accL.size >= needed) return
-            val newCap = maxOf(needed, accL.size * 2, 65_536)
-            accL = accL.copyOf(newCap)
-            accR = accR.copyOf(newCap)
-        }
-
-        fun emitWindow(takeRaw: Int): Boolean {
-            if (failed || aborted) return false
-            val sliceL = accL.copyOf(takeRaw)
-            val sliceR = accR.copyOf(takeRaw)
-            val resampleStart = System.currentTimeMillis()
-            val left44 = MelSpectrogram.resample(sliceL, sampleRate.toDouble(), TrackMasks.MODEL_RATE)
-            val right44 = MelSpectrogram.resample(sliceR, sampleRate.toDouble(), TrackMasks.MODEL_RATE)
-            if (left44 == null || right44 == null) {
-                failed = true
-                return false
-            }
-            val samples = minOf(left44.size, StemSeparator.SEGMENT_SAMPLES)
-            if (samples <= 0) return true
-            val beforeSeparate = System.currentTimeMillis()
-            val result = separator.separate(left44.copyOf(samples), right44.copyOf(samples))
-            if (result == null) {
-                Log.w(TAG, "No stems for ${item.id} window $index")
-                failed = true
-                return false
-            }
-            Log.i(
-                TAG,
-                "Karaoke window $index decoded+resampled=${beforeSeparate - windowStartedAt}ms, " +
-                    "resample=${beforeSeparate - resampleStart}ms, infer=${result.millis}ms at ${sampleRate}Hz",
-            )
-            // Exclude one-time ORT session loading inside separate(), keeping decode + resample + inference.
-            val activeMillis = (beforeSeparate - windowStartedAt) + result.millis
-            if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9 &&
-                KaraokeDevice.record(TrackMasks.STEP_SECONDS, activeMillis) == KaraokeDevice.Verdict.TooSlow
-            ) {
-                AutomixModels.deleteKaraoke()
-                failed = true
-                return false
-            }
-            val winStart = (baseStartSeconds ?: 0.0) + rawEmitted.toDouble() / sampleRate
-            track.putWindow(index, TrackMasks.Window(winStart, result.stems))
-            index++
-            val advance = minOf(stepRaw, accLen)
-            val remaining = accLen - advance
-            if (remaining > 0) {
-                accL.copyInto(accL, 0, advance, accLen)
-                accR.copyInto(accR, 0, advance, accLen)
-            }
-            accLen = remaining
-            rawEmitted += advance
-            windowStartedAt = System.currentTimeMillis()
-            return true
-        }
 
         val decodedMeta = AudioDecoder.streamStereo(
             source = source,
             startSeconds = 0.0,
             endSeconds = Double.POSITIVE_INFINITY,
             abort = {
-                if (failed || !isStillWanted(item.id)) {
+                if (!isStillWanted(item.id)) {
                     aborted = true
                     true
                 } else {
@@ -197,43 +153,160 @@ class KaraokeMasks(context: Context) {
             },
         ) { chunkL, chunkR, atSeconds, rate ->
             if (rate <= 0 || chunkL.isEmpty()) return@streamStereo
-            if (sampleRate == 0) {
-                sampleRate = rate
-                stepRaw = kotlin.math.round(TrackMasks.STEP_SECONDS * rate).toInt().coerceAtLeast(1)
-                segRaw = kotlin.math.ceil(WINDOW_SECONDS * rate).toInt().coerceAtLeast(stepRaw + 1)
+            if (baseStartSeconds == null) baseStartSeconds = atSeconds
+            val resampledL = MelSpectrogram.resample(chunkL, rate.toDouble(), TrackMasks.MODEL_RATE) ?: return@streamStereo
+            val resampledR = MelSpectrogram.resample(chunkR, rate.toDouble(), TrackMasks.MODEL_RATE) ?: return@streamStereo
+            val count = minOf(resampledL.size, resampledR.size)
+            if (count <= 0) return@streamStereo
+            val shortL = ShortArray(count)
+            val shortR = ShortArray(count)
+            for (i in 0 until count) {
+                shortL[i] = (resampledL[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                shortR[i] = (resampledR[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }
-            if (baseStartSeconds == null) {
-                baseStartSeconds = atSeconds
-            }
-            ensureCapacity(accLen + chunkL.size)
-            chunkL.copyInto(accL, accLen)
-            chunkR.copyInto(accR, accLen)
-            accLen += chunkL.size
-            while (accLen >= segRaw && !failed && !aborted) {
-                if (!emitWindow(segRaw)) break
+            chunksL += shortL
+            chunksR += shortR
+            totalSamples += count
+            if (item.durationSeconds > 0.0) {
+                val frac = (totalSamples / TrackMasks.MODEL_RATE / item.durationSeconds).toFloat().coerceIn(0f, 1f)
+                track.updatePreparationProgress(0.08f + 0.04f * frac)
             }
         }
 
-        if (aborted) return true
-        if (failed || decodedMeta == null || sampleRate <= 0) {
+        if (aborted) return null
+        if (decodedMeta == null || totalSamples <= 0L) {
+            track.markFailed()
+            return null
+        }
+        val offsets = LongArray(chunksL.size)
+        var acc = 0L
+        for (i in chunksL.indices) {
+            offsets[i] = acc
+            acc += chunksL[i]?.size ?: 0
+        }
+        track.updatePreparationProgress(0.12f)
+        return DecodedPcm(
+            startSeconds = baseStartSeconds ?: decodedMeta.second,
+            chunksL = chunksL,
+            chunksR = chunksR,
+            chunkOffsets = offsets,
+            totalSamples = totalSamples,
+        )
+    }
+
+    private fun separateDecoded(
+        pcm: DecodedPcm,
+        item: Item,
+        track: TrackMasks,
+    ): Boolean {
+        val stepSamples = kotlin.math.round(TrackMasks.STEP_SECONDS * TrackMasks.MODEL_RATE).toInt().coerceAtLeast(1)
+        val segSamples = StemSeparator.SEGMENT_SAMPLES
+        val windowStarts = ArrayList<Long>()
+        var startSample = 0L
+        while (startSample < pcm.totalSamples) {
+            windowStarts += startSample
+            if (startSample + segSamples >= pcm.totalSamples) break
+            startSample += stepSamples
+        }
+        if (windowStarts.isEmpty()) {
             track.markFailed()
             return false
         }
+        track.setTotalWindows(windowStarts.size)
 
-        // Flush any trailing audio after EOS in exact contiguous windows.
-        while (accLen > 0 && !failed) {
-            val prevAcc = accLen
-            val take = minOf(prevAcc, segRaw)
-            if (!emitWindow(take)) break
-            if (prevAcc <= segRaw) break
+        var firstRetainedChunk = 0
+        for ((index, winStartSample) in windowStarts.withIndex()) {
+            if (!isStillWanted(item.id)) {
+                closeSeparatorIfIdle()
+                return true
+            }
+            val length = minOf(segSamples.toLong(), pcm.totalSamples - winStartSample).toInt().coerceAtLeast(1)
+            val winL = FloatArray(length)
+            val winR = FloatArray(length)
+            copyWindowSamples(pcm, winStartSample, length, winL, winR, startChunkHint = firstRetainedChunk)
+
+            // Free earlier PCM chunks as soon as later windows move completely past them.
+            while (firstRetainedChunk < pcm.chunksL.size) {
+                val chunkEnd = pcm.chunkOffsets[firstRetainedChunk] + (pcm.chunksL[firstRetainedChunk]?.size ?: 0)
+                if (chunkEnd <= winStartSample + stepSamples) {
+                    pcm.chunksL[firstRetainedChunk] = null
+                    pcm.chunksR[firstRetainedChunk] = null
+                    firstRetainedChunk++
+                } else {
+                    break
+                }
+            }
+
+            var result = separator.separate(winL, winR)
+            if (result == null && isStillWanted(item.id)) {
+                // Recover cleanly from any transient ONNX Runtime allocation or session glitch.
+                separator.close()
+                result = separator.separate(winL, winR)
+            }
+            if (result == null) {
+                Log.w(TAG, "No stems for ${item.id} window $index/${windowStarts.size}")
+                closeSeparatorIfIdle()
+                track.markFailed()
+                return false
+            }
+
+            Log.i(
+                TAG,
+                "Karaoke window ${index + 1}/${windowStarts.size} infer=${result.millis}ms",
+            )
+            // Only judge device capability on early warm windows so late-song thermal dips never kill progress.
+            if (index in 1..3 &&
+                length >= segSamples * 0.9 &&
+                KaraokeDevice.record(TrackMasks.STEP_SECONDS, result.millis) == KaraokeDevice.Verdict.TooSlow
+            ) {
+                closeSeparatorIfIdle()
+                AutomixModels.deleteKaraoke()
+                track.markFailed()
+                return false
+            }
+            val winStartSec = pcm.startSeconds + winStartSample.toDouble() / TrackMasks.MODEL_RATE
+            track.putWindow(index, TrackMasks.Window(winStartSec, result.stems))
         }
 
-        if (failed || index == 0) {
-            track.markFailed()
-            return false
-        }
-        track.markComplete(index - 1)
+        track.markComplete(windowStarts.size - 1)
+        closeSeparatorIfIdle()
         return true
+    }
+
+    private fun copyWindowSamples(
+        pcm: DecodedPcm,
+        startSample: Long,
+        length: Int,
+        outL: FloatArray,
+        outR: FloatArray,
+        startChunkHint: Int,
+    ) {
+        var outPos = 0
+        val endSample = startSample + length
+        for (c in startChunkHint until pcm.chunksL.size) {
+            val cL = pcm.chunksL[c] ?: continue
+            val cR = pcm.chunksR[c] ?: continue
+            val cStart = pcm.chunkOffsets[c]
+            val cEnd = cStart + cL.size
+            if (cEnd <= startSample) continue
+            if (cStart >= endSample) break
+            val from = (startSample - cStart).coerceAtLeast(0L).toInt()
+            val to = (endSample - cStart).coerceAtMost(cL.size.toLong()).toInt()
+            for (i in from until to) {
+                outL[outPos] = cL[i] / 32768f
+                outR[outPos] = cR[i] / 32768f
+                outPos++
+            }
+        }
+    }
+
+    private fun closeSeparatorIfIdle() {
+        val hasMoreWork = synchronized(this) {
+            entries.any { !it.masks.ready && !it.masks.failed }
+        }
+        if (!hasMoreWork) {
+            separator.close()
+        }
     }
 
     private class Copy(val complete: Boolean, val open: () -> MediaDataSource?)
@@ -241,13 +314,15 @@ class KaraokeMasks(context: Context) {
     private fun copyOf(uri: Uri): Copy? {
         if (LocalAudioSource.isLocal(uri)) return Copy(complete = true) { LocalAudioSource.open(resolver, uri) }
         val key = AudioCache.cacheKeyOf(uri)
-        val rendition = AudioCache.renditionsOf(uri).firstOrNull { it.key == key } ?: return null
+        val renditions = AudioCache.renditionsOf(uri)
+        val rendition = renditions.firstOrNull { it.key == key }
+            ?: renditions.firstOrNull { it.isComplete }
+            ?: return null
         return Copy(rendition.isComplete) { AudioCache.renditionDataSource(uri, rendition) }
     }
 
     companion object {
         private const val TAG = "KaraokeMasks"
         private const val IDLE_MS = 250L
-        private const val WINDOW_SECONDS = StemSeparator.SEGMENT_SECONDS
     }
 }

@@ -2533,7 +2533,7 @@ fun SettingsScreen(
                 )
                 AnimatedVisibility(visible = showWhatsNewInVersion) {
                     Text(
-                        text = stringResource(R.string.whats_new_v203_body),
+                        text = stringResource(R.string.whats_new_v204_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

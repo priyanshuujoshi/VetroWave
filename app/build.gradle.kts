@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 import java.security.MessageDigest
 import java.io.FileInputStream
@@ -162,7 +163,7 @@ android {
         // exactly the failure the unsigned fallback above exists to avoid, so
         // the keystore has to be looked for rather than assumed.
         val store = signing.getProperty("storeFile")?.let { path ->
-            java.io.File(path).takeIf { it.isAbsolute } ?: rootProject.file(path)
+            File(path).takeIf { it.isAbsolute } ?: rootProject.file(path)
         }
         if (store != null && store.exists()) {
             create("release") {

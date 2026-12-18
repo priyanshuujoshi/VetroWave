@@ -45,6 +45,16 @@ class StemSeparator(
 
     @Volatile private var session: OrtSession? = null
     private val lock = Any()
+    private val runLock = Any()
+    private val paddedScratch = FloatArray(PADDED_SAMPLES + FFT)
+    private val fftReScratch = FloatArray(FFT)
+    private val fftImScratch = FloatArray(FFT)
+    private var spectrumDirectBuffer: ByteBuffer? = null
+
+    private fun spectrumBuffer(): ByteBuffer =
+        spectrumDirectBuffer ?: ByteBuffer.allocateDirect(4 * BINS * FRAMES * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder())
+            .also { spectrumDirectBuffer = it }
 
     private fun session(): OrtSession? {
         session?.let { return it }
@@ -81,6 +91,9 @@ class StemSeparator(
         synchronized(lock) {
             runCatching { session?.close() }
             session = null
+            synchronized(runLock) {
+                spectrumDirectBuffer = null
+            }
         }
     }
 
@@ -92,51 +105,53 @@ class StemSeparator(
         require(left.size == right.size && left.size in 1..SEGMENT_SAMPLES)
         val active = session() ?: return null
         val started = System.currentTimeMillis()
-        return runCatching {
-            val input = ByteBuffer.allocateDirect(4 * BINS * FRAMES * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
-            val spectrum = input.asFloatBuffer()
-            spectrumOf(left, 0, spectrum)
-            spectrumOf(right, 1, spectrum)
-            var sum = 0.0
-            val count = 4 * BINS * FRAMES
-            for (i in 0 until count) sum += spectrum.get(i)
-            val mean = (sum / count).toFloat()
-            var squares = 0.0
-            for (i in 0 until count) {
-                val d = spectrum.get(i) - mean
-                squares += d * d
-            }
-            val std = sqrt(squares / (count - 1)).toFloat()
-            val scale = 1f / (1e-5f + std)
-            for (i in 0 until count) spectrum.put(i, (spectrum.get(i) - mean) * scale)
+        return synchronized(runLock) {
+            runCatching {
+                val input = spectrumBuffer().apply { clear() }
+                val spectrum = input.asFloatBuffer()
+                spectrumOf(left, 0, spectrum)
+                spectrumOf(right, 1, spectrum)
+                var sum = 0.0
+                val count = 4 * BINS * FRAMES
+                for (i in 0 until count) sum += spectrum.get(i)
+                val mean = (sum / count).toFloat()
+                var squares = 0.0
+                for (i in 0 until count) {
+                    val d = spectrum.get(i) - mean
+                    squares += d * d
+                }
+                val std = sqrt(squares / (count - 1)).toFloat()
+                val scale = 1f / (1e-5f + std)
+                for (i in 0 until count) spectrum.put(i, (spectrum.get(i) - mean) * scale)
 
-            val shape = longArrayOf(1, 4, BINS.toLong(), FRAMES.toLong())
-            OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input.asFloatBuffer(), shape).use { tensor ->
-                active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
-                    val out = (outputs.get(0) as OnnxTensor).floatBuffer
-                    val frames = (left.size - 1) / HOP + 1
-                    val stems = sharesOf(out, mean, std, frames)
-                    Result(stems, System.currentTimeMillis() - started).also {
-                        AnalysisLog.warn("stems ${left.size} samples in ${it.millis}ms")
+                val shape = longArrayOf(1, 4, BINS.toLong(), FRAMES.toLong())
+                OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input.asFloatBuffer(), shape).use { tensor ->
+                    active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
+                        val out = (outputs.get(0) as OnnxTensor).floatBuffer
+                        val frames = (left.size - 1) / HOP + 1
+                        val stems = sharesOf(out, mean, std, frames)
+                        Result(stems, System.currentTimeMillis() - started).also {
+                            AnalysisLog.warn("stems ${left.size} samples in ${it.millis}ms")
+                        }
                     }
                 }
-            }
-        }.onFailure { AnalysisLog.warn("Stem separation failed", it) }.getOrNull()
+            }.onFailure { AnalysisLog.warn("Stem separation failed", it) }.getOrNull()
+        }
     }
 
     /** One channel's STFT into input channels `2c` (real) and `2c + 1` (imaginary). */
     private fun spectrumOf(samples: FloatArray, channel: Int, into: java.nio.FloatBuffer) {
         // The segment zero-padded to PADDED_SAMPLES, then reflect-padded by FFT / 2 each side.
         val half = FFT / 2
-        val padded = FloatArray(PADDED_SAMPLES + FFT)
+        val padded = paddedScratch
         fun at(i: Int) = if (i < samples.size) samples[i] else 0f
         for (i in 0 until PADDED_SAMPLES) padded[half + i] = at(i)
         for (i in 1..half) {
             padded[half - i] = at(i)
             padded[half + PADDED_SAMPLES - 1 + i] = at(PADDED_SAMPLES - 1 - i)
         }
-        val re = FloatArray(FFT)
-        val im = FloatArray(FFT)
+        val re = fftReScratch
+        val im = fftImScratch
         val norm = 1f / sqrt(FFT.toFloat())
         val realBase = (2 * channel) * BINS * FRAMES
         val imagBase = (2 * channel + 1) * BINS * FRAMES

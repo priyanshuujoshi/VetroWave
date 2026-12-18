@@ -43,6 +43,8 @@ class TrackMasks(
     @Volatile private var wantedSeconds = 0.0
     @Volatile private var lastIndex = Int.MAX_VALUE
     @Volatile private var pastEndSeen = false
+    @Volatile private var knownTotalWindows = 0
+    @Volatile private var prephaseProgress = 0f
     @Volatile private var trackDurationSeconds = initialDurationSeconds
     /** How long the last window took to work out, decode included. */
     @Volatile private var computeSeconds = 0.0
@@ -52,6 +54,16 @@ class TrackMasks(
 
     fun updateDuration(seconds: Double) {
         if (seconds > 0.0) trackDurationSeconds = seconds
+    }
+
+    /** Records the exact decoded window count ahead of inference so progress never plateaus early. */
+    fun setTotalWindows(count: Int) {
+        if (count > 0) knownTotalWindows = count
+    }
+
+    /** Reports bounded 0..0.12 preparation progress while buffering/decoding audio before window 0. */
+    fun updatePreparationProgress(fraction: Float) {
+        prephaseProgress = fraction.coerceIn(0f, 0.12f)
     }
 
     fun putWindow(index: Int, window: Window) {
@@ -71,14 +83,15 @@ class TrackMasks(
     val progress: Float
         get() {
             if (ready) return 1f
-            val total = if (pastEndSeen) {
-                (lastIndex + 1).coerceAtLeast(1)
-            } else if (trackDurationSeconds > 0.0) {
-                kotlin.math.ceil(trackDurationSeconds / STEP_SECONDS).toInt().coerceAtLeast(1)
-            } else {
-                1
+            if (windows.isEmpty()) return prephaseProgress
+            val total = when {
+                pastEndSeen -> (lastIndex + 1).coerceAtLeast(1)
+                knownTotalWindows > 0 -> knownTotalWindows
+                trackDurationSeconds > 0.0 -> kotlin.math.ceil(trackDurationSeconds / STEP_SECONDS).toInt().coerceAtLeast(1)
+                else -> 1
             }
-            return (windows.size.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 0.99f)
+            val doneFraction = windows.size.toFloat() / total.coerceAtLeast(1)
+            return (0.12f + 0.87f * doneFraction).coerceIn(0.12f, 0.99f)
         }
 
     /** Nothing more to compute: every window to the end of the track is done. */

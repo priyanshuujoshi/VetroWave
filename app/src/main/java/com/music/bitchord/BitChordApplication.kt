@@ -227,11 +227,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 loader.diskCache?.clear()
             }
         }
-        recordInit.join()
-        // Deliberately still on the main thread: init registers a lifecycle
-        // observer, and Android refuses addObserver off it. The join above is
-        // what lets it read a record that is already loaded rather than racing
-        // the decode.
+        // Register lifecycle/setting observers immediately on Main while [Downloads.init]
+        // finishes asynchronously on its startup thread; only orphan reclamation joins it.
         PlaylistSync.init(this)
         // Before anything could run a scheduled backup: its worker reads the
         // account and the schedule this loads.
@@ -244,11 +241,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // Offline packages no record points at are reclaimed away from the
         // startup path: a save interrupted by process death, or a re-download
         // whose directory moved, leaves the whole package — segments, lyrics
-        // and cover — with nothing that will ever read it. Deliberately after
-        // [Downloads.init] (the record is the reference) and off the joined
-        // thread, because deleting files is not something the first frame should
-        // wait for, and the age guard means nothing in flight can match.
+        // and cover — with nothing that will ever read it. Joined here on IO
+        // after [Downloads.init] so the first UI frame never blocks on decoding
+        // the download database.
         CoroutineScope(Dispatchers.IO).launch {
+            recordInit.join()
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
         }

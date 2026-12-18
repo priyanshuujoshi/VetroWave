@@ -109,4 +109,28 @@ class TrackMasksTest {
         assertEquals(3, answer(masks, 18.0))
         assertEquals(1, answer(masks, 5.0))
     }
+
+    @Test
+    fun `preparation progress and exact total window count climb smoothly without stalling under 100`() {
+        val masks = TrackMasks(initialDurationSeconds = 180.0, precomputeAll = true) { TrackMasks.Result.NotYet }
+        masks.updatePreparationProgress(0.08f)
+        assertEquals(0.08f, masks.progress, 1e-5f)
+
+        masks.setTotalWindows(4)
+        masks.putWindow(0, window(0))
+        val p1 = masks.progress
+        masks.putWindow(1, window(1))
+        val p2 = masks.progress
+        masks.putWindow(2, window(2))
+        val p3 = masks.progress
+        assertTrue(p1 in 0.25f..0.45f)
+        assertTrue(p2 > p1)
+        assertTrue(p3 > p2)
+        assertTrue(p3 < 0.99f)
+
+        masks.putWindow(3, window(3))
+        masks.markComplete(3)
+        assertTrue(masks.ready)
+        assertEquals(1f, masks.progress, 1e-6f)
+    }
 }
