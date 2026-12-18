@@ -184,6 +184,12 @@ import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
 import com.music.bitchord.ui.screens.WearOsScreen
+import com.music.bitchord.ui.screens.ConnectScreen
+import com.music.bitchord.ui.screens.WifiTransferScreen
+import com.music.bitchord.connect.LanConnect
+import com.music.bitchord.data.LocalLibraryEnricher
+import com.music.bitchord.data.SmartPlaylists
+import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.ui.screens.DriveBackupScreen
 import com.music.bitchord.ui.screens.DriveDevicesScreen
 import com.music.bitchord.ui.screens.DriveBackupAlerts
@@ -1121,12 +1127,12 @@ private fun BitChordApp(
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
         when {
-            uri != null -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
+            song.usesDeviceLikes(signedIn) && uri != null -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
             else -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (song.usesDeviceLikes(signedIn)) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -1169,6 +1175,7 @@ private fun BitChordApp(
             browseId = playlist.browseId,
         )
     }
+    val smartPlaylistItems = rememberSmartPlaylistItems(libraryState, offlineLiked, savedDownloads)
     // What a browse id is recorded under in Downloads.collections, when it names
     // a release downloaded whole — see BrowseTarget.downloadId. A downloaded
     // playlist's own page and its card both carry the id under the
@@ -3355,6 +3362,10 @@ private fun BitChordApp(
                             )
                         } else if (pageRoute == AppRoute.WearOs) {
                             WearOsScreen(contentPadding = listPadding)
+                        } else if (pageRoute == AppRoute.Connect) {
+                            ConnectScreen(contentPadding = listPadding)
+                        } else if (pageRoute == AppRoute.WifiTransfer) {
+                            WifiTransferScreen(contentPadding = listPadding)
                         } else if (pageRoute == AppRoute.DriveBackup) {
                             DriveBackupScreen(
                                 contentPadding = listPadding,
@@ -3430,6 +3441,9 @@ private fun BitChordApp(
                                 onSources = { navigator.push(AppRoute.Sources) },
                                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                                 onWearOs = { navigator.push(AppRoute.WearOs) },
+                                onConnect = { navigator.push(AppRoute.Connect) },
+                                onWifiTransfer = { navigator.push(AppRoute.WifiTransfer) },
+                                onEnrichLocalLibrary = { runLocalEnrichment(context, scope) },
                                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
                                 onAppLanguage = { showAppLanguage = true },
                                 onEditSignatureApi = { editingSignatureApi = true },
@@ -4041,7 +4055,7 @@ private fun BitChordApp(
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
                                 links = libraryLinks(),
-                                deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+                                deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems + smartPlaylistItems,
                             )
                         }
                     }
@@ -4142,6 +4156,8 @@ private fun BitChordApp(
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
                         AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)
+                        AppRoute.Connect -> stringResource(R.string.connect_to_pc)
+                        AppRoute.WifiTransfer -> stringResource(R.string.wifi_transfer)
                         AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
                         AppRoute.DriveDevices -> stringResource(R.string.drive_devices_title)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
@@ -5260,6 +5276,10 @@ private fun BitChordApp(
                     ) { song ->
                         songMenuBody(song)
                     }
+                    com.music.bitchord.ui.screens.PlayerKaraokeConversionSlot(
+                        hazeState = playerMenuHaze,
+                        backdrop = if (playerLiveCanvas) livePlayerBackdrop else null,
+                    )
                 }
             }
         }
@@ -6403,35 +6423,15 @@ private fun BitChordApp(
             )
         }
 
-        if (confirmJioSaavn) {
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.enable_jiosaavn),
-                description = stringResource(R.string.jiosaavn_mismatch_warning),
-                confirmLabel = stringResource(R.string.enable_anyway),
-                onConfirm = {
-                    SourceRegistry.configs.value
-                        .firstOrNull { it.kind == SourceKind.JIOSAAVN }
-                        ?.let { SourceRegistry.setEnabled(it.id, true) }
-                    confirmJioSaavn = false
-                },
-                onDismiss = { confirmJioSaavn = false },
-            )
-        }
-
-        confirmBitPerfect?.let { mode ->
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.bit_perfect_confirm_title),
-                description = stringResource(R.string.bit_perfect_confirm_message),
-                confirmLabel = stringResource(R.string.enable),
-                onConfirm = {
-                    AppSettings.setBitPerfectMode(mode)
-                    confirmBitPerfect = null
-                },
-                onDismiss = { confirmBitPerfect = null },
-            )
-        }
+        PlaybackConfirmationAlerts(
+            hazeState = hazeState,
+            confirmJioSaavn = confirmJioSaavn,
+            onDismissJioSaavn = { confirmJioSaavn = false },
+            confirmBitPerfect = confirmBitPerfect,
+            onDismissBitPerfect = { confirmBitPerfect = null },
+            confirmFixedVolume = confirmFixedVolume,
+            onDismissFixedVolume = { confirmFixedVolume = false },
+        )
 
         // Google Drive backup's questions; see DriveBackupAlertsHost.
         DriveBackupAlertsHost(
@@ -6441,49 +6441,86 @@ private fun BitChordApp(
             onRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
         )
 
-        if (confirmFixedVolume) {
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
-                description = stringResource(R.string.usb_allow_fixed_volume_confirm_message),
-                confirmLabel = stringResource(R.string.enable),
-                onConfirm = {
-                    AppSettings.setUsbAllowFixedVolume(true)
-                    confirmFixedVolume = false
-                },
-                onDismiss = { confirmFixedVolume = false },
-            )
-        }
+        AddonAndConnectOverlays(
+            hazeState = hazeState,
+            blockedAddonSong = blockedAddonSong,
+            onDismissBlockedAddon = { blockedAddonSong = null },
+            addonLeftOutOfDownload = addonLeftOutOfDownload,
+            onDismissLeftOut = { addonLeftOutOfDownload = null },
+            inOwnWindow = playerRaised || songActions != null || browseActions != null,
+        )
+    }
+}
 
-        // Over the page and its frosted bars, under nothing but the alerts.
-        DacVolumeHud(hazeState)
+@Composable
+private fun rememberSmartPlaylistItems(k1: Any?, k2: Any?, k3: Any?): List<ShelfItem> {
+    val context = LocalContext.current
+    val items by produceState<List<ShelfItem>>(emptyList(), k1, k2, k3) {
+        value = SmartPlaylists.cards(context)
+    }
+    return items
+}
 
-        blockedAddonSong?.let { song ->
-            AddonBlockedAlert(
-                hazeState = hazeState,
-                song = song,
-                onDismiss = { blockedAddonSong = null },
-            )
-        }
+private fun runLocalEnrichment(context: Context, scope: kotlinx.coroutines.CoroutineScope) {
+    scope.launch {
+        Toast.makeText(
+            context,
+            context.getString(R.string.local_library_enrich_running),
+            Toast.LENGTH_SHORT,
+        ).show()
+        val enriched = LocalLibraryEnricher.enrichAll(context)
+        Toast.makeText(
+            context,
+            context.getString(R.string.local_library_enrich_done, enriched),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+}
 
-        addonLeftOutOfDownload?.let { (addon, why) ->
-            InfoAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.download_addon_left_out_title, addon),
-                description = when (why) {
-                    SourceRegistry.DownloadExclusion.DOWNLOADS_NOT_ALLOWED ->
-                        stringResource(R.string.download_addon_not_allowed, addon)
-                    SourceRegistry.DownloadExclusion.NEEDS_LOSSLESS_OUTPUT ->
-                        stringResource(R.string.download_addon_needs_lossless_output, addon)
-                },
-                onDismiss = { addonLeftOutOfDownload = null },
-                // A download can be asked for from the player or from either
-                // menu, and each is a window of its own over this one. Drawn
-                // here, the alert opened behind whichever it was.
-                inOwnWindow = playerRaised || songActions != null || browseActions != null,
-            )
-        }
+@Composable
+private fun AddonAndConnectOverlays(
+    hazeState: HazeState,
+    blockedAddonSong: Song?,
+    onDismissBlockedAddon: () -> Unit,
+    addonLeftOutOfDownload: Pair<String, SourceRegistry.DownloadExclusion>?,
+    onDismissLeftOut: () -> Unit,
+    inOwnWindow: Boolean,
+) {
+    val connectPairing by LanConnect.pairing.collectAsStateWithLifecycle()
+    connectPairing?.let { req ->
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.connect_pair_title, req.name),
+            description = "${stringResource(R.string.connect_pair_body, req.name)}\n\nCode: ${req.code}",
+            confirmLabel = stringResource(R.string.connect_pair_accept),
+            onConfirm = { LanConnect.acceptPairing() },
+            onDismiss = { LanConnect.declinePairing() },
+        )
+    }
 
+    DacVolumeHud(hazeState)
+
+    blockedAddonSong?.let { song ->
+        AddonBlockedAlert(
+            hazeState = hazeState,
+            song = song,
+            onDismiss = onDismissBlockedAddon,
+        )
+    }
+
+    addonLeftOutOfDownload?.let { (addon, why) ->
+        InfoAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.download_addon_left_out_title, addon),
+            description = when (why) {
+                SourceRegistry.DownloadExclusion.DOWNLOADS_NOT_ALLOWED ->
+                    stringResource(R.string.download_addon_not_allowed, addon)
+                SourceRegistry.DownloadExclusion.NEEDS_LOSSLESS_OUTPUT ->
+                    stringResource(R.string.download_addon_needs_lossless_output, addon)
+            },
+            onDismiss = onDismissLeftOut,
+            inOwnWindow = inOwnWindow,
+        )
     }
 }
 
@@ -7103,3 +7140,58 @@ private fun homeSectionsFor(
         add(HomeSectionPref(HomeLayout.FIND_YOUR_MOOD, moodsTitle))
     }
 }.distinctBy { it.key }
+
+@Composable
+private fun PlaybackConfirmationAlerts(
+    hazeState: HazeState,
+    confirmJioSaavn: Boolean,
+    onDismissJioSaavn: () -> Unit,
+    confirmBitPerfect: BitPerfectMode?,
+    onDismissBitPerfect: () -> Unit,
+    confirmFixedVolume: Boolean,
+    onDismissFixedVolume: () -> Unit,
+) {
+    if (confirmJioSaavn) {
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.enable_jiosaavn),
+            description = stringResource(R.string.jiosaavn_mismatch_warning),
+            confirmLabel = stringResource(R.string.enable_anyway),
+            onConfirm = {
+                SourceRegistry.configs.value
+                    .firstOrNull { it.kind == SourceKind.JIOSAAVN }
+                    ?.let { SourceRegistry.setEnabled(it.id, true) }
+                onDismissJioSaavn()
+            },
+            onDismiss = onDismissJioSaavn,
+        )
+    }
+
+    confirmBitPerfect?.let { mode ->
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.bit_perfect_confirm_title),
+            description = stringResource(R.string.bit_perfect_confirm_message),
+            confirmLabel = stringResource(R.string.enable),
+            onConfirm = {
+                AppSettings.setBitPerfectMode(mode)
+                onDismissBitPerfect()
+            },
+            onDismiss = onDismissBitPerfect,
+        )
+    }
+
+    if (confirmFixedVolume) {
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
+            description = stringResource(R.string.usb_allow_fixed_volume_confirm_message),
+            confirmLabel = stringResource(R.string.enable),
+            onConfirm = {
+                AppSettings.setUsbAllowFixedVolume(true)
+                onDismissFixedVolume()
+            },
+            onDismiss = onDismissFixedVolume,
+        )
+    }
+}

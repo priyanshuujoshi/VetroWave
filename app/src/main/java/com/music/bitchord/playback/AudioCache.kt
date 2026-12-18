@@ -2242,6 +2242,37 @@ object AudioCache {
         return CacheMediaDataSource(cacheFactory(NoUpstream).createDataSource(), uri)
     }
 
+    private val karaokeCachingKeys = ConcurrentHashMap.newKeySet<String>()
+
+    /** Pulls any missing byte chunks of [uri] into the disk cache for full-song Karaoke conversion. */
+    fun ensureFullTrackForKaraoke(uri: Uri) {
+        if (uri.scheme == "file" || uri.scheme == "content" || !::cache.isInitialized) return
+        val key = cacheKeyOf(uri)
+        val total = contentLengthOf(uri).takeIf { it > 0 } ?: return
+        if (cachedPrefixBytes(uri) >= total) return
+        if (!karaokeCachingKeys.add(key)) return
+        scope.launch(TrackLog.about(mediaIdIn(uri) ?: "karaoke")) {
+            try {
+                var pos = 0L
+                while (pos < total) {
+                    val len = minOf(CHUNK_BYTES, total - pos)
+                    if (cache.getCachedBytes(key, pos, len) < len) {
+                        var attempt = 0
+                        while (attempt < 20 && cache.getCachedBytes(key, pos, len) < len) {
+                            fetch(key, uri, pos, len, pinKey = true)
+                            if (cache.getCachedBytes(key, pos, len) >= len) break
+                            attempt++
+                            delay(350L)
+                        }
+                    }
+                    pos += len
+                }
+            } finally {
+                karaokeCachingKeys.remove(key)
+            }
+        }
+    }
+
     /**
      * The same reader over a rendition that is still downloading, for Smart
      * Fade's head-only pass.

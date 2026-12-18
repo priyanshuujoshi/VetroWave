@@ -87,4 +87,26 @@ class TrackMasksTest {
         // Sink bin 1000 at 48 kHz is model bin round(1000 * 48000 / 44100) = 1088.
         assertEquals(1088 % 200 / 255f, into[1000], 1e-6f)
     }
+
+    @Test
+    fun `precomputeAll completes the entire song before turning ready and never drops earlier windows`() {
+        val masks = TrackMasks(initialDurationSeconds = 20.0, precomputeAll = true) { index ->
+            if (index < 3) TrackMasks.Result.Ready(window(index)) else TrackMasks.Result.PastEnd
+        }
+        assertFalse(masks.ready)
+        masks.step() // window 0
+        assertFalse(masks.ready)
+        assertTrue(masks.progress in 0.1f..0.95f)
+        masks.step() // window 1
+        assertFalse(masks.ready)
+        masks.step() // window 2
+        assertFalse(masks.ready)
+        masks.step() // index 3 -> PastEnd
+        assertTrue(masks.ready)
+        assertEquals(1f, masks.progress, 1e-6f)
+        // Playing ahead and scrubbing backward still resolves earlier windows.
+        masks.playheadAt(18.0)
+        assertEquals(3, answer(masks, 18.0))
+        assertEquals(1, answer(masks, 5.0))
+    }
 }

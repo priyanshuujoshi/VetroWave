@@ -39,6 +39,8 @@ object KaraokeDevice {
         private set
 
     private var prefs: SharedPreferences? = null
+    @Volatile private var warmedUp = false
+    @Volatile private var consecutiveSlow = 0
 
     fun install(context: Context) {
         val manager = context.getSystemService(ActivityManager::class.java)
@@ -48,9 +50,12 @@ object KaraokeDevice {
             memory.totalMem >= MIN_MEMORY_BYTES &&
             Runtime.getRuntime().availableProcessors() >= MIN_CORES &&
             Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+        warmedUp = false
+        consecutiveSlow = 0
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { prefs = it }
-        // Timed again when the app or the model changes: either may run faster.
+        // Timed again when the app, the model, or the timing policy changes.
         val timedHere = stored.getInt(KEY_VERSION, -1) == BuildConfig.VERSION_CODE &&
+            stored.getInt(KEY_POLICY_REV, 0) == POLICY_REV &&
             stored.getString(KEY_MODEL, null) == AutomixModels.STEMS.fileName
         _verdict.value = if (timedHere) {
             Verdict.entries.getOrNull(stored.getInt(KEY_VERDICT, 0)) ?: Verdict.Unknown
@@ -63,19 +68,40 @@ object KaraokeDevice {
     }
 
     /**
-     * The first full window's timing: [audioSeconds] of song prepared in [millis]. Settles
-     * the verdict the first time; returns it.
+     * Times warm inference windows: skips the very first window (ONNX session creation and JIT
+     * warmup), marks Capable as soon as a warm window hits [MIN_SPEED], and only marks TooSlow
+     * after two consecutive warm windows fall behind.
      */
     fun record(audioSeconds: Double, millis: Long): Verdict {
         if (_verdict.value != Verdict.Unknown) return _verdict.value
         val speed = audioSeconds * 1000.0 / millis.coerceAtLeast(1)
-        val verdict = if (speed >= MIN_SPEED) Verdict.Capable else Verdict.TooSlow
+        if (!warmedUp) {
+            warmedUp = true
+            Log.i(TAG, "warmup separated ${"%.1f".format(audioSeconds)} s in $millis ms (${"%.2f".format(speed)}x)")
+            if (speed >= MIN_SPEED) {
+                consecutiveSlow = 0
+            } else {
+                return Verdict.Unknown
+            }
+        }
+        val verdict = when {
+            speed >= MIN_SPEED -> {
+                consecutiveSlow = 0
+                Verdict.Capable
+            }
+            ++consecutiveSlow >= CONSECUTIVE_SLOW_TO_FAIL -> Verdict.TooSlow
+            else -> {
+                Log.i(TAG, "slow window $consecutiveSlow/$CONSECUTIVE_SLOW_TO_FAIL (${"%.2f".format(speed)}x), rechecking")
+                return Verdict.Unknown
+            }
+        }
         Log.i(TAG, "separated ${"%.1f".format(audioSeconds)} s in $millis ms (${"%.2f".format(speed)}x): $verdict")
         _verdict.value = verdict
         _unsupported.value = verdict == Verdict.TooSlow
         prefs?.edit()
             ?.putInt(KEY_VERDICT, verdict.ordinal)
             ?.putInt(KEY_VERSION, BuildConfig.VERSION_CODE)
+            ?.putInt(KEY_POLICY_REV, POLICY_REV)
             ?.putString(KEY_MODEL, AutomixModels.STEMS.fileName)
             ?.apply()
         return verdict
@@ -85,17 +111,18 @@ object KaraokeDevice {
     private const val PREFS = "karaoke_device"
     private const val KEY_VERDICT = "verdict"
     private const val KEY_VERSION = "version"
+    private const val KEY_POLICY_REV = "policy_rev"
     private const val KEY_MODEL = "model"
+    private const val POLICY_REV = 4
+    private const val CONSECUTIVE_SLOW_TO_FAIL = 3
 
-    /** An 8 GB phone reports a little under 8e9 bytes, what the system keeps for itself taken off. */
-    private const val MIN_MEMORY_BYTES = 7_000_000_000L
-    private const val MIN_CORES = 8
+    /** Usable RAM floor covering 6 GB / 8 GB Android devices after kernel carveouts. */
+    private const val MIN_MEMORY_BYTES = 3_500_000_000L
+    private const val MIN_CORES = 6
 
     /**
-     * How much faster than playback Karaoke has to prepare song on its first, cool window.
-     * Minutes of it heat a phone up: a Galaxy S25 charging at the same time slowed to ~55%
-     * of its first window's speed. A phone has to stay above 1x through that, so its first
-     * window has to manage nearly twice playback.
+     * Background full-song stem conversion waits until all stems are ready before cutting,
+     * so mid-speed throughput converts cleanly without live drop-outs.
      */
-    private const val MIN_SPEED = 1.8
+    private const val MIN_SPEED = 0.25
 }

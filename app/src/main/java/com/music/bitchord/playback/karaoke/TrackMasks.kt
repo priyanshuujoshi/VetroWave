@@ -21,7 +21,11 @@ import kotlin.math.roundToInt
  * [step] does one unit of work (or none) and is driven by [KaraokeMasks] on its single
  * inference thread; [sharesAt] is called from the audio thread.
  */
-class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSource {
+class TrackMasks(
+    initialDurationSeconds: Double = 0.0,
+    private val precomputeAll: Boolean = false,
+    private val compute: (index: Int) -> Result,
+) : KaraokeMaskSource {
 
     class Window(val startSeconds: Double, val stems: StemSeparator.Stems) {
         val endSeconds: Double get() = startSeconds + stems.frames / MODEL_FPS
@@ -38,11 +42,44 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
     private val windows = ConcurrentHashMap<Int, Window>()
     @Volatile private var wantedSeconds = 0.0
     @Volatile private var lastIndex = Int.MAX_VALUE
+    @Volatile private var pastEndSeen = false
+    @Volatile private var trackDurationSeconds = initialDurationSeconds
     /** How long the last window took to work out, decode included. */
     @Volatile private var computeSeconds = 0.0
 
     @Volatile var failed = false
         private set
+
+    fun updateDuration(seconds: Double) {
+        if (seconds > 0.0) trackDurationSeconds = seconds
+    }
+
+    fun putWindow(index: Int, window: Window) {
+        windows[index] = window
+    }
+
+    fun markComplete(lastValidIndex: Int) {
+        lastIndex = lastValidIndex
+        pastEndSeen = true
+    }
+
+    fun markFailed() {
+        failed = true
+    }
+
+    /** Normalized 0..1 completion of full-song conversion (or 1f once [ready]). */
+    val progress: Float
+        get() {
+            if (ready) return 1f
+            val total = if (pastEndSeen) {
+                (lastIndex + 1).coerceAtLeast(1)
+            } else if (trackDurationSeconds > 0.0) {
+                kotlin.math.ceil(trackDurationSeconds / STEP_SECONDS).toInt().coerceAtLeast(1)
+            } else {
+                1
+            }
+            return (windows.size.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 0.99f)
+        }
 
     /** Nothing more to compute: every window to the end of the track is done. */
     val ended: Boolean get() = neededIndices().none { it <= lastIndex && !windows.containsKey(it) }
@@ -52,14 +89,24 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
         wantedSeconds = seconds
     }
 
-    /** Whether the place the sink is at has its mask. */
-    val ready: Boolean get() = windowFor(wantedSeconds) != null
+    /**
+     * In streaming mode, true once the playhead window is ready.
+     * In [precomputeAll] mode, true only once every window across the entire song is ready.
+     */
+    val ready: Boolean
+        get() = if (precomputeAll) {
+            pastEndSeen && (lastIndex < 0 || (0..lastIndex).all { windows.containsKey(it) })
+        } else {
+            windowFor(wantedSeconds) != null
+        }
 
     /** One window computed, or false when there was nothing to do (or nothing yet possible). */
     fun step(): Boolean {
         if (failed) return false
-        val playing = indexAt(wantedSeconds)
-        windows.keys.filter { it < playing }.forEach(windows::remove)
+        if (!precomputeAll) {
+            val playing = indexAt(wantedSeconds)
+            windows.keys.filter { it < playing }.forEach(windows::remove)
+        }
         val index = neededIndices().firstOrNull { it <= lastIndex && !windows.containsKey(it) } ?: return false
         val began = System.nanoTime()
         return when (val result = compute(index)) {
@@ -69,7 +116,11 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
                 true
             }
             Result.NotYet -> false
-            Result.PastEnd -> { lastIndex = index - 1; false }
+            Result.PastEnd -> {
+                lastIndex = index - 1
+                pastEndSeen = true
+                true
+            }
             Result.Failed -> { failed = true; false }
         }
     }
@@ -99,6 +150,10 @@ class TrackMasks(private val compute: (index: Int) -> Result) : KaraokeMaskSourc
      * sink already past what is done, the three from where it will be once one more is.
      */
     private fun neededIndices(): IntRange {
+        if (precomputeAll) {
+            val end = if (pastEndSeen) lastIndex else Int.MAX_VALUE
+            return 0..end
+        }
         val ahead = if (windowFor(wantedSeconds) != null) 0.0 else computeSeconds
         val first = indexAt(wantedSeconds + ahead)
         return first..first + 2

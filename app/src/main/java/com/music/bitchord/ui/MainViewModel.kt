@@ -754,6 +754,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val previous = likeStatusOf(videoId)
         if (previous == status) return
         LikeState.set(videoId, status)
+        com.music.bitchord.connect.LanConnect.announceLike(videoId, status)
         if (!_signedIn.value) return
         viewModelScope.launch {
             YtMusicRepository.rate(videoId, status).fold(
@@ -769,6 +770,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = {
                     LikeState.set(videoId, previous)
+                    com.music.bitchord.connect.LanConnect.announceLike(videoId, previous)
                 },
             )
         }
@@ -3098,15 +3100,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Named by the store rather than by whatever opened it, which
             // may be a "Playing from" label from before a rename.
             OfflinePlaylists.get(browseId)?.let { name = it.title }
+            if (com.music.bitchord.data.SmartPlaylists.isSmartPlaylist(browseId)) {
+                name = com.music.bitchord.data.SmartPlaylists.titleFor(getApplication(), browseId)
+            }
             val local = localPageState(browseId)
-            // Reopened by id alone — the player's "Playing from" — a page off
-            // the device arrives with only its title, and offline nothing from
-            // YouTube or Apple ever lends it a cover. It takes the cover and
-            // credit its own card had instead.
             if (local is UiState.Success) {
                 val record = Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it] }
                 val group = LocalGroups.groupOf(browseId, local.data)
-                if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
+                if (thumbnailUrl == null) {
+                    artwork = record?.thumbnailUrl
+                        ?: group?.thumbnailUrl
+                        ?: local.data.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                }
                 if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
             }
             val state = when {
@@ -3386,6 +3391,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return when {
+            com.music.bitchord.data.SmartPlaylists.isSmartPlaylist(browseId) ->
+                nonEmpty(com.music.bitchord.data.SmartPlaylists.songsFor(context, browseId)) { text(R.string.no_tracks_here) }
             Downloads.recordIdOf(browseId) != null ->
                 nonEmpty(downloadedPlaylist(browseId)) { text(R.string.downloaded_playlist_empty) }
             browseId == "local:downloads" ->

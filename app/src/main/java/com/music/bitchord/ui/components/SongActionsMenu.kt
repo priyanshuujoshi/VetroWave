@@ -63,6 +63,7 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.openableArtists
 import com.music.bitchord.data.webdav.WebDavUploads
@@ -217,9 +218,8 @@ fun SongActionsMenu(
     val palette = neutralMenuPalette()
     val liked = likeStatus == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
-    // A local file or a finished download has no YouTube identity behind it to
-    // rate, save, queue into a playlist, fetch again, or share a link for.
-    val isOffline = song.localUri != null
+    // This is about the rating identity, not whether local bytes exist.
+    val isOffline = song.usesDeviceLikes(signedIn)
 
     val rows: @Composable ColumnScope.() -> Unit = {
         // Groups are drawn as they turn out to have something in them, and the
@@ -232,26 +232,30 @@ fun SongActionsMenu(
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
-        if (startsGroup()) IosMenuSeparator()
-        IosMenuQuickActions {
-            IosMenuQuickAction(
-                icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
-                label = stringResource(R.string.like),
-                tint = if (liked) palette.accent else null,
-                onClick = onToggleLike,
-            )
-            // No dislike for a device file: there is no recommendation
-            // feed on the device for one to steer.
-            if (!isOffline) {
-                IosMenuQuickAction(
-                    icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
-                    label = stringResource(R.string.dislike),
-                    tint = if (disliked) palette.accent else null,
-                    onClick = onToggleDislike,
-                )
-            }
-            shareAction?.let {
-                IosMenuQuickAction(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
+        if (canRate || shareAction != null) {
+            if (startsGroup()) IosMenuSeparator()
+            IosMenuQuickActions {
+                if (canRate) {
+                    IosMenuQuickAction(
+                        icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
+                        label = stringResource(R.string.like),
+                        tint = if (liked) palette.accent else null,
+                        onClick = onToggleLike,
+                    )
+                }
+                // No dislike for a device file: there is no recommendation
+                // feed on the device for one to steer.
+                if (signedIn && !isOffline) {
+                    IosMenuQuickAction(
+                        icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
+                        label = stringResource(R.string.dislike),
+                        tint = if (disliked) palette.accent else null,
+                        onClick = onToggleDislike,
+                    )
+                }
+                shareAction?.let {
+                    IosMenuQuickAction(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
+                }
             }
         }
 
@@ -374,7 +378,7 @@ fun SongActionsMenu(
                 onClick = it,
             )
         }
-        WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
+        WebDavUploadRow(song, palette, song.localUri != null, onUploadToWebDav)
 
         if (startsGroup()) IosMenuSeparator()
         // Names where each one leads under it, as a menu's "Go to" does.
@@ -743,6 +747,7 @@ private fun PlayerCustomizationPage(palette: ArtworkPalette, onBack: () -> Unit)
     val seekbarStyle by AppSettings.seekbarStyle.collectAsStateWithLifecycle()
     val artworkStyle by AppSettings.artworkStyle.collectAsStateWithLifecycle()
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val portraitCoverArt by AppSettings.portraitCoverArt.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hidePlayerHandle by AppSettings.hidePlayerHandle.collectAsStateWithLifecycle()
@@ -809,6 +814,14 @@ private fun PlayerCustomizationPage(palette: ArtworkPalette, onBack: () -> Unit)
             },
             iconTint = palette.accent,
         )
+        if (fullBleedArtwork) {
+            IosMenuRow(
+                label = stringResource(R.string.portrait_cover_art),
+                icon = if (portraitCoverArt) SfIcons.Check else null,
+                onClick = { AppSettings.setPortraitCoverArt(!portraitCoverArt) },
+                iconTint = palette.accent,
+            )
+        }
         IosMenuRow(
             label = stringResource(R.string.show_total_duration),
             icon = if (showTotalDuration) SfIcons.Check else null,

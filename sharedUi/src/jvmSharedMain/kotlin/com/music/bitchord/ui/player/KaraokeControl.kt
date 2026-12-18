@@ -196,7 +196,11 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
                 properties = PopupProperties(focusable = false, clippingEnabled = false),
             ) {
                 AnimatedVisibility(visibleState = shown, enter = fadeIn(), exit = fadeOut()) {
-                    StemColumn(stems = on && !unsupported, note = note, onTouch = onTouch)
+                    StemColumn(
+                        stems = on && !unsupported && status == KaraokeStatus.Singing,
+                        note = note,
+                        onTouch = onTouch,
+                    )
                 }
             }
         }

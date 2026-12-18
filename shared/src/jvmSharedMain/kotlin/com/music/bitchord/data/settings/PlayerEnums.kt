@@ -67,6 +67,16 @@ enum class GlassStyle {
     SOLID,
 }
 
+/**
+ * Which glass treatment the floating navigation bar uses:
+ * [CLASSIC] keeps VetroWave's original frosted glass and rimmed flat pill,
+ * [LIQUID] uses BitChord v1.11's clearer lens-refracting liquid glass.
+ */
+enum class GlassAnimationStyle {
+    CLASSIC,
+    LIQUID,
+}
+
 /** Curated VetroWave aura, classic, light, and custom themes. */
 enum class VetroThemePreset {
     EMBER_SPECTRUM,

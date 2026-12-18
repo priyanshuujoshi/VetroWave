@@ -27,12 +27,16 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -190,12 +194,56 @@ fun EqualizerScreen(
                 }
 
                 EqualizerMode.MANUAL -> {
+                    var savingPreset by remember { mutableStateOf(false) }
+                    var draftPresetName by remember { mutableStateOf("") }
+                    if (savingPreset) {
+                        AlertDialog(
+                            onDismissRequest = { savingPreset = false },
+                            title = { Text(stringResource(R.string.save_preset)) },
+                            text = {
+                                OutlinedTextField(
+                                    value = draftPresetName,
+                                    onValueChange = { draftPresetName = it },
+                                    singleLine = true,
+                                    placeholder = { Text(stringResource(R.string.preset_name_hint)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        AppSettings.saveCustomEqPreset(draftPresetName, bands)
+                                        draftPresetName = ""
+                                        savingPreset = false
+                                    },
+                                    enabled = draftPresetName.isNotBlank(),
+                                ) {
+                                    Text(stringResource(R.string.save_preset))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { savingPreset = false }) {
+                                    Text(stringResource(android.R.string.cancel))
+                                }
+                            },
+                        )
+                    }
                     SettingsGroup {
                         SettingsRow(
                             icon = SfIcons.GraphicEq,
                             title = stringResource(R.string.equalizer_preset),
                             value = preset.localizedLabel(),
                             onClick = onOpenPresets,
+                            enabled = enabled,
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = SfIcons.Add,
+                            title = stringResource(R.string.save_preset),
+                            onClick = {
+                                draftPresetName = ""
+                                savingPreset = true
+                            },
                             enabled = enabled,
                         )
                     }
@@ -808,6 +856,8 @@ fun EqualizerPresetPage(
     modifier: Modifier = Modifier,
 ) {
     val selected by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+    val customPresets by AppSettings.customEqPresets.collectAsStateWithLifecycle()
+    val currentBands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
     Column(
         modifier
             .fillMaxWidth()
@@ -815,6 +865,31 @@ fun EqualizerPresetPage(
             .padding(contentPadding),
     ) {
         SettingsPageTitle(stringResource(R.string.equalizer_preset))
+        if (customPresets.isNotEmpty()) {
+            SettingsGroup(header = stringResource(R.string.custom_presets)) {
+                customPresets.forEachIndexed { idx, userPreset ->
+                    if (idx > 0) RowDivider()
+                    val active = currentBands.zip(userPreset.bands).all { (a, b) -> abs(a - b) < 0.05f }
+                    SettingsRow(
+                        icon = if (active) SfIcons.Check else SfIcons.GraphicEq,
+                        title = userPreset.name,
+                        trailing = {
+                            IconButton(onClick = { AppSettings.deleteCustomEqPreset(userPreset.name) }) {
+                                Icon(
+                                    imageVector = SfIcons.Trash,
+                                    contentDescription = stringResource(R.string.delete_preset),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            AppSettings.setEqualizerBands(userPreset.bands)
+                            onChosen()
+                        },
+                    )
+                }
+            }
+        }
         ChoiceGroup(
             // Custom is a state the bands can be in, not a curve anyone can
             // choose, so it is only ever listed when it is the one in force.

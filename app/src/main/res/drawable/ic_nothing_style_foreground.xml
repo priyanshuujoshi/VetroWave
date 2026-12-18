@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left arm dot-matrix V -->
+    <path android:fillColor="#FFFFFF" android:pathData="M34,37 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M39,46 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M44,55 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M49,64 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <!-- Apex dot -->
+    <path android:fillColor="#FFFFFF" android:pathData="M54,73 m-3.5,0 a3.5,3.5 0 1,0 7.0,0 a3.5,3.5 0 1,0 -7.0,0" />
+    <!-- Right arm dot-matrix V (subtle silver tint) -->
+    <path android:fillColor="#D4D4DA" android:pathData="M59,64 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#D4D4DA" android:pathData="M64,55 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#D4D4DA" android:pathData="M69,46 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#D4D4DA" android:pathData="M74,37 m-3.3,0 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0" />
+    <!-- Signature Nothing Red Pulse Dot -->
+    <path android:fillColor="#FF293B" android:pathData="M54,39 m-3.8,0 a3.8,3.8 0 1,0 7.6,0 a3.8,3.8 0 1,0 -7.6,0" />
+</vector>

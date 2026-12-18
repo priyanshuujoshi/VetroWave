@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.GlassAnimationStyle
 import com.music.bitchord.data.settings.GlassStyle
 import com.music.bitchord.ui.theme.LocalVetroGlassStyle
 import com.music.bitchord.ui.theme.LocalVetroThemeSpec
@@ -89,6 +90,9 @@ private const val GLASS_RESOLUTION_SCALE = 0.33f
  * is twice the radius — and that wider blur hides a smaller recording, which
  * takes the surface from about 11% of its pixels to about 6%.
  */
+/** Pre-Liquid vetroGlass blur radius, kept for the Classic animation option. */
+private const val CLASSIC_FROSTED_BLUR_RADIUS_DP = 12f
+
 private const val FROST_BLUR_RADIUS_DP = 16f
 private const val FROST_RESOLUTION_SCALE = 0.25f
 
@@ -126,8 +130,15 @@ fun glassContentColor(): Color =
 @Composable
 fun glassIndicatorColor(): Color {
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val accent = MaterialTheme.colorScheme.primary
     val isClear = LocalVetroGlassStyle.current == GlassStyle.CLEAR
+    val glassAnimation by AppSettings.glassAnimationStyle.collectAsStateWithLifecycle()
+    val liquid = glassAnimation == GlassAnimationStyle.LIQUID
+    val accent = MaterialTheme.colorScheme.primary
+    // Liquid (BitChord v1.11) always uses a neutral white indicator across
+    // Frosted and Clear so the floating lens never turns into a coloured blob.
+    if (liquid) {
+        return if (isLight) Color.White.copy(alpha = 0.5f) else Color.White.copy(alpha = DARK_INDICATOR_OPACITY)
+    }
     return if (isLight) {
         accent.copy(alpha = if (isClear) 0.24f else 0.16f)
     } else if (accent == Color.White) {
@@ -229,35 +240,45 @@ fun Modifier.liquidGlass(
     if (!isGlassSupported()) return this
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glassStyle = LocalVetroGlassStyle.current
-    val spec = LocalVetroThemeSpec.current
     if (reduceDynamicBlur || glassStyle == GlassStyle.SOLID) {
         return background(MaterialTheme.colorScheme.surface, shape)
             .border(GLASS_EDGE_WIDTH, MaterialTheme.colorScheme.outline, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val glassAnimation by AppSettings.glassAnimationStyle.collectAsStateWithLifecycle()
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
     val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
-    val baseBlurDp = if (glassStyle == GlassStyle.CLEAR) 5f else if (glassPerformance) FROST_BLUR_RADIUS_DP else 12f
-    val blurPx = with(density) { baseBlurDp.dp.toPx() } * resolutionScale
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    // Liquid reproduces BitChord v1.11's glass cleanly across Frosted and Clear:
+    // 8dp blur, a third-res recording, plain 0xFFFAFAFA/0xFF121212 tint at 0.4 alpha.
+    val liquidLook = glassAnimation == GlassAnimationStyle.LIQUID
+    val blurRadiusDp = when {
+        glassPerformance -> FROST_BLUR_RADIUS_DP
+        liquidLook -> BLUR_RADIUS_DP
+        glassStyle == GlassStyle.CLEAR -> 5f
+        else -> CLASSIC_FROSTED_BLUR_RADIUS_DP
+    }
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val themeTint = if (isLight) {
-        if (spec.hasAura) spec.lightBackground else Color(0xFFFAFAFA)
+    val surfaceTintColor = surfaceTint ?: if (liquidLook) {
+        val alpha = if (glassStyle == GlassStyle.CLEAR) 0.24f else SURFACE_OPACITY
+        (if (isLight) Color(0xFFFAFAFA) else Color(0xFF121212)).copy(alpha = alpha)
     } else {
-        if (spec.hasAura) spec.secondaryGlow.copy(alpha = 0.16f) else Color(0xFF101015)
-    }
-    val surfaceAlpha = when (glassStyle) {
-        GlassStyle.FROSTED -> 0.52f
-        GlassStyle.CLEAR -> 0.22f
-        GlassStyle.SOLID -> 1f
-    }
-    val surfaceTintColor = surfaceTint ?: if (isLight) {
-        themeTint.copy(alpha = surfaceAlpha)
-    } else {
-        Color(0xFF0A0A10).copy(alpha = surfaceAlpha)
+        val spec = LocalVetroThemeSpec.current
+        val themeTint = if (isLight) {
+            if (spec.hasAura) spec.lightBackground else Color(0xFFFAFAFA)
+        } else {
+            if (spec.hasAura) spec.secondaryGlow.copy(alpha = 0.16f) else Color(0xFF101015)
+        }
+        val surfaceAlpha = when (glassStyle) {
+            GlassStyle.FROSTED -> 0.52f
+            GlassStyle.CLEAR -> 0.22f
+            GlassStyle.SOLID -> 1f
+        }
+        if (isLight) themeTint.copy(alpha = surfaceAlpha) else Color(0xFF0A0A10).copy(alpha = surfaceAlpha)
     }
 
     return drawBackdrop(

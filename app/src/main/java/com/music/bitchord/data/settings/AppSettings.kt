@@ -482,6 +482,11 @@ object AppSettings {
      */
     val equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT)
 
+    /** User-saved 7-band EQ presets persisted as `name:b0,b1,...` entries. */
+    data class CustomEqPreset(val name: String, val bands: List<Float>)
+
+    val customEqPresets = MutableStateFlow<List<CustomEqPreset>>(emptyList())
+
     val playbackSpeed = MutableStateFlow(1.0f)
 
     /** Karaoke is on. For this session only: it starts off at every launch. */
@@ -495,9 +500,12 @@ object AppSettings {
 
     /** What Karaoke is doing, for the button; written by the playback service. */
     val karaokeStatus = MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
+    /** 0..1 completion of full-song Karaoke stem separation. */
+    val karaokeProgress = MutableStateFlow(0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val vetroThemePreset = MutableStateFlow(VetroThemePreset.EMBER_SPECTRUM)
     val glassStyle = MutableStateFlow(GlassStyle.FROSTED)
+    val glassAnimationStyle = MutableStateFlow(GlassAnimationStyle.LIQUID)
     val followAlbumArt = MutableStateFlow(false)
     val customThemeIsDark = MutableStateFlow(true)
     val customPrimaryArgb = MutableStateFlow(0xFFF97316L)
@@ -727,6 +735,7 @@ object AppSettings {
      * [NowPlayingScreen][com.music.bitchord.ui.player.NowPlayingScreen].
      */
     val fullBleedArtwork = MutableStateFlow(true)
+    val portraitCoverArt = MutableStateFlow(false)
 
     /**
      * The album and playlist page's answer to [fullBleedArtwork]: the sleeve
@@ -1258,9 +1267,10 @@ object AppSettings {
         equalizerBalance.value = prefs.getFloat(KEY_EQ_BALANCE, 0f).coerceIn(-1f, 1f)
         equalizerBands.value = readEqualizerBands()
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
+        customEqPresets.value = readCustomEqPresets()
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         karaokeMix.value = com.music.bitchord.ui.player.KaraokeMix(
-            vocals = prefs.getFloat(KEY_KARAOKE_LEVEL, 0.2f).coerceIn(0f, 1f),
+            vocals = prefs.getFloat(KEY_KARAOKE_LEVEL, 0.0f).coerceIn(0f, 1f),
             drums = prefs.getFloat(KEY_KARAOKE_DRUMS, 1f).coerceIn(0f, 1f),
             bass = prefs.getFloat(KEY_KARAOKE_BASS, 1f).coerceIn(0f, 1f),
             other = prefs.getFloat(KEY_KARAOKE_OTHER, 1f).coerceIn(0f, 1f),
@@ -1274,6 +1284,9 @@ object AppSettings {
         glassStyle.value = runCatching {
             GlassStyle.valueOf(prefs.getString(KEY_GLASS_STYLE, null).orEmpty())
         }.getOrDefault(GlassStyle.FROSTED)
+        glassAnimationStyle.value = runCatching {
+            GlassAnimationStyle.valueOf(prefs.getString(KEY_GLASS_ANIMATION_STYLE, null).orEmpty())
+        }.getOrDefault(GlassAnimationStyle.LIQUID)
         followAlbumArt.value = prefs.getBoolean(KEY_FOLLOW_ALBUM_ART, false)
         customThemeIsDark.value = prefs.getBoolean(KEY_CUSTOM_THEME_IS_DARK, true)
         customPrimaryArgb.value = prefs.getLong(KEY_CUSTOM_PRIMARY_ARGB, 0xFFF97316L)
@@ -1351,6 +1364,7 @@ object AppSettings {
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
+        portraitCoverArt.value = prefs.getBoolean(KEY_PORTRAIT_COVER_ART, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
         // The old legacy mesh switch answers until a theme has been picked.
@@ -1741,6 +1755,45 @@ object AppSettings {
         }
     }
 
+    fun saveCustomEqPreset(name: String, bands: List<Float>) {
+        val cleanName = name.trim().replace("|", " ").replace(":", " ").take(32)
+        if (cleanName.isBlank()) return
+        val clamped = List(EqLayout.MANUAL_COUNT) {
+            bands.getOrElse(it) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+        }
+        val updated = (customEqPresets.value.filterNot { it.name.equals(cleanName, ignoreCase = true) } +
+            CustomEqPreset(cleanName, clamped)).takeLast(12)
+        customEqPresets.value = updated
+        persistCustomEqPresets(updated)
+    }
+
+    fun deleteCustomEqPreset(name: String) {
+        val updated = customEqPresets.value.filterNot { it.name.equals(name, ignoreCase = true) }
+        customEqPresets.value = updated
+        persistCustomEqPresets(updated)
+    }
+
+    private fun persistCustomEqPresets(list: List<CustomEqPreset>) {
+        val raw = list.joinToString("\n") { p -> "${p.name}|${p.bands.joinToString(",")}" }
+        prefs.edit().putString(KEY_CUSTOM_EQ_PRESETS, raw).apply()
+    }
+
+    private fun readCustomEqPresets(): List<CustomEqPreset> {
+        val raw = prefs.getString(KEY_CUSTOM_EQ_PRESETS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.lineSequence().mapNotNull { line ->
+            val sep = line.indexOf('|')
+            if (sep <= 0) return@mapNotNull null
+            val name = line.substring(0, sep).trim()
+            val bands = line.substring(sep + 1).split(",").mapNotNull { it.trim().toFloatOrNull() }
+            if (name.isBlank() || bands.isEmpty()) null
+            else CustomEqPreset(
+                name,
+                List(EqLayout.MANUAL_COUNT) { bands.getOrElse(it) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB) },
+            )
+        }.toList()
+    }
+
     fun setKaraokeLevel(stem: com.music.bitchord.ui.player.KaraokeStem, value: Float) {
         val clamped = value.coerceIn(0f, 1f)
         karaokeMix.value = karaokeMix.value.with(stem, clamped)
@@ -1791,6 +1844,11 @@ object AppSettings {
     fun setGlassStyle(value: GlassStyle) {
         glassStyle.value = value
         prefs.edit().putString(KEY_GLASS_STYLE, value.name).apply()
+    }
+
+    fun setGlassAnimationStyle(value: GlassAnimationStyle) {
+        glassAnimationStyle.value = value
+        prefs.edit().putString(KEY_GLASS_ANIMATION_STYLE, value.name).apply()
     }
 
     fun setFollowAlbumArt(value: Boolean) {
@@ -2171,6 +2229,11 @@ object AppSettings {
     fun setFullBleedArtwork(value: Boolean) {
         fullBleedArtwork.value = value
         prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
+    }
+
+    fun setPortraitCoverArt(value: Boolean) {
+        portraitCoverArt.value = value
+        prefs.edit().putBoolean(KEY_PORTRAIT_COVER_ART, value).apply()
     }
 
     fun setFullBleedDetailArtwork(value: Boolean) {
@@ -2816,6 +2879,7 @@ object AppSettings {
     private const val KEY_EQ_FOCUSED = "equalizer_focused"
     private const val KEY_EQ_BALANCE = "equalizer_balance"
     private const val KEY_EQ_BANDS = "equalizer_bands"
+    private const val KEY_CUSTOM_EQ_PRESETS = "custom_eq_presets"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_KARAOKE_LEVEL = "karaoke_vocal_level"
     private const val KEY_KARAOKE_DRUMS = "karaoke_drums_level"
@@ -2824,6 +2888,7 @@ object AppSettings {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_VETRO_THEME_PRESET = "vetro_theme_preset"
     private const val KEY_GLASS_STYLE = "vetro_glass_style"
+    private const val KEY_GLASS_ANIMATION_STYLE = "vetro_glass_animation_style"
     private const val KEY_FOLLOW_ALBUM_ART = "vetro_follow_album_art"
     private const val KEY_CUSTOM_THEME_IS_DARK = "vetro_custom_is_dark"
     private const val KEY_CUSTOM_PRIMARY_ARGB = "vetro_custom_primary"
@@ -2883,6 +2948,7 @@ object AppSettings {
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
+    private const val KEY_PORTRAIT_COVER_ART = "portrait_cover_art"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     private const val KEY_PLAYER_THEME = "player_theme"

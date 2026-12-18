@@ -12,7 +12,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,6 +22,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -183,6 +186,7 @@ import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AppFont
+import com.music.bitchord.data.settings.GlassAnimationStyle
 import com.music.bitchord.data.settings.GlassStyle
 import com.music.bitchord.data.settings.VetroThemePreset
 import com.music.bitchord.data.stats.Backup
@@ -225,6 +229,9 @@ fun SettingsScreen(
     onSources: () -> Unit,
     onListenTogether: () -> Unit,
     onWearOs: () -> Unit,
+    onConnect: () -> Unit = {},
+    onWifiTransfer: () -> Unit = {},
+    onEnrichLocalLibrary: () -> Unit = {},
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
     onEditSignatureApi: () -> Unit,
@@ -291,6 +298,8 @@ fun SettingsScreen(
     val proxyProtocol by AppSettings.proxyProtocol.collectAsStateWithLifecycle()
     val proxyHost by AppSettings.proxyHost.collectAsStateWithLifecycle()
     val proxyPort by AppSettings.proxyPort.collectAsStateWithLifecycle()
+    val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val portraitCoverArt by AppSettings.portraitCoverArt.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
@@ -299,6 +308,7 @@ fun SettingsScreen(
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val vetroPreset by AppSettings.vetroThemePreset.collectAsStateWithLifecycle()
     val glassStyle by AppSettings.glassStyle.collectAsStateWithLifecycle()
+    val glassAnimation by AppSettings.glassAnimationStyle.collectAsStateWithLifecycle()
     val followAlbumArt by AppSettings.followAlbumArt.collectAsStateWithLifecycle()
     val customThemeIsDark by AppSettings.customThemeIsDark.collectAsStateWithLifecycle()
     val customPrimaryArgb by AppSettings.customPrimaryArgb.collectAsStateWithLifecycle()
@@ -547,6 +557,10 @@ fun SettingsScreen(
                         badge = party.members.size.takeIf { party.inParty && it > 1 }?.toString(),
                         onClick = onListenTogether,
                     )
+                }
+                val connectTitle = stringResource(R.string.connect_to_pc)
+                row(connectTitle, "pc", "desktop", "computer", "laptop", "devices", "connect", "transfer") {
+                    ConnectSettingsRow(onClick = onConnect)
                 }
             }
 
@@ -1271,6 +1285,48 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
+            val glassAnimationTitle = stringResource(R.string.nav_bar_animation)
+            row(glassAnimationTitle, "glass", "animation", "liquid", "classic", "nav", "bar", "transition") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = glassAnimationTitle,
+                    subtitle = if (glassAnimation == GlassAnimationStyle.LIQUID) {
+                        stringResource(R.string.glass_animation_liquid_subtitle)
+                    } else {
+                        stringResource(R.string.glass_animation_classic_subtitle)
+                    },
+                )
+                SegmentedControl(
+                    options = listOf(
+                        stringResource(R.string.nav_bar_animation_classic),
+                        stringResource(R.string.nav_bar_animation_liquid),
+                    ),
+                    selectedIndex = GlassAnimationStyle.entries.indexOf(glassAnimation),
+                    onSelect = {
+                        val picked = GlassAnimationStyle.entries[it]
+                        AppSettings.setGlassAnimationStyle(picked)
+                        if (picked == GlassAnimationStyle.LIQUID) {
+                            AppSettings.setGlassPerformance(false)
+                            AppSettings.setReduceDynamicBlur(false)
+                        }
+                    },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            val glassStyleTitle = stringResource(R.string.glass_style)
+            row(glassStyleTitle, "frosted", "clear", "solid", "glass") {
+                SettingsRow(icon = SfIcons.Gradient, title = glassStyleTitle)
+                SegmentedControl(
+                    options = listOf(
+                        stringResource(R.string.glass_frosted),
+                        stringResource(R.string.glass_clear),
+                        stringResource(R.string.glass_solid),
+                    ),
+                    selectedIndex = GlassStyle.entries.indexOf(glassStyle),
+                    onSelect = { AppSettings.setGlassStyle(GlassStyle.entries[it]) },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
             val followArtTitle = stringResource(R.string.follow_album_art)
             row(followArtTitle, "album art", "dynamic", "cover", "living") {
                 SettingsRow(
@@ -1286,83 +1342,148 @@ fun SettingsScreen(
                     onClick = { AppSettings.setFollowAlbumArt(!followAlbumArt) },
                 )
             }
-            val vetroThemesTitle = stringResource(R.string.vetrowave_themes)
-            row(vetroThemesTitle, "vetrowave", "preset", "obsidian", "ember", "arctic", "aura", "amoled", "custom", "color", "light", "dark") {
-                val activeLabel = when {
-                    followAlbumArt -> followArtTitle
+            val neutralSpecs = remember {
+                listOf(
+                    VetroThemePreset.PURE_FROST,
+                    VetroThemePreset.NORMAL_DARK,
+                    VetroThemePreset.CLASSIC_GREY,
+                    VetroThemePreset.AMOLED_PITCH,
+                    VetroThemePreset.AMOLED_WHITE,
+                ).map { it.spec() }
+            }
+            val colorSpecs = remember {
+                VETRO_THEME_SPECS.filter { spec ->
+                    spec.preset !in setOf(
+                        VetroThemePreset.PURE_FROST,
+                        VetroThemePreset.NORMAL_DARK,
+                        VetroThemePreset.AMOLED_WHITE,
+                        VetroThemePreset.AMOLED_PITCH,
+                        VetroThemePreset.CLASSIC_GREY,
+                        VetroThemePreset.CUSTOM,
+                    )
+                }
+            }
+            val selectPreset: (com.music.bitchord.ui.theme.VetroThemeSpec) -> Unit = { spec ->
+                AppSettings.setFollowAlbumArt(false)
+                AppSettings.setVetroThemePreset(spec.preset)
+                AppSettings.setThemeMode(if (spec.preferDark) ThemeMode.DARK else ThemeMode.LIGHT)
+            }
+            val neutralTitle = stringResource(R.string.theme_group_neutral)
+            row(neutralTitle, "amoled", "black", "white", "light", "dark", "grey", "basic", "neutral") {
+                SettingsRow(
+                    icon = Icons.Rounded.Brightness4,
+                    title = neutralTitle,
+                    value = if (!followAlbumArt && neutralSpecs.any { it.preset == vetroPreset }) {
+                        vetroPreset.spec().title
+                    } else {
+                        null
+                    },
+                )
+                VetroPresetSwatchRow(
+                    specs = neutralSpecs,
+                    selectedPreset = if (followAlbumArt) null else vetroPreset,
+                    onSelect = selectPreset,
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+            val coloredTitle = stringResource(R.string.theme_group_colored)
+            row(coloredTitle, "vetrowave", "preset", "obsidian", "ember", "arctic", "aura", "custom", "color", "palette") {
+                val activeColorLabel = when {
+                    followAlbumArt -> null
                     vetroPreset == VetroThemePreset.CUSTOM -> stringResource(R.string.custom_palette)
-                    else -> vetroPreset.spec().title
+                    colorSpecs.any { it.preset == vetroPreset } -> vetroPreset.spec().title
+                    else -> null
                 }
                 SettingsRow(
                     icon = SfIcons.Gradient,
-                    title = vetroThemesTitle,
-                    subtitle = stringResource(R.string.vetrowave_themes_subtitle),
-                    value = activeLabel,
+                    title = coloredTitle,
+                    value = activeColorLabel,
                 )
-                val auraSpecs = remember { VETRO_THEME_SPECS.filter { it.isAura } }
-                val darkSpecs = remember { VETRO_THEME_SPECS.filter { !it.isAura && it.preferDark } }
-                val lightSpecs = remember { VETRO_THEME_SPECS.filter { !it.isAura && !it.preferDark } }
                 var customColorTarget by remember {
                     mutableStateOf(
                         if (customThemeIsDark) VetroColorTarget.Primary else VetroColorTarget.AutoLight,
                     )
                 }
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.vetro_group_aura),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = ROW_INSET),
-                    )
-                    VetroPresetSwatchRow(
-                        specs = auraSpecs,
-                        selectedPreset = if (followAlbumArt) null else vetroPreset,
-                        onSelect = { spec ->
-                            AppSettings.setFollowAlbumArt(false)
-                            AppSettings.setVetroThemePreset(spec.preset)
-                            AppSettings.setThemeMode(if (spec.preferDark) ThemeMode.DARK else ThemeMode.LIGHT)
-                        },
-                    )
-                    Text(
-                        text = stringResource(R.string.vetro_group_dark),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = ROW_INSET),
-                    )
-                    VetroPresetSwatchRow(
-                        specs = darkSpecs,
-                        selectedPreset = if (followAlbumArt) null else vetroPreset,
-                        onSelect = { spec ->
-                            AppSettings.setFollowAlbumArt(false)
-                            AppSettings.setVetroThemePreset(spec.preset)
-                            AppSettings.setThemeMode(ThemeMode.DARK)
-                        },
-                    )
+                    var selectedColorTab by remember(vetroPreset) {
+                        mutableStateOf(
+                            when {
+                                vetroPreset == VetroThemePreset.CUSTOM -> 3
+                                colorSpecs.firstOrNull { it.preset == vetroPreset }?.isAura == true -> 0
+                                colorSpecs.firstOrNull { it.preset == vetroPreset }?.preferDark == false -> 2
+                                else -> 1
+                            },
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = ROW_INSET),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.vetro_group_light),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        VetroPaletteChip(label = "Aura", selected = selectedColorTab == 0) {
+                            selectedColorTab = 0
+                        }
+                        VetroPaletteChip(label = "Dark", selected = selectedColorTab == 1) {
+                            selectedColorTab = 1
+                        }
+                        VetroPaletteChip(label = "Light", selected = selectedColorTab == 2) {
+                            selectedColorTab = 2
+                        }
+                        VetroPaletteChip(
+                            label = stringResource(R.string.custom_palette),
+                            selected = selectedColorTab == 3,
+                        ) {
+                            selectedColorTab = 3
+                            AppSettings.setFollowAlbumArt(false)
+                            AppSettings.setVetroThemePreset(VetroThemePreset.CUSTOM)
+                            AppSettings.setThemeMode(if (customThemeIsDark) ThemeMode.DARK else ThemeMode.LIGHT)
+                        }
+                    }
+
+                    if (selectedColorTab != 3) {
+                        val filteredColorSpecs = remember(colorSpecs, selectedColorTab) {
+                            when (selectedColorTab) {
+                                0 -> colorSpecs.filter { it.isAura }
+                                2 -> colorSpecs.filter { !it.isAura && !it.preferDark }
+                                else -> colorSpecs.filter { !it.isAura && it.preferDark }
+                            }
+                        }
+                        VetroPresetSwatchRow(
+                            specs = filteredColorSpecs,
+                            selectedPreset = if (followAlbumArt) null else vetroPreset,
+                            onSelect = selectPreset,
                         )
-                        Text(
-                            text = stringResource(R.string.pick_custom_light_color),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                    } else {
+                        Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
+                                .fillMaxWidth()
+                                .padding(horizontal = ROW_INSET),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            VetroPaletteChip(
+                                label = stringResource(R.string.theme_dark),
+                                selected = customThemeIsDark,
+                                onClick = {
+                                    if (customColorTarget == VetroColorTarget.AutoLight) {
+                                        customColorTarget = VetroColorTarget.Primary
+                                    }
+                                    AppSettings.setFollowAlbumArt(false)
+                                    AppSettings.setVetroThemePreset(VetroThemePreset.CUSTOM)
+                                    AppSettings.setCustomThemeIsDark(true)
+                                    AppSettings.setThemeMode(ThemeMode.DARK)
+                                },
+                            )
+                            VetroPaletteChip(
+                                label = stringResource(R.string.theme_light),
+                                selected = !customThemeIsDark,
+                                onClick = {
                                     customColorTarget = VetroColorTarget.AutoLight
                                     val (p, s, d) = com.music.bitchord.ui.theme.generateLightThemeStops(customPrimaryArgb)
                                     AppSettings.setFollowAlbumArt(false)
@@ -1372,67 +1493,11 @@ fun SettingsScreen(
                                     AppSettings.setCustomSecondaryArgb(s)
                                     AppSettings.setCustomBackdropArgb(d)
                                     AppSettings.setThemeMode(ThemeMode.LIGHT)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                    VetroPresetSwatchRow(
-                        specs = lightSpecs,
-                        selectedPreset = if (followAlbumArt) null else vetroPreset,
-                        onSelect = { spec ->
-                            AppSettings.setFollowAlbumArt(false)
-                            AppSettings.setVetroThemePreset(spec.preset)
-                            AppSettings.setThemeMode(ThemeMode.LIGHT)
-                        },
-                    )
-
-                    // Full-spectrum custom palette selector + dark/light toggle
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = ROW_INSET),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VetroPaletteChip(
-                            label = stringResource(R.string.custom_palette),
-                            selected = vetroPreset == VetroThemePreset.CUSTOM && !followAlbumArt,
-                            onClick = {
-                                AppSettings.setFollowAlbumArt(false)
-                                AppSettings.setVetroThemePreset(VetroThemePreset.CUSTOM)
-                                AppSettings.setThemeMode(if (customThemeIsDark) ThemeMode.DARK else ThemeMode.LIGHT)
-                            },
-                        )
-                        if (vetroPreset == VetroThemePreset.CUSTOM && !followAlbumArt) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                VetroPaletteChip(
-                                    label = stringResource(R.string.theme_dark),
-                                    selected = customThemeIsDark,
-                                    onClick = {
-                                        if (customColorTarget == VetroColorTarget.AutoLight) {
-                                            customColorTarget = VetroColorTarget.Primary
-                                        }
-                                        AppSettings.setCustomThemeIsDark(true)
-                                        AppSettings.setThemeMode(ThemeMode.DARK)
-                                    },
-                                )
-                                VetroPaletteChip(
-                                    label = stringResource(R.string.theme_light),
-                                    selected = !customThemeIsDark,
-                                    onClick = {
-                                        customColorTarget = VetroColorTarget.AutoLight
-                                        val (p, s, d) = com.music.bitchord.ui.theme.generateLightThemeStops(customPrimaryArgb)
-                                        AppSettings.setCustomThemeIsDark(false)
-                                        AppSettings.setCustomPrimaryArgb(p)
-                                        AppSettings.setCustomSecondaryArgb(s)
-                                        AppSettings.setCustomBackdropArgb(d)
-                                        AppSettings.setThemeMode(ThemeMode.LIGHT)
-                                    },
-                                )
-                            }
+                                },
+                            )
                         }
                     }
-                    if (vetroPreset == VetroThemePreset.CUSTOM && !followAlbumArt) {
+                    if (selectedColorTab == 3 && !followAlbumArt) {
                         VetroCustomPaletteBuilder(
                             isDarkCustom = customThemeIsDark,
                             target = customColorTarget,
@@ -1465,20 +1530,6 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-            val glassStyleTitle = stringResource(R.string.glass_style)
-            row(glassStyleTitle, "frosted", "clear", "solid", "glass") {
-                SettingsRow(icon = SfIcons.AutoAwesome, title = glassStyleTitle)
-                SegmentedControl(
-                    options = listOf(
-                        stringResource(R.string.glass_frosted),
-                        stringResource(R.string.glass_clear),
-                        stringResource(R.string.glass_solid),
-                    ),
-                    selectedIndex = GlassStyle.entries.indexOf(glassStyle),
-                    onSelect = { AppSettings.setGlassStyle(GlassStyle.entries[it]) },
-                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                )
             }
             val appLogoTitle = stringResource(R.string.app_icon)
             row(appLogoTitle, "logo", "icon", "launcher", "og", "minimal", "default") {
@@ -1664,6 +1715,30 @@ fun SettingsScreen(
             // Listed at every width: the page itself keeps the framed sleeve
             // wherever a square the window's width wouldn't fit — see
             // [ReleaseHeader].
+            val fullScreenCoverTitle = stringResource(R.string.full_screen_cover_art)
+            row(fullScreenCoverTitle, "artwork", "player", "cover", "bleed") {
+                SettingsRow(
+                    icon = SfIcons.Fullscreen,
+                    title = fullScreenCoverTitle,
+                    trailing = {
+                        IosSwitch(
+                            checked = fullBleedArtwork,
+                            onCheckedChange = AppSettings::setFullBleedArtwork,
+                        )
+                    },
+                    onClick = { AppSettings.setFullBleedArtwork(!fullBleedArtwork) },
+                )
+            }
+            if (fullBleedArtwork) {
+                val portraitCoverTitle = stringResource(R.string.portrait_cover_art)
+                row(portraitCoverTitle, "artwork", "cover", "portrait", "4:3", "crop", divided = false) {
+                    SettingsSubRow(
+                        title = portraitCoverTitle,
+                        checked = portraitCoverArt,
+                        onCheckedChange = AppSettings::setPortraitCoverArt,
+                    )
+                }
+            }
             val fullScreenDetailCoverTitle = stringResource(R.string.full_screen_detail_cover)
             row(fullScreenDetailCoverTitle, "artwork", "album", "playlist", "cover") {
                 SettingsRow(
@@ -1955,6 +2030,24 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setFilterNonMusicAudio(!filterNonMusicAudio) },
+                )
+            }
+            val wifiTransferTitle = stringResource(R.string.wifi_transfer)
+            row(wifiTransferTitle, "wifi", "transfer", "upload", "browser", "wireless", "drop", "sync") {
+                SettingsRow(
+                    icon = SfIcons.Upload,
+                    title = wifiTransferTitle,
+                    subtitle = stringResource(R.string.wifi_transfer_subtitle),
+                    onClick = onWifiTransfer,
+                )
+            }
+            val enrichTitle = stringResource(R.string.local_library_enrich)
+            row(enrichTitle, "tags", "id3", "artwork", "lrc", "lyrics", "cleanup", "local") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = enrichTitle,
+                    subtitle = stringResource(R.string.local_library_enrich_subtitle),
+                    onClick = onEnrichLocalLibrary,
                 )
             }
         }
@@ -2419,6 +2512,35 @@ fun SettingsScreen(
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     },
                 )
+            }
+            var showWhatsNewInVersion by remember { mutableStateOf(false) }
+            val whatsNewTitle = stringResource(R.string.whats_new_in_version)
+            row(whatsNewTitle, "what's new", "changelog", "features", "version", "notes", "2.0.3") {
+                val chevronAngle by animateFloatAsState(if (showWhatsNewInVersion) 90f else 0f, label = "whatsNewChevron")
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = whatsNewTitle,
+                    subtitle = stringResource(R.string.whats_new_in_version_subtitle, version),
+                    onClick = { showWhatsNewInVersion = !showWhatsNewInVersion },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.graphicsLayer { rotationZ = chevronAngle },
+                        )
+                    },
+                )
+                AnimatedVisibility(visible = showWhatsNewInVersion) {
+                    Text(
+                        text = stringResource(R.string.whats_new_v203_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
             }
         }
 
@@ -3748,12 +3870,18 @@ private fun VetroPresetSwatchRow(
             val selected = selectedPreset == spec.preset
             val accent = if (spec.preferDark) spec.accentDark else spec.accentLight
             val base = if (spec.preferDark) Color(0xFF06060A) else spec.lightBackground
-            val labelColor = if (spec.preferDark) Color.White else Color(0xFF0E1015)
-            Column(
-                modifier = Modifier
-                    .width(102.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
+            val labelColor = when {
+                spec.preset == VetroThemePreset.AMOLED_WHITE -> Color(0xFF0E1015)
+                spec.preferDark -> Color.White
+                else -> Color(0xFF0E1015)
+            }
+            val cardModifier = Modifier
+                .width(102.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (!spec.hasAura) {
+                        Brush.linearGradient(listOf(spec.run { if (preferDark) darkBackground else lightBackground }, spec.run { if (preferDark) tertiaryGlow.copy(alpha = 0.25f) else secondaryGlow.copy(alpha = 0.22f) }))
+                    } else {
                         Brush.linearGradient(
                             colors = listOf(
                                 base,
@@ -3768,15 +3896,18 @@ private fun VetroPresetSwatchRow(
                                     if (spec.preferDark) 0.28f else 0.18f,
                                 ),
                             ),
-                        ),
-                    )
+                        )
+                    },
+                )
                     .border(
                         width = if (selected) 2.dp else 0.75.dp,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         shape = RoundedCornerShape(14.dp),
                     )
                     .clickable { onSelect(spec) }
-                    .padding(10.dp),
+                    .padding(10.dp)
+            Column(
+                modifier = cardModifier,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(

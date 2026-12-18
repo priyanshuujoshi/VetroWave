@@ -161,7 +161,9 @@ android {
         // fails the release build outright at validateSigningRelease — which is
         // exactly the failure the unsigned fallback above exists to avoid, so
         // the keystore has to be looked for rather than assumed.
-        val store = signing.getProperty("storeFile")?.let { rootProject.file(it) }
+        val store = signing.getProperty("storeFile")?.let { path ->
+            java.io.File(path).takeIf { it.isAbsolute } ?: rootProject.file(path)
+        }
         if (store != null && store.exists()) {
             create("release") {
                 storeFile = store
@@ -405,6 +407,10 @@ dependencies {
 
     // ---- Discord Rich Presence: the gateway is a WebSocket, so Ktor needs the plugin ----
     implementation("io.ktor:ktor-client-websockets:3.5.2")
+
+    // ---- VetroWave Connect & Wi-Fi Transfer: Ktor CIO HTTP + WebSocket server ----
+    implementation("io.ktor:ktor-server-cio:3.5.2")
+    implementation("io.ktor:ktor-server-websockets:3.5.2")
 
     // ---- YouTube stream extraction: live-benchmarked client catalog + cipher tiers ----
     implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.13.2")

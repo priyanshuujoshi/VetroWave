@@ -38,7 +38,12 @@ import java.security.MessageDigest
  */
 object AutomixModels {
 
-    class Model(val fileName: String, val bytes: Long, val sha256: String)
+    class Model(
+        val fileName: String,
+        val bytes: Long,
+        val sha256: String,
+        val downloadUrl: String? = null,
+    )
 
     /**
      * The weights come from the latest app release, attached as
@@ -63,14 +68,14 @@ object AutomixModels {
         "a2be987b55a29bc149d3a6ae99b08175d81f85ee292a8ea21f96c3a473bc94cb",
     )
     /**
-     * SCNet, as exported by demixr/scnet-executorch v0.1.2 (`scnet_cpu.onnx`), constant-folded
-     * and with its LSTM weights in int8: half its time was the LSTMs, and in int8 a segment
-     * runs ~30% faster on a phone with stems within ~25 dB of the float model's.
+     * Full-precision FP32 SCNet from demixr/scnet-executorch v0.1.2 (MIT),
+     * splitting into drums, bass, other, and vocals without int8 quantization artifacts.
      */
     val STEMS = Model(
-        "stems_scnet_q8.onnx",
-        26_844_182,
-        "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5",
+        "scnet_cpu.onnx",
+        52_271_228,
+        "f2c050b7264d2b2401497beb712c26a50e6162dfb951041060f23f84929d600e",
+        downloadUrl = "https://github.com/demixr/scnet-executorch/releases/download/v0.1.2/scnet_cpu.onnx",
     )
     private val AUTOMIX = listOf(BEAT, VOCALS)
     private val KARAOKE = listOf(STEMS)
@@ -121,6 +126,11 @@ object AutomixModels {
         synchronized(lock) {
             if (filesDir != null) return
             filesDir = context.applicationContext.filesDir
+        }
+        // Remove retired quantized model weights when upgrading to full FP32 scnet_cpu.onnx.
+        fileFor(Model("stems_scnet_q8.onnx", 0L, ""))?.let { legacy ->
+            if (legacy.exists()) legacy.delete()
+            File(legacy.parentFile, "stems_scnet_q8.onnx.part").delete()
         }
         if (wanted().all(::isPresent)) _state.value = State.Ready
         scope.launch {
@@ -242,7 +252,7 @@ object AutomixModels {
     private fun fetch(model: Model, progress: (Long) -> Unit) {
         val target = fileFor(model) ?: return
         val part = File(target.parentFile, "${model.fileName}.part")
-        val url = RELEASE_URL + model.fileName
+        val url = model.downloadUrl ?: (RELEASE_URL + model.fileName)
         val request = Request.Builder().url(url).build()
         Log.i(TAG, "Fetching $url")
         Http.client.newCall(request).execute().use { response ->

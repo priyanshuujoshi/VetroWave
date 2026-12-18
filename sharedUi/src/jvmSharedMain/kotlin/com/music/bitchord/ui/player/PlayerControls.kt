@@ -102,7 +102,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
@@ -787,7 +789,9 @@ internal fun PlayerActionRow(
     queueOpen: Boolean,
     repeatMode: Int,
     shuffleEnabled: Boolean,
+    autoplayEnabled: Boolean,
     queueRepeatBadgePresence: State<Float>,
+    queueAutoplayBadgePresence: State<Float>,
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
     onOpenOutput: () -> Unit,
@@ -840,24 +844,28 @@ internal fun PlayerActionRow(
             )
             val (badgeIcon, badgeStatus) = when {
                 repeatMode == RepeatModes.ONE -> BitChordIcons.QueueRepeatOne to Res.string.repeat_one
-                shuffleEnabled -> BitChordIcons.Shuffle to Res.string.shuffle_on
+                shuffleEnabled -> BitChordIcons.QueueShuffle to Res.string.shuffle_on
                 repeatMode == RepeatModes.ALL -> BitChordIcons.QueueRepeat to Res.string.repeat_all
                 else -> null to null
             }
-            // Keep the glyphs' shared artwork blend, but lay the press disc
-            // behind that layer so its translucency isn't dodged with the ink.
-            val blendInParent = badgeIcon != null && LocalPlayerChrome.current
+            val anyBadge = badgeIcon != null || autoplayEnabled
+            val blendInParent = anyBadge && LocalPlayerChrome.current
+            val status = listOfNotNull(
+                badgeStatus?.let { stringResource(it) },
+                if (autoplayEnabled) stringResource(Res.string.autoplay_on) else null,
+            ).joinToString(", ").takeIf { it.isNotEmpty() && !queueOpen }
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)
                     .offset { IntOffset(-(closeIn.toPx() * compactness.value).roundToInt(), 0) }
                     .then(if (badgeIcon != null) Modifier.queueRepeatDisc(queueRepeatBadgePresence) else Modifier)
+                    .then(if (autoplayEnabled) Modifier.queueRepeatDisc(queueAutoplayBadgePresence, bottom = true) else Modifier)
                     .then(
                         when {
                             blendInParent && queueOpen && !BOTTOM_ROW_BRIGHT -> Modifier.additiveChrome(true)
                             blendInParent -> Modifier.brightRowChrome(blendInParent)
                             // Even in plain mode, the cut-out must erase only queue ink.
-                            badgeIcon != null -> Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            anyBadge -> Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             else -> Modifier
                         },
                     ),
@@ -869,13 +877,20 @@ internal fun PlayerActionRow(
                     highlighted = queueOpen,
                     haptic = if (queueOpen) Haptic.Tap else Haptic.Expand,
                     vibrant = true,
-                    statusDescription = if (!queueOpen && badgeStatus != null) stringResource(badgeStatus) else null,
+                    statusDescription = status,
                     blendInParent = blendInParent,
                 )
                 if (badgeIcon != null) {
-                    // Draw above the selected cut-out, not into it. This overlay
-                    // measures only after the unchanged button fixes the size.
                     QueueRepeatBadge(badgeIcon, queueRepeatBadgePresence, blendInParent, Modifier.matchParentSize())
+                }
+                if (autoplayEnabled) {
+                    QueueRepeatBadge(
+                        BitChordIcons.Infinity,
+                        queueAutoplayBadgePresence,
+                        blendInParent,
+                        Modifier.matchParentSize(),
+                        bottom = true,
+                    )
                 }
             }
         }
@@ -884,27 +899,44 @@ internal fun PlayerActionRow(
 
 @Composable
 internal fun rememberQueueRepeatBadgePresence(queueOpen: Boolean, repeatMode: Int, shuffleEnabled: Boolean): State<Float> {
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val showBadge = !queueOpen && (shuffleEnabled || repeatMode == RepeatModes.ALL || repeatMode == RepeatModes.ONE)
-    // Follow selection rather than deck visibility. Keep the animation above the
-    // deck so it can be in flight when the deck reappears on Back from the queue.
+    return rememberQueueBadgePresence(showBadge, "queueRepeatBadge")
+}
+
+/** The AutoPlay mark in the queue glyph's lower corner, while AutoPlay is on. */
+@Composable
+internal fun rememberQueueAutoplayBadgePresence(queueOpen: Boolean, autoplayEnabled: Boolean): State<Float> =
+    rememberQueueBadgePresence(!queueOpen && autoplayEnabled, "queueAutoplayBadge")
+
+@Composable
+private fun rememberQueueBadgePresence(showBadge: Boolean, label: String): State<Float> {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val target = if (showBadge) 1f else 0f
     if (reduceAnimation) return rememberUpdatedState(target)
     return animateFloatAsState(
         targetValue = target,
         animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "queueRepeatBadge",
+        label = label,
     )
 }
 
 @Composable
-private fun QueueRepeatBadge(icon: ImageVector, presence: State<Float>, chrome: Boolean, modifier: Modifier) {
+private fun QueueRepeatBadge(
+    icon: ImageVector,
+    presence: State<Float>,
+    chrome: Boolean,
+    modifier: Modifier,
+    bottom: Boolean = false,
+) {
     val ink = if (chrome) brightRowInk() else chromeWhite(0.95f)
     Box(
-        // Knock the overlapping list stroke out before adding the repeat ink.
-        modifier = modifier.queueRepeatDisc(presence, cutout = true)
-            .absolutePadding(top = QueueRepeatBadgeInset, right = QueueRepeatBadgeInset),
-        contentAlignment = AbsoluteAlignment.TopRight,
+        modifier = modifier.queueRepeatDisc(presence, cutout = true, bottom = bottom)
+            .absolutePadding(
+                top = if (bottom) 0.dp else QueueRepeatBadgeInset,
+                bottom = if (bottom) QueueRepeatBadgeInset else 0.dp,
+                right = QueueRepeatBadgeInset,
+            ),
+        contentAlignment = if (bottom) AbsoluteAlignment.BottomRight else AbsoluteAlignment.TopRight,
     ) {
         Box(
             modifier = Modifier.size(QueueRepeatBadgeSize)
@@ -926,10 +958,14 @@ private val QueueRepeatBadgeInset = 4.dp
 private val QueueRepeatBadgeSize = 17.dp
 private fun queueRepeatBadgeScale(shown: Float) = 0.8f + 0.2f * shown
 
-private fun Modifier.queueRepeatDisc(presence: State<Float>, cutout: Boolean = false): Modifier = drawWithCache {
+private fun Modifier.queueRepeatDisc(
+    presence: State<Float>,
+    cutout: Boolean = false,
+    bottom: Boolean = false,
+): Modifier = drawWithCache {
     val radius = QueueRepeatBadgeSize.roundToPx() / 2f
     val inset = QueueRepeatBadgeInset.roundToPx()
-    val center = Offset(size.width - inset - radius, inset + radius)
+    val center = Offset(size.width - inset - radius, if (bottom) size.height - inset - radius else inset + radius)
     val brush = if (cutout) playerPressCircleBrush(Color.Black, center, radius, alpha = 1f)
     else playerPressCircleBrush(Color.White, center, radius)
     val blendMode = if (cutout) BlendMode.DstOut else BlendMode.SrcOver
@@ -960,7 +996,7 @@ internal fun QueuePlaybackControls(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QueuePlaybackPill(
-                icon = BitChordIcons.Shuffle,
+                icon = BitChordIcons.QueueShuffle,
                 label = stringResource(Res.string.queue_shuffle),
                 state = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
                 active = shuffleEnabled,
@@ -1385,6 +1421,7 @@ private val BOTTOM_ICON_SIZE = 26.dp
  * the tint lets the artwork still colour it.
  */
 private val BOTTOM_ACTIVE_TILE_SIZE = 35.dp
+private val BOTTOM_ACTIVE_TILE_CORNER = 7.dp
 private const val BOTTOM_ACTIVE_TILE_ALPHA = 0.62f
 
 /**
@@ -1849,9 +1886,13 @@ private fun BottomGlyph(
                     )
                         .drawWithContent {
                             drawContent()
-                            drawCircle(
+                            val side = BOTTOM_ACTIVE_TILE_SIZE.toPx()
+                            val corner = BOTTOM_ACTIVE_TILE_CORNER.toPx()
+                            drawRoundRect(
                                 color = tileColor,
-                                radius = BOTTOM_ACTIVE_TILE_SIZE.toPx() / 2f,
+                                topLeft = Offset((size.width - side) / 2f, (size.height - side) / 2f),
+                                size = Size(side, side),
+                                cornerRadius = CornerRadius(corner, corner),
                                 blendMode = BlendMode.SrcOut,
                             )
                         }

@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.GlassAnimationStyle
 import com.music.bitchord.ui.components.floatingtabbar.FloatingTabBar
 import com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarDefaults
 import com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarScrollConnection
@@ -122,7 +123,14 @@ fun GlassNavBar(
     // lambda, which the tab bar sees as a changed argument and recomposes on.
     val pillShape = remember { RoundedCornerShape(percent = 50) }
     val contentColor = glassContentColor()
-    val selectedColor = MaterialTheme.colorScheme.primary
+    // Liquid is BitChord v1.11's white/black selection; Classic keeps
+    // VetroWave 2.0.1's accent-tinted selection.
+    val glassAnimation by AppSettings.glassAnimationStyle.collectAsStateWithLifecycle()
+    val selectedColor = if (glassAnimation == GlassAnimationStyle.CLASSIC) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        contentColor
+    }
     val unselectedColor = contentColor.copy(alpha = 0.65f)
     val haptics = rememberHaptics()
 

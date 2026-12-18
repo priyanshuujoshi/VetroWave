@@ -142,7 +142,10 @@
     <string name="translate_lyrics">Translate lyrics</string>
     <string name="karaoke_start">Sing along: turn the vocals down</string>
     <string name="karaoke_stop">Stop singing along</string>
-    <string name="karaoke_preparing">Getting the vocals ready</string>
+    <string name="karaoke_preparing">Preparing karaoke...</string>
+    <string name="karaoke_converting_subtitle">Preparing stems (%1$d%%) — keep listening</string>
+    <string name="karaoke_converted_title">Karaoke ready</string>
+    <string name="karaoke_converted_subtitle">Adjust vocals, drums, bass &amp; instruments</string>
     <string name="karaoke_not_on_output">Karaoke can’t change audio on this output</string>
     <string name="karaoke_failed">Karaoke couldn’t read this song</string>
     <string name="karaoke_stem_vocals">Vocals</string>
@@ -317,4 +320,6 @@
     <string name="queue_selection_remove">Remove</string>
     <string name="queue_add_all_to_playlist">Add all to playlist</string>
     <string name="home_chip_empty">Nothing here for this one right now.</string>
+    <string name="connect_output_subtitle">VetroWave for desktop \u00B7 Same network</string>
+    <string name="connect_output_playing_there">Playing %1$s there</string>
 </resources>

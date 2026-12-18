@@ -158,6 +158,37 @@ object AudioDecoder {
             onChunk(toMono(buffer, info, channels), info.presentationTimeUs / 1_000_000.0, rate)
         }
 
+    /**
+     * Streams planar stereo PCM chunks from [startSeconds] to [endSeconds] (or true EOS when
+     * [endSeconds] is non-finite) in one sequential pass with zero mid-track seeking.
+     */
+    fun streamStereo(
+        source: MediaDataSource,
+        startSeconds: Double = 0.0,
+        endSeconds: Double = Double.POSITIVE_INFINITY,
+        abort: () -> Boolean = { false },
+        onChunk: (left: FloatArray, right: FloatArray, atSeconds: Double, sampleRate: Int) -> Unit,
+    ): Pair<Double, Double>? =
+        decodeRaw(source, startSeconds, endSeconds, abort) { buffer, info, channels, rate ->
+            val safeChannels = max(1, channels)
+            val shorts = buffer.duplicate().apply {
+                order(ByteOrder.LITTLE_ENDIAN)
+                position(info.offset)
+                limit(info.offset + info.size)
+            }.asShortBuffer()
+            val frames = shorts.remaining() / safeChannels
+            if (frames <= 0) return@decodeRaw
+            val leftChunk = FloatArray(frames)
+            val rightChunk = FloatArray(frames)
+            val frame = ShortArray(safeChannels)
+            for (index in 0 until frames) {
+                shorts.get(frame, 0, safeChannels)
+                leftChunk[index] = frame[0] / 32768f
+                rightChunk[index] = (if (safeChannels > 1) frame[1] else frame[0]) / 32768f
+            }
+            onChunk(leftChunk, rightChunk, info.presentationTimeUs / 1_000_000.0, rate)
+        }
+
     /** Concatenates the decoded chunks into one contiguous buffer. */
     private fun flatten(chunks: List<FloatArray>): FloatArray {
         val samples = FloatArray(chunks.sumOf { it.size })
@@ -196,9 +227,12 @@ object AudioDecoder {
             val format = extractor.getTrackFormat(trackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
 
+            val boundedEnd = endSeconds.isFinite()
             val startUs = (startSeconds * 1_000_000).toLong()
-            val endUs = (endSeconds * 1_000_000).toLong()
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val endUs = if (boundedEnd) (endSeconds * 1_000_000).toLong() else Long.MAX_VALUE
+            if (startSeconds > 0.0) {
+                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            }
 
             codec = runCatching { MediaCodec.createDecoderByType(mime) }
                 .onFailure { Log.w(TAG, "No decoder for $mime", it) }
@@ -235,7 +269,7 @@ object AudioDecoder {
                     progressed = true
                     val sampleSize = extractor.readSampleData(inputBuffer, 0)
                     val sampleTimeUs = extractor.sampleTime
-                    if (sampleSize < 0 || (sampleTimeUs in 0..Long.MAX_VALUE && sampleTimeUs > endUs)) {
+                    if (sampleSize < 0 || (boundedEnd && sampleTimeUs in 0..Long.MAX_VALUE && sampleTimeUs > endUs)) {
                         codec.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
@@ -268,7 +302,7 @@ object AudioDecoder {
                                 codec.getOutputBuffer(outputIndex)?.let { output ->
                                     onBuffer(output, bufferInfo, outputChannels, outputRate)
                                 }
-                                if (bufferInfo.presentationTimeUs > endUs) outputDone = true
+                                if (boundedEnd && bufferInfo.presentationTimeUs > endUs) outputDone = true
                             }
                             codec.releaseOutputBuffer(outputIndex, false)
                         }

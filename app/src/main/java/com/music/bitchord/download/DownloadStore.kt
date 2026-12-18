@@ -80,7 +80,11 @@ object DownloadStore {
     private val reservedNames = HashSet<String>()
 
     /** First `Name (n).ext` not already present in the download folder. */
-    fun nextAvailableName(context: Context, name: String): String = nextAvailableName(name) { existing(context, it) != null }
+    fun nextAvailableName(
+        context: Context,
+        name: String,
+        exportPublic: Boolean = AppSettings.exportDownloads.value,
+    ): String = nextAvailableName(name) { existing(context, it, exportPublic) != null }
 
     /**
      * Reserve a destination name and begin writing it, atomically.
@@ -90,18 +94,23 @@ object DownloadStore {
      * the other. The reservation closes the gap between choosing and writing,
      * and is released by [Pending.commit] or [Pending.abort].
      */
-    fun reserveAndBegin(context: Context, baseName: String, mimeType: String): Pending = synchronized(nameLock) {
+    fun reserveAndBegin(
+        context: Context,
+        baseName: String,
+        mimeType: String,
+        exportPublic: Boolean = AppSettings.exportDownloads.value,
+    ): Pending = synchronized(nameLock) {
         val dot = baseName.lastIndexOf('.')
         val stem = if (dot > 0) baseName.substring(0, dot) else baseName
         val extension = if (dot > 0) baseName.substring(dot) else ""
         var candidate = baseName
         var suffix = 2
-        while (candidate in reservedNames || existing(context, candidate) != null) {
+        while (candidate in reservedNames || existing(context, candidate, exportPublic) != null) {
             candidate = "$stem (${suffix++})$extension"
         }
         reservedNames += candidate
         try {
-            begin(context, candidate, mimeType).also { pending ->
+            begin(context, candidate, mimeType, exportPublic).also { pending ->
                 pending.releaseReservation = { synchronized(nameLock) { reservedNames.remove(candidate) } }
             }
         } catch (t: Throwable) {
@@ -263,8 +272,12 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      * taps download twice gets two copies rather than being told they already
      * have one.
      */
-    fun existing(context: Context, name: String): Uri? =
-        if (!AppSettings.exportDownloads.value) {
+    fun existing(
+        context: Context,
+        name: String,
+        exportPublic: Boolean = AppSettings.exportDownloads.value,
+    ): Uri? =
+        if (!exportPublic) {
             privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             mediaStoreEntry(context, name)
@@ -399,9 +412,14 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      *   made — a failure worth surfacing, since every one of them means the
      *   download cannot start rather than that it might not finish.
      */
-    fun begin(context: Context, name: String, mimeType: String): Pending {
-        requireFreeSpace(StatFs(freeSpacePath(context)).availableBytes, MIN_FREE_BYTES)
-        if (!AppSettings.exportDownloads.value) {
+    fun begin(
+        context: Context,
+        name: String,
+        mimeType: String,
+        exportPublic: Boolean = AppSettings.exportDownloads.value,
+    ): Pending {
+        requireFreeSpace(StatFs(freeSpacePath(context, exportPublic)).availableBytes, MIN_FREE_BYTES)
+        if (!exportPublic) {
             val target = privateFile(context, name)
             val folder = target.parentFile ?: error("No download folder")
             if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
@@ -441,8 +459,14 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
     }
 
     @Suppress("DEPRECATION")
+    fun publicMusicVetroWaveDir(): File = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+        FOLDER,
+    )
+
+    @Suppress("DEPRECATION")
     private fun legacyFile(name: String) = File(
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER),
+        publicMusicVetroWaveDir(),
         name,
     )
 
@@ -530,8 +554,8 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
         return removed
     }
 
-    private fun freeSpacePath(context: Context): String =
-        if (AppSettings.exportDownloads.value) {
+    private fun freeSpacePath(context: Context, exportPublic: Boolean = AppSettings.exportDownloads.value): String =
+        if (exportPublic) {
             @Suppress("DEPRECATION")
             Environment.getExternalStorageDirectory().path
         } else {

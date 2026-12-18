@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.GlassAnimationStyle
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -499,28 +500,36 @@ internal fun Modifier.pillPlacement(center: () -> Offset, size: () -> Size): Mod
         }
     }
 
-/** The active tab pill fill paired with a crisp specular glass rim. */
+/**
+ * The flat pill: a fill, plus under the Classic animation VetroWave's original
+ * specular rim gradient. The Liquid animation uses BitChord v1.11's plain fill.
+ */
 @Composable
 internal fun FlatSelectionPill(
     color: Color,
     modifier: Modifier,
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
-    val isClear = com.music.bitchord.ui.theme.LocalVetroGlassStyle.current == com.music.bitchord.data.settings.GlassStyle.CLEAR
-    val rimBrush = remember(isClear) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (isClear) 0.58f else 0.28f),
-                Color.White.copy(alpha = if (isClear) 0.22f else 0.10f),
-                Color.White.copy(alpha = if (isClear) 0.42f else 0.18f),
-            ),
+    val glassAnimation by AppSettings.glassAnimationStyle.collectAsStateWithLifecycle()
+    if (glassAnimation == GlassAnimationStyle.CLASSIC) {
+        val isClear = com.music.bitchord.ui.theme.LocalVetroGlassStyle.current == com.music.bitchord.data.settings.GlassStyle.CLEAR
+        val rimBrush = remember(isClear) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (isClear) 0.58f else 0.28f),
+                    Color.White.copy(alpha = if (isClear) 0.22f else 0.10f),
+                    Color.White.copy(alpha = if (isClear) 0.42f else 0.18f),
+                ),
+            )
+        }
+        Box(
+            modifier
+                .background(color, shape)
+                .border(width = if (isClear) 1.dp else 0.75.dp, brush = rimBrush, shape = shape),
         )
+    } else {
+        Box(modifier.background(color, shape))
     }
-    Box(
-        modifier
-            .background(color, shape)
-            .border(width = if (isClear) 1.dp else 0.75.dp, brush = rimBrush, shape = shape),
-    )
 }
 
 /**

@@ -34,13 +34,14 @@ class KaraokeMasks(context: Context) {
     private val resolver = context.applicationContext.contentResolver
     private val separator = StemSeparator(
         modelPath = { AutomixModels.path(AutomixModels.STEMS) },
-        // Two threads: on a Galaxy S25 one ran a segment at 1.8x real time, two at 3x, and
-        // four were no faster than two.
-        threads = 2,
+        // Scale to up to 4 threads so 8-core Snapdragon/mid-upper SoCs use performance cores.
+        threads = minOf(4, (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2)),
     )
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private var order: List<Pair<String, TrackMasks>> = emptyList()
+    private data class TrackEntry(val item: Item, val masks: TrackMasks)
+
+    private var entries: List<TrackEntry> = emptyList()
     private var job: Job? = null
 
     /** True while the stem model is still downloading. */
@@ -50,18 +51,27 @@ class KaraokeMasks(context: Context) {
     /** Masks for [current] and [next], current worked first; any other track's are let go. */
     @Synchronized
     fun follow(current: Item?, next: Item?): Pair<TrackMasks?, TrackMasks?> {
-        val held = order.toMap()
-        order = listOfNotNull(current, next).distinctBy { it.id }.map { item ->
-            item.id to (held[item.id] ?: TrackMasks { index -> window(item, index) })
+        val held = entries.associate { it.item.id to it.masks }
+        entries = listOfNotNull(current, next).distinctBy { it.id }.map { item ->
+            if (!LocalAudioSource.isLocal(item.uri)) {
+                AudioCache.ensureFullTrackForKaraoke(item.uri)
+            }
+            val masks = held[item.id] ?: TrackMasks(
+                initialDurationSeconds = item.durationSeconds,
+                precomputeAll = true,
+            ) { _ -> Result.NotYet }
+            TrackEntry(item, masks)
         }
-        if (job?.isActive != true) job = scope.launch {
+        if (job?.isActive != true && entries.isNotEmpty()) job = scope.launch {
             while (isActive) {
-                val tracks = synchronized(this@KaraokeMasks) { order.map { it.second } }
-                if (tracks.isEmpty()) break
-                if (tracks.none { it.step() }) delay(IDLE_MS)
+                val pending = synchronized(this@KaraokeMasks) {
+                    entries.firstOrNull { !it.masks.ready && !it.masks.failed }
+                }
+                if (pending == null) break
+                if (!processTrack(pending)) delay(IDLE_MS)
             }
         }
-        val byId = order.toMap()
+        val byId = entries.associate { it.item.id to it.masks }
         return current?.let { byId[it.id] } to next?.let { byId[it.id] }
     }
 
@@ -70,51 +80,160 @@ class KaraokeMasks(context: Context) {
     fun stop() {
         job?.cancel()
         job = null
-        order = emptyList()
+        entries = emptyList()
         // On the same single thread, so after any segment still running.
         scope.launch { separator.close() }
     }
 
-    private fun window(item: Item, index: Int): Result {
-        val start = index * TrackMasks.STEP_SECONDS
-        if (item.durationSeconds > 0 && start >= item.durationSeconds) return Result.PastEnd
+    private fun isStillWanted(trackId: String): Boolean =
+        synchronized(this) { entries.any { it.item.id == trackId } }
+
+    private fun processTrack(entry: TrackEntry): Boolean {
+        val (item, track) = entry
         if (runCatching { AutomixModels.path(AutomixModels.STEMS) }.isFailure) {
             // path() has already asked for the download; this makes sure a recent failure doesn't hold it back.
             awaitingModel = true
             AutomixModels.downloadKaraoke()
-            return Result.NotYet
+            return false
         }
         awaitingModel = false
-        val copy = copyOf(item.uri) ?: return Result.NotYet
-        val began = System.currentTimeMillis()
-        val end = start + WINDOW_SECONDS
-        val decoded = copy.open()?.use { AudioDecoder.decodeRegionStereo(it, start, end) }
-            // A whole copy that won't decode here: past its end, unless it's the first window.
-            ?: return if (!copy.complete) Result.NotYet else if (index > 0) Result.PastEnd else Result.Failed
-        val (pcm, realStart) = decoded
-        val decodedAt = System.currentTimeMillis() // TEMP-TIMING
-        val left = MelSpectrogram.resample(pcm.left, pcm.sampleRate, TrackMasks.MODEL_RATE) ?: return Result.Failed
-        val right = MelSpectrogram.resample(pcm.right, pcm.sampleRate, TrackMasks.MODEL_RATE) ?: return Result.Failed
-        Log.i(TAG, "TEMP-TIMING decode ${decodedAt - began} ms, resample ${System.currentTimeMillis() - decodedAt} ms at ${pcm.sampleRate}")
-        val wanted = ((minOf(end, item.durationSeconds.takeIf { it > 0 } ?: end) - realStart) *
-            TrackMasks.MODEL_RATE).toInt()
-        // Short of what was asked for with more still to download: the rest isn't on disk yet.
-        if (!copy.complete && left.size < wanted * 0.98) return Result.NotYet
-        val samples = minOf(left.size, StemSeparator.SEGMENT_SAMPLES)
-        if (samples == 0) return if (index > 0) Result.PastEnd else Result.Failed
-        val result = separator.separate(left.copyOf(samples), right.copyOf(samples))
-            ?: return Result.Failed.also { Log.w(TAG, "No stems for ${item.id} window $index") }
-        // The first full window decides whether this phone can keep up (KaraokeDevice): each
-        // takes the playhead TrackMasks.STEP_SECONDS further, and costs its decode as well as
-        // the model. One that can't loses the model, and the service turns Karaoke off.
-        if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9 &&
-            KaraokeDevice.record(TrackMasks.STEP_SECONDS, System.currentTimeMillis() - began) ==
-            KaraokeDevice.Verdict.TooSlow
-        ) {
-            AutomixModels.deleteKaraoke()
-            return Result.Failed
+        if (!LocalAudioSource.isLocal(item.uri)) {
+            AudioCache.ensureFullTrackForKaraoke(item.uri)
         }
-        return Result.Ready(TrackMasks.Window(realStart, result.stems))
+        val copy = copyOf(item.uri) ?: return false
+        if (!copy.complete) return false
+
+        val source = copy.open() ?: return false
+        return source.use { dataSource ->
+            separateSequentially(dataSource, item, track)
+        }
+    }
+
+    private fun separateSequentially(
+        source: MediaDataSource,
+        item: Item,
+        track: TrackMasks,
+    ): Boolean {
+        var sampleRate = 0
+        var baseStartSeconds: Double? = null
+        var stepRaw = 0
+        var segRaw = 0
+        var accL = FloatArray(0)
+        var accR = FloatArray(0)
+        var accLen = 0
+        var rawEmitted = 0L
+        var index = 0
+        var aborted = false
+        var failed = false
+        var windowStartedAt = System.currentTimeMillis()
+
+        fun ensureCapacity(needed: Int) {
+            if (accL.size >= needed) return
+            val newCap = maxOf(needed, accL.size * 2, 65_536)
+            accL = accL.copyOf(newCap)
+            accR = accR.copyOf(newCap)
+        }
+
+        fun emitWindow(takeRaw: Int): Boolean {
+            if (failed || aborted) return false
+            val sliceL = accL.copyOf(takeRaw)
+            val sliceR = accR.copyOf(takeRaw)
+            val resampleStart = System.currentTimeMillis()
+            val left44 = MelSpectrogram.resample(sliceL, sampleRate.toDouble(), TrackMasks.MODEL_RATE)
+            val right44 = MelSpectrogram.resample(sliceR, sampleRate.toDouble(), TrackMasks.MODEL_RATE)
+            if (left44 == null || right44 == null) {
+                failed = true
+                return false
+            }
+            val samples = minOf(left44.size, StemSeparator.SEGMENT_SAMPLES)
+            if (samples <= 0) return true
+            val beforeSeparate = System.currentTimeMillis()
+            val result = separator.separate(left44.copyOf(samples), right44.copyOf(samples))
+            if (result == null) {
+                Log.w(TAG, "No stems for ${item.id} window $index")
+                failed = true
+                return false
+            }
+            Log.i(
+                TAG,
+                "Karaoke window $index decoded+resampled=${beforeSeparate - windowStartedAt}ms, " +
+                    "resample=${beforeSeparate - resampleStart}ms, infer=${result.millis}ms at ${sampleRate}Hz",
+            )
+            // Exclude one-time ORT session loading inside separate(), keeping decode + resample + inference.
+            val activeMillis = (beforeSeparate - windowStartedAt) + result.millis
+            if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9 &&
+                KaraokeDevice.record(TrackMasks.STEP_SECONDS, activeMillis) == KaraokeDevice.Verdict.TooSlow
+            ) {
+                AutomixModels.deleteKaraoke()
+                failed = true
+                return false
+            }
+            val winStart = (baseStartSeconds ?: 0.0) + rawEmitted.toDouble() / sampleRate
+            track.putWindow(index, TrackMasks.Window(winStart, result.stems))
+            index++
+            val advance = minOf(stepRaw, accLen)
+            val remaining = accLen - advance
+            if (remaining > 0) {
+                accL.copyInto(accL, 0, advance, accLen)
+                accR.copyInto(accR, 0, advance, accLen)
+            }
+            accLen = remaining
+            rawEmitted += advance
+            windowStartedAt = System.currentTimeMillis()
+            return true
+        }
+
+        val decodedMeta = AudioDecoder.streamStereo(
+            source = source,
+            startSeconds = 0.0,
+            endSeconds = Double.POSITIVE_INFINITY,
+            abort = {
+                if (failed || !isStillWanted(item.id)) {
+                    aborted = true
+                    true
+                } else {
+                    false
+                }
+            },
+        ) { chunkL, chunkR, atSeconds, rate ->
+            if (rate <= 0 || chunkL.isEmpty()) return@streamStereo
+            if (sampleRate == 0) {
+                sampleRate = rate
+                stepRaw = kotlin.math.round(TrackMasks.STEP_SECONDS * rate).toInt().coerceAtLeast(1)
+                segRaw = kotlin.math.ceil(WINDOW_SECONDS * rate).toInt().coerceAtLeast(stepRaw + 1)
+            }
+            if (baseStartSeconds == null) {
+                baseStartSeconds = atSeconds
+            }
+            ensureCapacity(accLen + chunkL.size)
+            chunkL.copyInto(accL, accLen)
+            chunkR.copyInto(accR, accLen)
+            accLen += chunkL.size
+            while (accLen >= segRaw && !failed && !aborted) {
+                if (!emitWindow(segRaw)) break
+            }
+        }
+
+        if (aborted) return true
+        if (failed || decodedMeta == null || sampleRate <= 0) {
+            track.markFailed()
+            return false
+        }
+
+        // Flush any trailing audio after EOS in exact contiguous windows.
+        while (accLen > 0 && !failed) {
+            val prevAcc = accLen
+            val take = minOf(prevAcc, segRaw)
+            if (!emitWindow(take)) break
+            if (prevAcc <= segRaw) break
+        }
+
+        if (failed || index == 0) {
+            track.markFailed()
+            return false
+        }
+        track.markComplete(index - 1)
+        return true
     }
 
     private class Copy(val complete: Boolean, val open: () -> MediaDataSource?)

@@ -13,6 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
@@ -124,6 +125,30 @@ private val LegacyTypography = Typography(
     labelMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 12.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 11.sp),
 ).withFamily(SFProDisplayLegacy)
+
+/**
+ * Vazirmatn for Persian UI, where SF Pro Display lacks Arabic-script glyphs.
+ * Letter spacing stays at 0 so cursive Persian letters stay joined cleanly.
+ */
+val Vazirmatn = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.W400),
+    Font(R.font.vazirmatn_medium, FontWeight.W500),
+    Font(R.font.vazirmatn_semibold, FontWeight.W600),
+    Font(R.font.vazirmatn_bold, FontWeight.W700),
+    Font(R.font.vazirmatn_extrabold, FontWeight.W800),
+)
+
+private val VazirmatnTypography = Typography(
+    displayLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 34.sp),
+    headlineLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 30.sp),
+    headlineMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 22.sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 16.sp),
+    bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 16.sp),
+    bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 14.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 12.sp),
+    labelSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 11.sp),
+).withFamily(Vazirmatn)
 
 /** Applies [family] to every style in the scale, so nothing is left on Roboto. */
 private fun Typography.withFamily(family: FontFamily) = Typography(
@@ -362,17 +387,66 @@ val VETRO_THEME_SPECS: List<VetroThemeSpec> = listOf(
         lightBackground = Color(0xFFF8FAFC),
     ),
     VetroThemeSpec(
+        preset = VetroThemePreset.NORMAL_DARK,
+        title = "Basic Dark",
+        preferDark = true,
+        accentDark = Color(0xFFF5F5F5),
+        accentLight = Color(0xFF111827),
+        secondaryGlow = Color(0xFF64748B),
+        tertiaryGlow = Color(0xFF1F2937),
+        lightBackground = Color(0xFFF5F5F5),
+        darkBackground = Color(0xFF121214),
+        hasAura = false,
+    ),
+    VetroThemeSpec(
+        preset = VetroThemePreset.CLASSIC_GREY,
+        title = "Slate Grey",
+        preferDark = true,
+        accentDark = Color(0xFFE5E7EB),
+        accentLight = Color(0xFFCBD5E1),
+        secondaryGlow = Color(0xFF94A3B8),
+        tertiaryGlow = Color(0xFF334155),
+        lightBackground = Color(0xFFF3F4F6),
+        darkBackground = Color(0xFF1E1F24),
+        hasAura = false,
+    ),
+    VetroThemeSpec(
         preset = VetroThemePreset.AMOLED_PITCH,
-        title = "Pure AMOLED",
+        title = "AMOLED Dark",
         preferDark = true,
         accentDark = Color.White,
         accentLight = Color(0xFF111827),
         secondaryGlow = Color(0xFF334155),
-        tertiaryGlow = Color(0xFF1E293B),
+        tertiaryGlow = Color(0xFF0F172A),
         lightBackground = Color.White,
+        darkBackground = Color.Black,
         hasAura = false,
     ),
     // ---- Light Themes ----
+    VetroThemeSpec(
+        preset = VetroThemePreset.PURE_FROST,
+        title = "Basic Light",
+        preferDark = false,
+        accentDark = Color.White,
+        accentLight = Color(0xFF111827),
+        secondaryGlow = Color(0xFF94A3B8),
+        tertiaryGlow = Color(0xFFCBD5E1),
+        lightBackground = Color.White,
+        darkBackground = Color.Black,
+        hasAura = false,
+    ),
+    VetroThemeSpec(
+        preset = VetroThemePreset.AMOLED_WHITE,
+        title = "AMOLED White",
+        preferDark = false,
+        accentDark = Color(0xFF111111),
+        accentLight = Color(0xFF0A0A0A),
+        secondaryGlow = Color(0xFFE5E7EB),
+        tertiaryGlow = Color(0xFFF3F4F6),
+        lightBackground = Color(0xFFFFFFFF),
+        darkBackground = Color.Black,
+        hasAura = false,
+    ),
     VetroThemeSpec(
         preset = VetroThemePreset.SAKURA_ROSE,
         title = "Sakura Pink",
@@ -382,17 +456,6 @@ val VETRO_THEME_SPECS: List<VetroThemeSpec> = listOf(
         secondaryGlow = Color(0xFFF472B6),
         tertiaryGlow = Color(0xFFFBCFE8),
         lightBackground = Color(0xFFFFF5F8),
-    ),
-    VetroThemeSpec(
-        preset = VetroThemePreset.PURE_FROST,
-        title = "Pure Light",
-        preferDark = false,
-        accentDark = Color.White,
-        accentLight = Color(0xFF111827),
-        secondaryGlow = Color(0xFF94A3B8),
-        tertiaryGlow = Color(0xFFCBD5E1),
-        lightBackground = Color.White,
-        hasAura = false,
     ),
     VetroThemeSpec(
         preset = VetroThemePreset.SKY_PORCELAIN,
@@ -590,15 +653,17 @@ fun BitChordTheme(
             outline = tintedOutline,
         )
     }
+    val isPersian = LocalConfiguration.current.locales.get(0)?.language == "fa"
     CompositionLocalProvider(
         LocalVetroThemeSpec provides spec,
         LocalVetroGlassStyle provides glassStyle,
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = when (font) {
-                AppFont.DEFAULT -> BitChordTypography
-                AppFont.LEGACY -> LegacyTypography
+            typography = when {
+                isPersian -> VazirmatnTypography
+                font == AppFont.DEFAULT -> BitChordTypography
+                else -> LegacyTypography
             },
             content = content,
         )
