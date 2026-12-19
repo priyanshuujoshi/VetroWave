@@ -2281,6 +2281,7 @@ object AudioCache {
         if (cachedPrefixBytes(uri) >= total) return
         if (!karaokeCachingKeys.add(key)) return
         scope.launch(TrackLog.about(mediaIdIn(uri) ?: "karaoke")) {
+            delay(1_800L)
             try {
                 var pos = 0L
                 while (pos < total) {
@@ -2383,6 +2384,7 @@ object AudioCache {
         }
 
         override fun getSize(): Long {
+            contentLengthOf(uri).takeIf { it > 0L }?.let { return it }
             closeUpstream()
             return try {
                 dataSource.open(DataSpec(uri))

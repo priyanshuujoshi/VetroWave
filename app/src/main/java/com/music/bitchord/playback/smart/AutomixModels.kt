@@ -68,15 +68,15 @@ object AutomixModels {
         "a2be987b55a29bc149d3a6ae99b08175d81f85ee292a8ea21f96c3a473bc94cb",
     )
     /**
-     * Lightweight FP16 2-stem MDX-Net checkpoint (UVR-MDXNET-KARA converted from
-     * TRvlvr/model_repo, MIT License) — ~14.87 MB, real-time Vocals/Instrumental
-     * default engine for sub-5s on-device Karaoke startup.
+     * Full-bandwidth FP16 2-stem MDX-Net checkpoint (`Kim_Vocal_2`, TRvlvr/model_repo,
+     * MIT License) — ~33.4 MB, 0..22.05 kHz full spectrum with crisp strings/vocal separation
+     * and real-time sub-5s Karaoke startup.
      */
     val INSTANT_KARAOKE = Model(
-        "mdx_kara_fp16.onnx",
-        14_871_124,
-        "be9a0f5765db79ea156dff0e059d0ce3784e52a7eced17f58cba86d05fb56590",
-        downloadUrl = "https://github.com/priyanshuujoshi/VetroWave/releases/download/karaoke-models-v1/mdx_kara_fp16.onnx",
+        "kim_vocal_2_fp16.onnx",
+        33_398_584L,
+        "4751039bb3c9424aab3405f9a4b67571823ed652eba76246c618343c162e82bb",
+        downloadUrl = "https://github.com/priyanshuujoshi/VetroWave/releases/download/karaoke-models-v1/kim_vocal_2_fp16.onnx",
     )
 
     /**
@@ -145,10 +145,12 @@ object AutomixModels {
             if (filesDir != null) return
             filesDir = context.applicationContext.filesDir
         }
-        // Remove retired quantized model weights when upgrading to full FP32 scnet_cpu.onnx.
-        fileFor(Model("stems_scnet_q8.onnx", 0L, ""))?.let { legacy ->
-            if (legacy.exists()) legacy.delete()
-            File(legacy.parentFile, "stems_scnet_q8.onnx.part").delete()
+        // Remove retired quantized/kara model weights when upgrading to full-spectrum Kim_Vocal_2 FP16.
+        for (oldName in listOf("stems_scnet_q8.onnx", "mdx_kara_fp16.onnx")) {
+            fileFor(Model(oldName, 0L, ""))?.let { legacy ->
+                if (legacy.exists()) legacy.delete()
+                File(legacy.parentFile, "$oldName.part").delete()
+            }
         }
         if (wanted().all(::isPresent)) _state.value = State.Ready
         scope.launch {
@@ -156,6 +158,16 @@ object AutomixModels {
                 // Switching Automix on is the user asking for it now, so a
                 // recent failure does not hold this attempt back.
                 if (on) request(AUTOMIX, force = true)
+            }
+        }
+        scope.launch {
+            kotlinx.coroutines.flow.combine(
+                AppSettings.karaokeFeature,
+                AppSettings.karaokeStudioQuality,
+            ) { enabled, _ -> enabled }.collect { on ->
+                if (on && com.music.bitchord.playback.karaoke.KaraokeDevice.mayRun) {
+                    request(activeKaraokeModels(), force = true)
+                }
             }
         }
     }

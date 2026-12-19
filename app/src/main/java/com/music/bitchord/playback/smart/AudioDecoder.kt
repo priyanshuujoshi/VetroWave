@@ -178,13 +178,24 @@ object AudioDecoder {
             }.asShortBuffer()
             val frames = shorts.remaining() / safeChannels
             if (frames <= 0) return@decodeRaw
+            val totalShorts = frames * safeChannels
+            val raw = ShortArray(totalShorts)
+            shorts.get(raw)
             val leftChunk = FloatArray(frames)
             val rightChunk = FloatArray(frames)
-            val frame = ShortArray(safeChannels)
-            for (index in 0 until frames) {
-                shorts.get(frame, 0, safeChannels)
-                leftChunk[index] = frame[0] / 32768f
-                rightChunk[index] = (if (safeChannels > 1) frame[1] else frame[0]) / 32768f
+            if (safeChannels == 1) {
+                for (index in 0 until frames) {
+                    val v = raw[index] / 32768f
+                    leftChunk[index] = v
+                    rightChunk[index] = v
+                }
+            } else {
+                var srcIdx = 0
+                for (index in 0 until frames) {
+                    leftChunk[index] = raw[srcIdx] / 32768f
+                    rightChunk[index] = raw[srcIdx + 1] / 32768f
+                    srcIdx += safeChannels
+                }
             }
             onChunk(leftChunk, rightChunk, info.presentationTimeUs / 1_000_000.0, rate)
         }

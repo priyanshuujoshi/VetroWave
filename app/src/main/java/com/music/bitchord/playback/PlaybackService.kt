@@ -744,8 +744,27 @@ class PlaybackService : MediaLibraryService() {
             if (removedDevices.any { it.id == AudioRouting.selectedId.value }) {
                 AudioRouting.forget()
             }
+            val externalDisconnected = removedDevices.any(::isExternalAudioOutput)
             removedDevices.forEach { connectedBluetoothSinks.remove(it.id) }
+            if (externalDisconnected && AppSettings.pauseOnBluetoothDisconnect.value && !hasConnectedExternalOutput()) {
+                // Programmatic pause on disconnect: do not set manuallyPaused so later BT auto-resume still works.
+                player?.pause()
+                spare?.pause()
+            }
             requestOutputReconfiguration()
+        }
+
+        private fun isExternalAudioOutput(info: AudioDeviceInfo): Boolean {
+            if (!info.isSink) return false
+            val kind = AudioRouting.kindOf(info.type)
+            return kind == AudioRouting.Kind.BLUETOOTH ||
+                kind == AudioRouting.Kind.WIRED ||
+                kind == AudioRouting.Kind.USB
+        }
+
+        private fun hasConnectedExternalOutput(): Boolean {
+            val mgr = audioManager ?: return false
+            return mgr.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any(::isExternalAudioOutput)
         }
     }
 
@@ -831,6 +850,9 @@ class PlaybackService : MediaLibraryService() {
     private var karaokeTrack: TrackMasks? = null
     private var karaokeInstant: InstantTrackStems? = null
     private var karaokeSilentTicks = 0
+    private var karaokeMissingTicks = 0
+    private var karaokeHadSingingOnTrack = false
+    private var karaokeLastTrackId: String? = null
     private var loudnessRetryJob: Job? = null
 
     /** The platform audio session currently advertised to system audio tools. */
@@ -885,6 +907,9 @@ class PlaybackService : MediaLibraryService() {
             karaokeTrack = null
             karaokeInstant = null
             karaokeSongId = null
+            karaokeMissingTicks = 0
+            karaokeHadSingingOnTrack = false
+            karaokeLastTrackId = null
             karaokeMasks.stop()
             return
         }
@@ -946,6 +971,13 @@ class PlaybackService : MediaLibraryService() {
         karaokeMasks.updatePlayhead(posSec)
         karaokeMasks.notifyPlaybackActive(exoPlayer.isPlaying)
 
+        val curMediaId = exoPlayer.currentMediaItem?.mediaId
+        if (curMediaId != karaokeLastTrackId) {
+            karaokeLastTrackId = curMediaId
+            karaokeMissingTicks = 0
+            karaokeHadSingingOnTrack = false
+        }
+
         val active = activeKaraoke()
         val readyAtPlayhead: Boolean
         val failed: Boolean
@@ -969,8 +1001,18 @@ class PlaybackService : MediaLibraryService() {
                 active.setSources(track, null)
             }
             failed = track?.failed == true
-            progress = if (readyAtPlayhead) 1f else (track?.progress ?: 0f)
+            progress = if (track?.ended == true) 1f else (track?.progress ?: 0f)
         }
+
+        if (readyAtPlayhead) {
+            karaokeHadSingingOnTrack = true
+            karaokeMissingTicks = 0
+        } else if (karaokeHadSingingOnTrack) {
+            karaokeMissingTicks++
+        }
+
+        val recentSeek = SystemClock.elapsedRealtime() - lastSeekAt < 4_000L
+        val keepSingingThroughChunkBoundary = karaokeHadSingingOnTrack && !recentSeek && karaokeMissingTicks < 8
 
         AppSettings.karaokeProgress.value = progress
         // A tick or two of grace: the stage only reports once audio has been through it.
@@ -978,7 +1020,7 @@ class PlaybackService : MediaLibraryService() {
         AppSettings.karaokeStatus.value = when {
             failed -> KaraokeStatus.Failed
             karaokeSilentTicks > 2 -> KaraokeStatus.NotOnThisOutput
-            readyAtPlayhead -> KaraokeStatus.Singing
+            readyAtPlayhead || keepSingingThroughChunkBoundary -> KaraokeStatus.Singing
             else -> KaraokeStatus.Preparing
         }
     }
@@ -11604,6 +11646,26 @@ class PlaybackService : MediaLibraryService() {
      * songs; anything else, a song search; with no signal, matching offline songs.
      */
     private suspend fun voiceSongs(query: String): List<Song> = coroutineScope {
+        val normalized = query.trim().lowercase(Locale.ROOT)
+        if (isLikedVoiceIntent(normalized)) {
+            val liked = cachedLikedSongs().orEmpty()
+            if (liked.isNotEmpty()) {
+                return@coroutineScope liked.onEach { songCache[it.videoId] = it }
+            }
+            val offlineLiked = Downloads.getDownloadedSongs(this@PlaybackService)
+                .filter { s -> s.localUri?.let { it in OfflinePlaylists.liked.value } == true }
+            if (offlineLiked.isNotEmpty()) {
+                return@coroutineScope offlineLiked.onEach { songCache[it.videoId] = it }
+            }
+        }
+        if (normalized == "downloads" || normalized == "my downloads" ||
+            normalized == "downloaded songs" || normalized == "offline songs" || normalized == "my downloaded songs"
+        ) {
+            val downloaded = Downloads.getDownloadedSongs(this@PlaybackService)
+            if (downloaded.isNotEmpty()) {
+                return@coroutineScope downloaded.onEach { songCache[it.videoId] = it }
+            }
+        }
         val songSearch = async {
             withTimeoutOrNull(3000L) {
                 runCatching { YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull() }.getOrNull()
@@ -11617,6 +11679,26 @@ class PlaybackService : MediaLibraryService() {
         fromTopHit.ifEmpty { songSearch.await() }
             .ifEmpty { offlineMatches(query) }
             .onEach { songCache[it.videoId] = it }
+    }
+
+    private fun isLikedVoiceIntent(normalizedQuery: String): Boolean {
+        val q = normalizedQuery
+            .removePrefix("play ")
+            .removePrefix("shuffle ")
+            .removePrefix("my ")
+            .removeSuffix(" on youtube music")
+            .removeSuffix(" on vetrowave")
+            .trim()
+        return q == "liked" ||
+            q == "liked songs" ||
+            q == "liked music" ||
+            q == "likes" ||
+            q == "liked playlist" ||
+            q == "thumbs up" ||
+            q == "favorite songs" ||
+            q == "favourite songs" ||
+            q == "favorites" ||
+            q == "favourites"
     }
 
     private val browsePages = ShortLivedCache<String, Pair<YtMusicRepository.SongPage, String?>>(

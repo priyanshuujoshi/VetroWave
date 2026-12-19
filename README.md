@@ -15,15 +15,15 @@
     <a href="https://bitchord-listen-together.onrender.com/api/stats/live"><img src="https://bitchord-listen-together.onrender.com/api/stats/live/badge.svg" alt="Listening now" /></a>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.5-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.5" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.6-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.6" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v205"><strong>What's New</strong></a> &nbsp;·&nbsp;
-    <a href="#feature-comparison-v204--v205"><strong>v2.0.4 vs v2.0.5</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v206"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#feature-comparison-v205--v206"><strong>v2.0.5 vs v2.0.6</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
@@ -127,7 +127,15 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## What's New in v2.0.5
+## What's New in v2.0.6
+
+- **Upgraded Full-Bandwidth Karaoke (`Kim_Vocal_2 FP16`) & Clean Strings:** Upgraded Instant Karaoke to MIT `Kim_Vocal_2` FP16 (`33.4 MB`, full `22.05 kHz` spectrum `DIM_F=3072`), cutting centered strings bleed from `98.8%` down to `0.33%` (`+24.4 dB` instrumental preservation) so muting or lowering Instruments/Strings works cleanly without hollow gaps.
+- **Sharper 4-Stem Separation (`Vocals / Drums / Bass / Strings`):** Applied alpha-Wiener contrast (`1.35×`) to SCNet 4-stem separation, deferred benchmark checks past cold chunk-0 warmup (`MIN_STUDIO_RTF = 0.90`), and eliminated post-ready re-buffering via single-session continuous PCM decoding, parallel ORT session pre-warm, and `2.0s` boundary hysteresis.
+- **Bluetooth Disconnect Speaker Protection & Voice Liked Songs:** Added on-by-default **Pause when Bluetooth disconnects** toggle (`Settings → Playback`) so disconnecting Bluetooth/wired headphones pauses immediately instead of blasting phone speakers, plus `"Play my liked songs"` / `"Play my downloads"` voice command routing in Android Auto & Assistant.
+- **Live Wi-Fi File Transfer Size & Byte Progress:** Dynamically formats every track and batch size in **GB / MB / KB** across Nearby Senders, Staged Files, Received Files, and Web Portal lists, and shows live **bytes transferred / total**, speed (`MB/s`), percentage, batch progress, real-time browser XHR bars, and a **Cancel** control while transferring.
+- **Stability & Network Hardening:** Added `CoroutineExceptionHandler` isolation on transfer scopes, guaranteed `HttpURLConnection.disconnect()` cleanup, HTTP status checks, cache metadata fast-lookup in `AudioCache`, and cancellable `64 KB` buffered transfers.
+
+### Previous (`v2.0.5`)
 
 - **Instant Real-Time Karaoke (`< 5s` Startup):** Switched default Karaoke to a lightweight MIT-licensed FP16 2-stem MDX-Net checkpoint (`mdx_kara_fp16.onnx`, `14.87 MB`, downloaded on demand) with ONNX Runtime **ARM64 XNNPACK** acceleration (`ALL_OPT`, `interOp=1`, `intraOp <= 4` performance cores) and pre-allocated direct buffers.
 - **Explicit "Studio Quality (Slower)" 4-Stem Toggle:** Kept `scnet_cpu.onnx` (`52.27 MB`, Vocals/Drums/Bass/Instruments) as an explicit Settings toggle with a first-chunk benchmark check (`>= 1.3x` real-time). Devices below `1.3x` automatically use Instant Karaoke instead of blocking for 4–5 minutes.
@@ -140,14 +148,13 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## Feature Comparison (`v2.0.4 → v2.0.5`)
+## Feature Comparison (`v2.0.5 → v2.0.6`)
 
-| Feature Area | Previous (`v2.0.4`) | New (`v2.0.5`) |
+| Feature Area | Previous (`v2.0.5`) | New (`v2.0.6`) |
 | :--- | :--- | :--- |
-| **Default Karaoke Engine** | Heavy 52.3 MB 4-stem FP32 SCNet waiting for entire track (`3–5 min`) | **Instant 14.9 MB FP16 MDX-Net** (`MIT`) unlocking audio in **`< 5s`** after 1 chunk + optional **Studio Quality (Slower)** toggle |
-| **Runtime Acceleration** | Stripped CPU-only ORT (`no XNNPACK`) | Full **ORT 1.28.0 + XNNPACK** (`ALL_OPT`, `interOp=1`, perf cores) + immediate session release |
-| **Decoding & Seek Latency** | Full-song sequential decode & whole-song wait | **12s head decode** + concurrent background stream + **15s lookahead** & **~2s seek recovery** |
-| **Mixing & Replay Cache** | Spectral STFT resynthesis only, RAM-only | **20ms smoothed `vocalGain`**, soft peak limiter `[-1, 1]`, **Hann OLA**, & **persistent stem cache (`0s` replay)** |
+| **Wi-Fi Transfer Sizes** | Mixed decimal / raw KB (`KB` hardcoded in Staged & Web Portal) | Dynamic **GB / MB / KB** formatting across App UI + Web Portal |
+| **Live Transfer Tracking** | Spinner / "Sending..." only — hidden transferred bytes | Live **`transferred / total`**, progress bar, **`MB/s`**, batch total & Cancel |
+| **Network Stability** | Raw `copyTo`, unclosed `HttpURLConnection`, no scope exception guard | **`64 KB` cancellable copy**, `disconnect()` in `finally`, `CoroutineExceptionHandler` |
 
 ### Previous (`v2.0.2`)
 

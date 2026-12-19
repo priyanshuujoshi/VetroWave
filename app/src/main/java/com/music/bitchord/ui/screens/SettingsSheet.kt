@@ -340,6 +340,7 @@ fun SettingsScreen(
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val autoPlayOnBluetoothConnection by AppSettings.autoPlayOnBluetoothConnection.collectAsStateWithLifecycle()
+    val pauseOnBluetoothDisconnect by AppSettings.pauseOnBluetoothDisconnect.collectAsStateWithLifecycle()
     val autoResumeAfterFocusLoss by AppSettings.autoResumeAfterFocusLoss.collectAsStateWithLifecycle()
     val checkStatus by AppUpdateChecker.checkStatus.collectAsStateWithLifecycle()
     val availableUpdate by AppUpdateChecker.available.collectAsStateWithLifecycle()
@@ -1102,6 +1103,21 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setAutoPlayOnBluetoothConnection(!autoPlayOnBluetoothConnection) },
+                )
+            }
+            val pauseOnBluetoothDisconnectTitle = stringResource(R.string.pause_on_bluetooth_disconnect)
+            row(pauseOnBluetoothDisconnectTitle, "bluetooth", "disconnect", "pause", "speaker", "headphones") {
+                SettingsRow(
+                    icon = BitChordIcons.BluetoothBroadcast,
+                    title = pauseOnBluetoothDisconnectTitle,
+                    subtitle = stringResource(R.string.pause_on_bluetooth_disconnect_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = pauseOnBluetoothDisconnect,
+                            onCheckedChange = AppSettings::setPauseOnBluetoothDisconnect,
+                        )
+                    },
+                    onClick = { AppSettings.setPauseOnBluetoothDisconnect(!pauseOnBluetoothDisconnect) },
                 )
             }
             val autoResumeFocusTitle = stringResource(R.string.auto_resume_focus)
@@ -2534,7 +2550,7 @@ fun SettingsScreen(
             }
             var showWhatsNewInVersion by remember { mutableStateOf(false) }
             val whatsNewTitle = stringResource(R.string.whats_new_in_version)
-            row(whatsNewTitle, "what's new", "changelog", "features", "version", "notes", "2.0.3") {
+            row(whatsNewTitle, "what's new", "changelog", "features", "version", "notes", "2.0.6", "2.0.5") {
                 val chevronAngle by animateFloatAsState(if (showWhatsNewInVersion) 90f else 0f, label = "whatsNewChevron")
                 SettingsRow(
                     icon = SfIcons.AutoAwesome,
@@ -2552,7 +2568,7 @@ fun SettingsScreen(
                 )
                 AnimatedVisibility(visible = showWhatsNewInVersion) {
                     Text(
-                        text = stringResource(R.string.whats_new_v205_body),
+                        text = stringResource(R.string.whats_new_v206_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

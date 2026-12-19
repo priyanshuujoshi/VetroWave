@@ -103,6 +103,9 @@ class MdxSeparator(
     private fun open(path: String, options: OrtSession.SessionOptions): OrtSession =
         OrtEnvironment.getEnvironment().createSession(path, options)
 
+    /** Pre-warms ORT XNNPACK/CPU session in parallel with opening PCM decode. */
+    fun warmUp(): Boolean = session() != null
+
     /** Releases the ONNX session and temporary inference buffers immediately. */
     fun close() {
         synchronized(lock) {
@@ -260,7 +263,7 @@ class MdxSeparator(
         const val N_FFT = MdxFft.SIZE // 6144
         const val HOP = 1024
         const val TRIM = N_FFT / 2 // 3072
-        const val DIM_F = 2048
+        const val DIM_F = 3072
         const val DIM_T = 256
         const val CHUNK_SAMPLES = HOP * (DIM_T - 1) // 261_120 samples (~5.921s)
         const val CHUNK_SECONDS = CHUNK_SAMPLES / RATE

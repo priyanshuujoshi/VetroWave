@@ -27,7 +27,9 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
-import io.ktor.utils.io.jvm.javaio.copyTo
+import io.ktor.utils.io.jvm.javaio.toInputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
@@ -40,11 +42,14 @@ import java.net.URLDecoder
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,12 +90,46 @@ object WifiDropServer {
         val uri: Uri? = null,
     )
 
+    enum class TransferDirection { RECEIVE, SEND }
+
+    data class TransferProgress(
+        val fileId: String,
+        val fileName: String,
+        val direction: TransferDirection,
+        val bytesTransferred: Long,
+        val totalBytes: Long,
+        val fileIndex: Int = 1,
+        val fileCount: Int = 1,
+        val batchTransferredBytes: Long = bytesTransferred,
+        val batchTotalBytes: Long = totalBytes,
+        val bytesPerSec: Long = 0L,
+    ) {
+        val fraction: Float
+            get() = if (totalBytes > 0L) (bytesTransferred.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+
+        val percent: Int
+            get() = (fraction * 100f).toInt().coerceIn(0, 100)
+
+        val batchFraction: Float
+            get() = if (batchTotalBytes > 0L) (batchTransferredBytes.toFloat() / batchTotalBytes.toFloat()).coerceIn(0f, 1f) else fraction
+    }
+
     data class NearbySender(
         val deviceId: String,
         val deviceName: String,
         val baseUrl: String,
         val files: List<SharedFile>,
     )
+
+    fun formatTransferBytes(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        return when {
+            safe >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", safe / (1024.0 * 1024.0 * 1024.0))
+            safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+            safe >= 1024L -> String.format(Locale.US, "%.1f KB", safe / 1024.0)
+            else -> "$safe B"
+        }
+    }
 
     private val localDeviceId = UUID.randomUUID().toString().take(12)
     private val idCounter = AtomicInteger(0)
@@ -119,11 +158,22 @@ object WifiDropServer {
     private val _transferringId = MutableStateFlow<String?>(null)
     val transferringId: StateFlow<String?> = _transferringId.asStateFlow()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _transferProgress = MutableStateFlow<TransferProgress?>(null)
+    val transferProgress: StateFlow<TransferProgress?> = _transferProgress.asStateFlow()
+
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, err ->
+        Log.w(TAG, "Background Wi-Fi transfer error", err)
+        _transferringId.value = null
+        _transferProgress.value = null
+        _discovering.value = false
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeExceptionHandler)
     private var server: EmbeddedServer<*, *>? = null
     private var activePort: Int = 0
     private var udpResponderJob: Job? = null
     private var discoveryJob: Job? = null
+    private var transferJob: Job? = null
     private var nsdManager: NsdManager? = null
     private var regListener: NsdManager.RegistrationListener? = null
     private var discListener: NsdManager.DiscoveryListener? = null
@@ -169,15 +219,30 @@ object WifiDropServer {
         }
     }
 
+    fun cancelTransfer() {
+        transferJob?.cancel()
+        transferJob = null
+        _transferringId.value = null
+        _transferProgress.value = null
+    }
+
     fun stop() {
         val current = server
         server = null
         activePort = 0
         _running.value = false
         _url.value = null
+        transferJob?.cancel()
+        transferJob = null
+        _transferringId.value = null
+        _transferProgress.value = null
+        discoveryJob?.cancel()
+        discoveryJob = null
+        _discovering.value = false
         udpResponderJob?.cancel()
         udpResponderJob = null
         unregisterNsd()
+        stopNsdDiscovery()
         releaseMulticastLock()
         scope.launch { runCatching { current?.stop(250, 500) } }
     }
@@ -348,10 +413,25 @@ object WifiDropServer {
         onComplete: (Boolean, String) -> Unit,
     ) {
         val app = context.applicationContext
-        scope.launch {
+        transferJob?.cancel()
+        transferJob = scope.launch {
             _transferringId.value = file.id
-            val (ok, msg) = saveRemoteFile(app, "${sender.baseUrl}/api/file/${file.id}", file.name)
-            _transferringId.value = null
+            val (ok, msg) = try {
+                saveRemoteFile(
+                    app = app,
+                    fileId = file.id,
+                    fileUrl = "${sender.baseUrl}/api/file/${file.id}",
+                    fileName = file.name,
+                    knownTotalBytes = file.sizeBytes,
+                    fileIndex = 1,
+                    fileCount = 1,
+                    batchBaseBytes = 0L,
+                    batchTotalBytes = file.sizeBytes.coerceAtLeast(0L),
+                )
+            } finally {
+                _transferringId.value = null
+                _transferProgress.value = null
+            }
             withContext(Dispatchers.Main) { onComplete(ok, msg) }
         }
     }
@@ -362,40 +442,111 @@ object WifiDropServer {
         onComplete: (Int, Int) -> Unit,
     ) {
         val app = context.applicationContext
-        scope.launch {
+        val totalBatchBytes = sender.files.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        transferJob?.cancel()
+        transferJob = scope.launch {
             var saved = 0
-            for (file in sender.files) {
-                _transferringId.value = file.id
-                val (ok, _) = saveRemoteFile(app, "${sender.baseUrl}/api/file/${file.id}", file.name)
-                if (ok) saved++
+            var completedBatchBytes = 0L
+            try {
+                sender.files.forEachIndexed { idx, file ->
+                    currentCoroutineContext().ensureActive()
+                    _transferringId.value = file.id
+                    val (ok, msg, transferred) = saveRemoteFileDetailed(
+                        app = app,
+                        fileId = file.id,
+                        fileUrl = "${sender.baseUrl}/api/file/${file.id}",
+                        fileName = file.name,
+                        knownTotalBytes = file.sizeBytes,
+                        fileIndex = idx + 1,
+                        fileCount = sender.files.size,
+                        batchBaseBytes = completedBatchBytes,
+                        batchTotalBytes = totalBatchBytes,
+                    )
+                    if (ok) saved++ else Log.w(TAG, "Batch pull skipped ${file.name}: $msg")
+                    completedBatchBytes += maxOf(file.sizeBytes.coerceAtLeast(0L), transferred)
+                }
+            } finally {
+                _transferringId.value = null
+                _transferProgress.value = null
             }
-            _transferringId.value = null
             withContext(Dispatchers.Main) { onComplete(saved, sender.files.size) }
         }
     }
 
-    private suspend fun saveRemoteFile(app: Context, fileUrl: String, fileName: String): Pair<Boolean, String> {
+    private suspend fun saveRemoteFile(
+        app: Context,
+        fileId: String,
+        fileUrl: String,
+        fileName: String,
+        knownTotalBytes: Long,
+        fileIndex: Int,
+        fileCount: Int,
+        batchBaseBytes: Long,
+        batchTotalBytes: Long,
+    ): Pair<Boolean, String> {
+        val (ok, msg, _) = saveRemoteFileDetailed(
+            app = app,
+            fileId = fileId,
+            fileUrl = fileUrl,
+            fileName = fileName,
+            knownTotalBytes = knownTotalBytes,
+            fileIndex = fileIndex,
+            fileCount = fileCount,
+            batchBaseBytes = batchBaseBytes,
+            batchTotalBytes = batchTotalBytes,
+        )
+        return ok to msg
+    }
+
+    private suspend fun saveRemoteFileDetailed(
+        app: Context,
+        fileId: String,
+        fileUrl: String,
+        fileName: String,
+        knownTotalBytes: Long,
+        fileIndex: Int,
+        fileCount: Int,
+        batchBaseBytes: Long,
+        batchTotalBytes: Long,
+    ): Triple<Boolean, String, Long> {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         val mime = mimeFor(ext, "application/octet-stream")
         val pending = runCatching {
             DownloadStore.reserveAndBegin(app, fileName, mime, exportPublic = true)
         }.getOrElse {
-            return false to (it.message ?: "Storage error")
+            return Triple(false, it.message ?: "Storage error", 0L)
         }
+        var conn: HttpURLConnection? = null
         return runCatching {
-            val conn = (URL(fileUrl).openConnection() as HttpURLConnection).apply {
+            val connection = (URL(fileUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 30000
             }
+            conn = connection
+            val code = connection.responseCode
+            check(code in 200..299) { "HTTP $code from peer" }
+            val expectedTotal = connection.contentLengthLong.takeIf { it > 0L } ?: knownTotalBytes.coerceAtLeast(0L)
+            val resolvedBatchTotal = if (batchTotalBytes > 0L) batchTotalBytes else expectedTotal
             var copied = 0L
-            conn.inputStream.use { input ->
+            connection.inputStream.use { input ->
                 pending.openStream().use { out ->
-                    copied = input.copyTo(out)
+                    copied = copyStreamWithProgress(
+                        input = input,
+                        output = out,
+                        fileId = fileId,
+                        fileName = fileName,
+                        direction = TransferDirection.RECEIVE,
+                        totalBytes = expectedTotal,
+                        fileIndex = fileIndex,
+                        fileCount = fileCount,
+                        batchBaseBytes = batchBaseBytes,
+                        batchTotalBytes = resolvedBatchTotal,
+                    )
                 }
             }
             val committedUri = pending.commit()
             _receivedCount.value += 1
-            val size = copied.takeIf { it > 0L } ?: conn.contentLengthLong.coerceAtLeast(1L)
+            val size = copied.takeIf { it > 0L } ?: expectedTotal.coerceAtLeast(1L)
             val entry = TransferEntry(
                 fileName = pending.name,
                 sizeBytes = size,
@@ -404,23 +555,80 @@ object WifiDropServer {
             )
             _recentDrops.value = (listOf(entry) + _recentDrops.value.filterNot { it.fileName == pending.name })
                 .sortedWith(compareByDescending<TransferEntry> { it.timestampMs }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.fileName })
-            true to pending.name
+            Triple(true, pending.name, size)
         }.getOrElse { err ->
             pending.abort()
             Log.w(TAG, "Pull failed for $fileName", err)
-            false to (err.message ?: "Transfer failed")
+            Triple(false, err.message ?: "Transfer failed", 0L)
+        }.also {
+            runCatching { conn?.disconnect() }
         }
+    }
+
+    private suspend fun copyStreamWithProgress(
+        input: InputStream,
+        output: OutputStream,
+        fileId: String,
+        fileName: String,
+        direction: TransferDirection,
+        totalBytes: Long,
+        fileIndex: Int = 1,
+        fileCount: Int = 1,
+        batchBaseBytes: Long = 0L,
+        batchTotalBytes: Long = totalBytes,
+    ): Long {
+        val buf = ByteArray(64 * 1024)
+        var copied = 0L
+        val startNs = System.nanoTime()
+        var lastEmitNs = 0L
+        fun emitProgress(nowNs: Long) {
+            val elapsedSec = ((nowNs - startNs).coerceAtLeast(1L)) / 1_000_000_000.0
+            val speed = if (elapsedSec > 0.05) (copied / elapsedSec).toLong() else 0L
+            val effTotal = if (totalBytes > 0L) maxOf(totalBytes, copied) else copied
+            val effBatchTotal = if (batchTotalBytes > 0L) maxOf(batchTotalBytes, batchBaseBytes + copied) else effTotal
+            _transferProgress.value = TransferProgress(
+                fileId = fileId,
+                fileName = fileName,
+                direction = direction,
+                bytesTransferred = copied,
+                totalBytes = effTotal,
+                fileIndex = fileIndex,
+                fileCount = fileCount,
+                batchTransferredBytes = batchBaseBytes + copied,
+                batchTotalBytes = effBatchTotal,
+                bytesPerSec = speed,
+            )
+        }
+        emitProgress(startNs)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = input.read(buf)
+            if (read <= 0) break
+            output.write(buf, 0, read)
+            copied += read
+            val nowNs = System.nanoTime()
+            if (nowNs - lastEmitNs >= 55_000_000L) {
+                emitProgress(nowNs)
+                lastEmitNs = nowNs
+            }
+        }
+        output.flush()
+        emitProgress(System.nanoTime())
+        return copied
     }
 
     private suspend fun fetchAndRegisterSender(baseUrl: String) {
         val normalized = baseUrl.trimEnd('/')
         if (normalized == _url.value?.trimEnd('/')) return
+        var conn: HttpURLConnection? = null
         runCatching {
-            val conn = (URL("$normalized/api/info").openConnection() as HttpURLConnection).apply {
+            val connection = (URL("$normalized/api/info").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2500
                 readTimeout = 3000
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn = connection
+            if (connection.responseCode !in 200..299) return
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             val deviceId = json.optString("deviceId")
             if (deviceId == localDeviceId) return
@@ -441,6 +649,8 @@ object WifiDropServer {
             if (files.isEmpty()) return
             val sender = NearbySender(deviceId, deviceName, normalized, files)
             _nearbySenders.value = (_nearbySenders.value.filterNot { it.deviceId == deviceId || it.baseUrl == normalized } + sender)
+        }.also {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -498,9 +708,26 @@ object WifiDropServer {
             HttpHeaders.ContentDisposition,
             ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, entry.name).toString(),
         )
+        if (entry.sizeBytes > 0L) {
+            call.response.header(HttpHeaders.ContentLength, entry.sizeBytes.toString())
+        }
         call.respondOutputStream(ContentType.parse(mime)) {
-            app.contentResolver.openInputStream(uri)?.use { input ->
-                input.copyTo(this)
+            val input = app.contentResolver.openInputStream(uri) ?: return@respondOutputStream
+            try {
+                input.use { stream ->
+                    copyStreamWithProgress(
+                        input = stream,
+                        output = this,
+                        fileId = entry.id,
+                        fileName = entry.name,
+                        direction = TransferDirection.SEND,
+                        totalBytes = entry.sizeBytes,
+                    )
+                }
+            } finally {
+                if (_transferProgress.value?.fileId == entry.id && _transferProgress.value?.direction == TransferDirection.SEND) {
+                    _transferProgress.value = null
+                }
             }
         }
     }
@@ -523,6 +750,10 @@ object WifiDropServer {
             return
         }
 
+        val expectedSize = call.request.headers["X-File-Size"]?.toLongOrNull()?.takeIf { it > 0L }
+            ?: call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.takeIf { it > 0L }
+            ?: 0L
+
         val mime = mimeFor(ext, call.request.contentType().toString())
         val pending = runCatching {
             DownloadStore.reserveAndBegin(app, rawName, mime, exportPublic = true)
@@ -531,13 +762,31 @@ object WifiDropServer {
             return
         }
 
-        val (copiedBytes, committedUri) = runCatching {
-            val bytes = pending.openStream().use { out -> call.receiveChannel().copyTo(out) }
-            bytes to pending.commit()
-        }.getOrElse { err ->
-            pending.abort()
-            call.respondText("Transfer failed: ${err.message}", status = HttpStatusCode.InternalServerError)
-            return
+        val uploadId = "up_${idCounter.incrementAndGet()}"
+        val (copiedBytes, committedUri) = try {
+            runCatching {
+                val bytes = pending.openStream().use { out ->
+                    call.receiveChannel().toInputStream().use { input ->
+                        copyStreamWithProgress(
+                            input = input,
+                            output = out,
+                            fileId = uploadId,
+                            fileName = pending.name,
+                            direction = TransferDirection.RECEIVE,
+                            totalBytes = expectedSize,
+                        )
+                    }
+                }
+                bytes to pending.commit()
+            }.getOrElse { err ->
+                pending.abort()
+                call.respondText("Transfer failed: ${err.message}", status = HttpStatusCode.InternalServerError)
+                return
+            }
+        } finally {
+            if (_transferProgress.value?.fileId == uploadId) {
+                _transferProgress.value = null
+            }
         }
 
         _receivedCount.value += 1
@@ -549,7 +798,7 @@ object WifiDropServer {
         )
         _recentDrops.value = (listOf(entry) + _recentDrops.value.filterNot { it.fileName == pending.name })
             .sortedWith(compareByDescending<TransferEntry> { it.timestampMs }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.fileName })
-        call.respondText("Saved ${pending.name} ($copiedBytes bytes)", status = HttpStatusCode.OK)
+        call.respondText("Saved ${pending.name} (${formatTransferBytes(copiedBytes)})", status = HttpStatusCode.OK)
     }
 
     private fun startUdpResponder(baseUrl: String) {
@@ -726,8 +975,11 @@ object WifiDropServer {
             input { display:none; }
             .btn { display:inline-block; margin-top:12px; padding:9px 18px; border-radius:999px; background:#f4f4f6; color:#09090d; font-weight:600; font-size:13px; text-decoration:none; }
             .list { display:flex; flex-direction:column; gap:8px; max-height:220px; overflow:auto; }
-            .row { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; background:rgba(255,255,255,0.05); padding:10px 14px; border-radius:12px; }
+            .row { display:flex; flex-direction:column; gap:8px; font-size:13px; background:rgba(255,255,255,0.05); padding:10px 14px; border-radius:12px; }
+            .rowTop { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; }
             .dl { padding:6px 12px; border-radius:999px; background:#38bdf8; color:#041019; font-weight:600; font-size:12px; text-decoration:none; white-space:nowrap; }
+            .pwrap { width:100%; height:5px; background:rgba(255,255,255,0.12); border-radius:999px; overflow:hidden; }
+            .pbar { height:100%; width:0%; background:#38bdf8; transition:width .1s linear; }
           </style>
         </head>
         <body>
@@ -751,6 +1003,13 @@ object WifiDropServer {
             </div>
           </div>
           <script>
+            function fmtBytes(b) {
+              const n = Math.max(0, Number(b) || 0);
+              if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+              if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+              if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+              return n + ' B';
+            }
             async function loadShared() {
               try {
                 const res = await fetch('/api/info');
@@ -766,16 +1025,18 @@ object WifiDropServer {
                 for (const f of files) {
                   const row = document.createElement('div');
                   row.className = 'row';
-                  const kb = Math.max(1, Math.round((f.sizeBytes || 0) / 1024));
+                  const top = document.createElement('div');
+                  top.className = 'rowTop';
                   const nameEl = document.createElement('span');
-                  nameEl.textContent = f.name + ' (' + kb + ' KB)';
+                  nameEl.textContent = f.name + ' (' + fmtBytes(f.sizeBytes) + ')';
                   const a = document.createElement('a');
                   a.className = 'dl';
                   a.href = '/api/file/' + encodeURIComponent(f.id);
                   a.download = f.name;
                   a.textContent = 'Download';
-                  row.appendChild(nameEl);
-                  row.appendChild(a);
+                  top.appendChild(nameEl);
+                  top.appendChild(a);
+                  row.appendChild(top);
                   slist.appendChild(row);
                 }
               } catch (e) {}
@@ -784,27 +1045,54 @@ object WifiDropServer {
             const zone = document.getElementById('zone');
             const picker = document.getElementById('picker');
             const list = document.getElementById('list');
+            function sendOneFile(file, right, fill) {
+              return new Promise((resolve) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', '/upload', true);
+                xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+                xhr.setRequestHeader('X-File-Size', String(file.size || 0));
+                xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+                xhr.upload.onprogress = (e) => {
+                  const tot = e.lengthComputable && e.total > 0 ? e.total : (file.size || 0);
+                  const pct = tot > 0 ? Math.min(100, Math.round((e.loaded / tot) * 100)) : 0;
+                  right.textContent = fmtBytes(e.loaded) + ' / ' + fmtBytes(tot) + ' (' + pct + '%)';
+                  fill.style.width = pct + '%';
+                };
+                xhr.onload = () => {
+                  if (xhr.status >= 200 && xhr.status < 300) {
+                    fill.style.width = '100%';
+                    right.textContent = 'Saved (' + fmtBytes(file.size) + ')';
+                  } else {
+                    right.textContent = 'Error ' + xhr.status;
+                  }
+                  resolve();
+                };
+                xhr.onerror = () => { right.textContent = 'Failed'; resolve(); };
+                xhr.onabort = () => { right.textContent = 'Cancelled'; resolve(); };
+                xhr.send(file);
+              });
+            }
             async function uploadFiles(files) {
               for (const file of files) {
                 const row = document.createElement('div');
                 row.className = 'row';
+                const top = document.createElement('div');
+                top.className = 'rowTop';
                 const left = document.createElement('span');
-                left.textContent = file.name;
+                left.textContent = file.name + ' (' + fmtBytes(file.size) + ')';
                 const right = document.createElement('span');
-                right.textContent = 'Sending...';
-                row.appendChild(left);
-                row.appendChild(right);
+                right.textContent = '0 B / ' + fmtBytes(file.size);
+                top.appendChild(left);
+                top.appendChild(right);
+                const pwrap = document.createElement('div');
+                pwrap.className = 'pwrap';
+                const fill = document.createElement('div');
+                fill.className = 'pbar';
+                pwrap.appendChild(fill);
+                row.appendChild(top);
+                row.appendChild(pwrap);
                 list.prepend(row);
-                try {
-                  const res = await fetch('/upload', {
-                    method: 'POST',
-                    headers: { 'X-File-Name': encodeURIComponent(file.name), 'Content-Type': file.type || 'application/octet-stream' },
-                    body: file
-                  });
-                  right.textContent = res.ok ? 'Saved' : 'Error ' + res.status;
-                } catch (e) {
-                  right.textContent = 'Failed';
-                }
+                await sendOneFile(file, right, fill);
               }
             }
             picker.addEventListener('change', () => uploadFiles(picker.files));

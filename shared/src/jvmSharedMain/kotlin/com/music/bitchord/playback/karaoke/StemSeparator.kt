@@ -95,6 +95,9 @@ class StemSeparator(
         return OrtEnvironment.getEnvironment().createSession(path, options)
     }
 
+    /** Pre-warms ORT session in parallel with opening PCM decode. */
+    fun warmUp(): Boolean = session() != null
+
     /** Lets the model go, with the memory it holds. The next [separate] opens it again. */
     fun close() {
         synchronized(lock) {
@@ -183,15 +186,17 @@ class StemSeparator(
         for (channel in 0 until CHANNELS) {
             for (bin in 0 until BINS) {
                 for (frame in 0 until frames) {
-                    var total = 0f
+                    var total = 0.0
                     for (stem in 0 until STEMS) {
                         val re = out.get(((stem * 4 + 2 * channel) * BINS + bin) * FRAMES + frame) * std + mean
                         val im = out.get(((stem * 4 + 2 * channel + 1) * BINS + bin) * FRAMES + frame) * std + mean
-                        power[stem] = re * re + im * im
-                        total += power[stem]
+                        val p = (re * re + im * im).toDouble()
+                        val sharp = if (p > 0.0) Math.pow(p, WIENER_CONTRAST) else 0.0
+                        power[stem] = sharp.toFloat()
+                        total += sharp
                     }
                     for (stem in 0 until STEMS) {
-                        val share = if (total > 0f) power[stem] / total else 0.25f
+                        val share = if (total > 0.0) (power[stem] / total).toFloat() else 0.25f
                         values[((stem * CHANNELS + channel) * BINS + bin) * frames + frame] =
                             (share * 255f).roundToInt().toByte()
                     }
@@ -222,5 +227,6 @@ class StemSeparator(
         const val BASS = 1
         const val OTHER = 2
         const val VOCALS = 3
+        private const val WIENER_CONTRAST = 1.35
     }
 }

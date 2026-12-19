@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.text.format.DateFormat
-import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,10 +29,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +67,7 @@ fun WifiTransferScreen(contentPadding: PaddingValues, modifier: Modifier = Modif
     val nearbySenders by WifiDropServer.nearbySenders.collectAsStateWithLifecycle()
     val discovering by WifiDropServer.discovering.collectAsStateWithLifecycle()
     val transferringId by WifiDropServer.transferringId.collectAsStateWithLifecycle()
+    val transferProgress by WifiDropServer.transferProgress.collectAsStateWithLifecycle()
 
     var modeIndex by remember { mutableIntStateOf(0) } // 0 = Receive Files, 1 = Send Files
     var showInAppFilesSheet by remember { mutableStateOf(false) }
@@ -111,6 +113,14 @@ fun WifiTransferScreen(contentPadding: PaddingValues, modifier: Modifier = Modif
             )
         }
 
+        transferProgress?.let { tp ->
+            ActiveTransferCard(
+                progress = tp,
+                canCancel = transferringId != null,
+                onCancel = { WifiDropServer.cancelTransfer() },
+            )
+        }
+
         if (modeIndex == 0) {
             ReceiveFilesSection(
                 context = context,
@@ -121,6 +131,7 @@ fun WifiTransferScreen(contentPadding: PaddingValues, modifier: Modifier = Modif
                 nearbySenders = nearbySenders,
                 discovering = discovering,
                 transferringId = transferringId,
+                transferProgress = transferProgress,
                 onShowReceivedFiles = {
                     WifiDropServer.refreshReceivedFiles(context)
                     if (!openReceivedFilesFolder(context)) {
@@ -130,7 +141,6 @@ fun WifiTransferScreen(contentPadding: PaddingValues, modifier: Modifier = Modif
             )
         } else {
             SendFilesSection(
-                context = context,
                 running = running,
                 url = url,
                 stagedFiles = stagedFiles,
@@ -151,6 +161,78 @@ fun WifiTransferScreen(contentPadding: PaddingValues, modifier: Modifier = Modif
 }
 
 @Composable
+private fun ActiveTransferCard(
+    progress: WifiDropServer.TransferProgress,
+    canCancel: Boolean,
+    onCancel: () -> Unit,
+) {
+    val actionLabel = if (progress.direction == WifiDropServer.TransferDirection.RECEIVE) "Receiving" else "Sending"
+    val transferredText = WifiDropServer.formatTransferBytes(progress.bytesTransferred)
+    val totalText = if (progress.totalBytes > 0L) {
+        WifiDropServer.formatTransferBytes(progress.totalBytes)
+    } else {
+        "..."
+    }
+    val speedText = if (progress.bytesPerSec > 0L) {
+        " · ${WifiDropServer.formatTransferBytes(progress.bytesPerSec)}/s"
+    } else {
+        ""
+    }
+    SettingsGroup(header = if (progress.fileCount > 1) "$actionLabel (${progress.fileIndex}/${progress.fileCount})" else actionLabel) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = progress.fileName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (canCancel) {
+                    TextButton(onClick = onCancel) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
+                }
+            }
+            if (progress.totalBytes > 0L) {
+                LinearProgressIndicator(
+                    progress = { progress.fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Text(
+                text = if (progress.totalBytes > 0L) {
+                    "$transferredText / $totalText · ${progress.percent}%$speedText"
+                } else {
+                    "$transferredText transferred$speedText"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (progress.fileCount > 1 && progress.batchTotalBytes > 0L) {
+                val batchDone = WifiDropServer.formatTransferBytes(progress.batchTransferredBytes)
+                val batchTotal = WifiDropServer.formatTransferBytes(progress.batchTotalBytes)
+                Text(
+                    text = "Batch: $batchDone / $batchTotal",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReceiveFilesSection(
     context: Context,
     running: Boolean,
@@ -160,6 +242,7 @@ private fun ReceiveFilesSection(
     nearbySenders: List<WifiDropServer.NearbySender>,
     discovering: Boolean,
     transferringId: String?,
+    transferProgress: WifiDropServer.TransferProgress?,
     onShowReceivedFiles: () -> Unit,
 ) {
     SettingsGroup(footer = stringResource(R.string.wifi_transfer_hint)) {
@@ -247,10 +330,11 @@ private fun ReceiveFilesSection(
         }
         nearbySenders.forEachIndexed { idx, sender ->
             if (idx > 0) RowDivider()
+            val senderTotalSize = WifiDropServer.formatTransferBytes(sender.files.sumOf { it.sizeBytes.coerceAtLeast(0L) })
             SettingsRow(
                 icon = SfIcons.Wifi,
                 title = sender.deviceName,
-                subtitle = "${sender.files.size} tracks · ${sender.baseUrl}",
+                subtitle = "${sender.files.size} tracks ($senderTotalSize) · ${sender.baseUrl}",
                 trailing = {
                     Button(
                         onClick = {
@@ -269,10 +353,18 @@ private fun ReceiveFilesSection(
                 },
             )
             sender.files.forEach { file ->
+                val activeHere = transferringId == file.id && transferProgress?.fileId == file.id
+                val fileSubtitle = if (activeHere && transferProgress != null) {
+                    val done = WifiDropServer.formatTransferBytes(transferProgress.bytesTransferred)
+                    val tot = WifiDropServer.formatTransferBytes(maxOf(transferProgress.totalBytes, file.sizeBytes))
+                    "$done / $tot · ${transferProgress.percent}%"
+                } else {
+                    WifiDropServer.formatTransferBytes(file.sizeBytes)
+                }
                 SettingsRow(
                     icon = SfIcons.MusicNote,
                     title = file.name,
-                    subtitle = Formatter.formatShortFileSize(context, file.sizeBytes),
+                    subtitle = fileSubtitle,
                     onClick = if (transferringId == null) {
                         {
                             WifiDropServer.pullFile(context, sender, file) { ok, msg ->
@@ -318,7 +410,7 @@ private fun ReceiveFilesSection(
         } else {
             recentDrops.forEachIndexed { idx, entry ->
                 RowDivider()
-                val sizeLabel = Formatter.formatShortFileSize(context, entry.sizeBytes.coerceAtLeast(0L))
+                val sizeLabel = WifiDropServer.formatTransferBytes(entry.sizeBytes.coerceAtLeast(0L))
                 val dateLabel = if (entry.timestampMs > 0L) {
                     DateFormat.format("MMM d, h:mm a", Date(entry.timestampMs)).toString()
                 } else {
@@ -337,7 +429,6 @@ private fun ReceiveFilesSection(
 
 @Composable
 private fun SendFilesSection(
-    context: Context,
     running: Boolean,
     url: String?,
     stagedFiles: List<WifiDropServer.SharedFile>,
@@ -390,13 +481,15 @@ private fun SendFilesSection(
     }
 
     if (stagedFiles.isNotEmpty()) {
-        SettingsGroup(header = stringResource(R.string.wifi_transfer_staged_count, stagedFiles.size)) {
+        val totalStagedBytes = stagedFiles.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        val stagedHeader = "${stringResource(R.string.wifi_transfer_staged_count, stagedFiles.size)} (${WifiDropServer.formatTransferBytes(totalStagedBytes)})"
+        SettingsGroup(header = stagedHeader) {
             stagedFiles.forEachIndexed { idx, file ->
                 if (idx > 0) RowDivider()
                 SettingsRow(
                     icon = SfIcons.MusicNote,
                     title = file.name,
-                    subtitle = "${(file.sizeBytes / 1024L).coerceAtLeast(1L)} KB",
+                    subtitle = WifiDropServer.formatTransferBytes(file.sizeBytes),
                     trailing = {
                         IconButton(onClick = { WifiDropServer.removeStagedFile(file.id) }) {
                             Icon(Icons.Rounded.Close, contentDescription = null)
@@ -436,7 +529,7 @@ private fun ReceivedFilesBottomSheet(
             } else {
                 entries.forEachIndexed { idx, entry ->
                     if (idx > 0) RowDivider()
-                    val sizeLabel = Formatter.formatShortFileSize(context, entry.sizeBytes.coerceAtLeast(0L))
+                    val sizeLabel = WifiDropServer.formatTransferBytes(entry.sizeBytes.coerceAtLeast(0L))
                     SettingsRow(
                         icon = SfIcons.MusicNote,
                         title = "${idx + 1}. ${entry.fileName}",

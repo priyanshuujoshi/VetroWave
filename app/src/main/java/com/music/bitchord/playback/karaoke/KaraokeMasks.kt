@@ -11,10 +11,12 @@ import com.music.bitchord.playback.smart.AudioDecoder
 import com.music.bitchord.playback.smart.AutomixModels
 import com.music.bitchord.playback.smart.LocalAudioSource
 import com.music.bitchord.playback.smart.MelSpectrogram
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -201,7 +203,9 @@ class KaraokeMasks(context: Context) {
                     runInstantEntry(entry)
                 }
                 if (done) {
-                    releaseSessions()
+                    if (!playbackActive || !AppSettings.karaokeEnabled.value) {
+                        releaseSessions()
+                    }
                     break
                 }
                 delay(IDLE_MS)
@@ -236,15 +240,54 @@ class KaraokeMasks(context: Context) {
                 decodeRange(startSeconds = fromSeconds, endSeconds = Double.POSITIVE_INFINITY)
             }
 
-        /** Synchronous bounded initial decode (10-12s) before returning for immediate warmup chunk inference. */
+        /**
+         * Single-open continuous decode: opens MediaExtractor + MediaCodec ONCE at [startSeconds],
+         * completes [headReady] as soon as [readyDurationSec] is available in [pagesL]/[pagesR],
+         * and keeps streaming through EOF without closing/reopening HTTP ranges.
+         */
+        fun startContinuousDecode(
+            scope: CoroutineScope,
+            startSeconds: Double,
+            readyDurationSec: Double,
+        ): Pair<Job, CompletableDeferred<Boolean>> {
+            val headReady = CompletableDeferred<Boolean>()
+            val readySamples = kotlin.math.round((startSeconds + readyDurationSec) * MdxSeparator.RATE).toLong()
+            val decodeJob = scope.launch {
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                var ok = false
+                try {
+                    ok = decodeRange(
+                        startSeconds = startSeconds,
+                        endSeconds = Double.POSITIVE_INFINITY,
+                        readyTargetSample = readySamples,
+                        headSignal = headReady,
+                    )
+                } finally {
+                    if (!headReady.isCompleted) {
+                        headReady.complete(ok || pagesL.isNotEmpty())
+                    }
+                }
+            }
+            return decodeJob to headReady
+        }
+
+        /** Synchronous bounded initial decode (e.g. seek fallback) before returning. */
         fun decodeInitialWindow(startSeconds: Double, durationSeconds: Double): Boolean =
             decodeRange(startSeconds = startSeconds, endSeconds = startSeconds + durationSeconds)
 
-        fun decodeRange(startSeconds: Double, endSeconds: Double): Boolean {
+        fun decodeRange(
+            startSeconds: Double,
+            endSeconds: Double,
+            readyTargetSample: Long = Long.MAX_VALUE,
+            headSignal: CompletableDeferred<Boolean>? = null,
+        ): Boolean {
             synchronized(decodeLock) {
-                val src = openSource() ?: return false
+                val src = openSource() ?: run {
+                    headSignal?.complete(false)
+                    return false
+                }
                 return src.use { dataSource ->
-                    decodeIntoPages(dataSource, startSeconds, endSeconds)
+                    decodeIntoPages(dataSource, startSeconds, endSeconds, readyTargetSample, headSignal)
                 }
             }
         }
@@ -253,6 +296,8 @@ class KaraokeMasks(context: Context) {
             source: MediaDataSource,
             startSeconds: Double,
             endSeconds: Double,
+            readyTargetSample: Long = Long.MAX_VALUE,
+            headSignal: CompletableDeferred<Boolean>? = null,
         ): Boolean {
             var accL = ShortArray(pageSamples * 2)
             var accR = ShortArray(pageSamples * 2)
@@ -305,6 +350,9 @@ class KaraokeMasks(context: Context) {
                     absSampleCursor += take
                     consumed += take
                 }
+                if (headSignal != null && !headSignal.isCompleted && absSampleCursor >= readyTargetSample) {
+                    headSignal.complete(true)
+                }
                 if (consumed > 0) {
                     val rem = accLen - consumed
                     if (rem > 0) {
@@ -336,6 +384,9 @@ class KaraokeMasks(context: Context) {
             if (absSampleCursor > totalSamples) totalSamples = absSampleCursor
             if (!endSeconds.isFinite() && gotSamples) {
                 reachedEof = true
+            }
+            if (headSignal != null && !headSignal.isCompleted) {
+                headSignal.complete(gotSamples)
             }
             return gotSamples
         }
@@ -402,14 +453,22 @@ class KaraokeMasks(context: Context) {
         )
 
         val anchorSec = currentPlayheadSec.coerceAtLeast(0.0)
-        val anchorChunk = floor(maxOf(0.0, anchorSec - SEEK_OVERLAP_MARGIN_SEC) / InstantTrackStems.STEP_SECONDS).toInt()
-        val initialWinStart = maxOf(0.0, anchorChunk * InstantTrackStems.STEP_SECONDS - 0.35)
+        val anchorChunkInitial = floor(maxOf(0.0, anchorSec - SEEK_OVERLAP_MARGIN_SEC) / InstantTrackStems.STEP_SECONDS).toInt()
+        val initialWinStart = maxOf(0.0, anchorChunkInitial * InstantTrackStems.STEP_SECONDS - 0.35)
 
-        // Phase 1 (<5s budget): decode only first ~12s slice right around playback/seek start!
+        // Phase 1 (<5s budget): warm up ORT session in parallel with opening continuous PCM stream!
         val startupBeginMs = System.currentTimeMillis()
-        if (!stems.isChunkCompleted(anchorChunk)) {
-            val ok = pcmStore.decodeInitialWindow(initialWinStart, INITIAL_DECODE_WINDOW_SEC)
-            if (!ok) {
+        val warmTask = scope.async { mdxSeparator.warmUp() }
+        if (!stems.isChunkCompleted(anchorChunkInitial)) {
+            decodeJob?.cancel()
+            val (contJob, headReady) = pcmStore.startContinuousDecode(
+                scope = decodeScope,
+                startSeconds = initialWinStart,
+                readyDurationSec = INSTANT_HEAD_READY_SEC,
+            )
+            decodeJob = contJob
+            if (!headReady.await()) {
+                warmTask.cancel()
                 if (!isEntryActive(item.id, false)) return true
                 return false
             }
@@ -419,13 +478,12 @@ class KaraokeMasks(context: Context) {
                 INSTANT_TIER_KEY,
                 KaraokeStemCache.CachedMetadata(stems.startOffsetSeconds, stems.eofChunkIndex, stems.totalModelSamples),
             )
+        } else {
+            decodeJob?.cancel()
+            decodeJob = pcmStore.startBackgroundDecode(decodeScope, initialWinStart)
         }
-
-        // Launch concurrent background decode of the rest of the track.
-        decodeJob?.cancel()
-        decodeJob = pcmStore.startBackgroundDecode(decodeScope, initialWinStart + INITIAL_DECODE_WINDOW_SEC)
+        warmTask.await()
         if (initialWinStart > 0.5) {
-            // Also queue head [0 .. initialWinStart) if started mid-song.
             decodeScope.launch { pcmStore.decodeRange(0.0, initialWinStart + 0.5) }
         }
 
@@ -597,17 +655,44 @@ class KaraokeMasks(context: Context) {
         val anchorIdx = floor(anchorSec / TrackMasks.STEP_SECONDS).toInt()
         val initialWinStart = maxOf(0.0, anchorIdx * TrackMasks.STEP_SECONDS - 0.35)
 
-        if (!pcmStore.decodeInitialWindow(initialWinStart, INITIAL_DECODE_WINDOW_SEC)) {
+        val warmTask = scope.async { stemSeparator.warmUp() }
+        decodeJob?.cancel()
+        val (contJob, headReady) = pcmStore.startContinuousDecode(
+            scope = decodeScope,
+            startSeconds = initialWinStart,
+            readyDurationSec = STUDIO_HEAD_READY_SEC,
+        )
+        decodeJob = contJob
+        if (!headReady.await()) {
+            warmTask.cancel()
             return !isEntryActive(item.id, true)
         }
-        decodeJob?.cancel()
-        decodeJob = pcmStore.startBackgroundDecode(decodeScope, initialWinStart + INITIAL_DECODE_WINDOW_SEC)
+        warmTask.await()
+        if (initialWinStart > 0.5) {
+            decodeScope.launch { pcmStore.decodeRange(0.0, initialWinStart + 0.5) }
+        }
 
         val winL = FloatArray(StemSeparator.SEGMENT_SAMPLES)
         val winR = FloatArray(StemSeparator.SEGMENT_SAMPLES)
-        var benchmarked = false
-        var idx = anchorIdx
+        var completedChunks = 0
+        var lastSeenSeekGen = seekGeneration.get()
+        var idx = floor(currentPlayheadSec / TrackMasks.STEP_SECONDS).toInt().coerceAtLeast(anchorIdx)
         while (isEntryActive(item.id, true)) {
+            val curSeekGen = seekGeneration.get()
+            if (curSeekGen != lastSeenSeekGen) {
+                lastSeenSeekGen = curSeekGen
+                val targetSec = currentPlayheadSec
+                val targetIdx = floor(maxOf(0.0, targetSec - 0.5) / TrackMasks.STEP_SECONDS).toInt()
+                val seekStartSample = targetIdx.toLong() * stepSamples
+                if (!pcmStore.hasPagesFor(seekStartSample, minOf(stepSamples, StemSeparator.SEGMENT_SAMPLES)) && !pcmStore.reachedEof) {
+                    decodeJob?.cancel()
+                    val seekWinStart = maxOf(0.0, targetIdx * TrackMasks.STEP_SECONDS - 0.35)
+                    val (sJob, sHead) = pcmStore.startContinuousDecode(decodeScope, seekWinStart, STUDIO_HEAD_READY_SEC)
+                    decodeJob = sJob
+                    sHead.await()
+                }
+                idx = targetIdx
+            }
             val playIdx = floor(currentPlayheadSec / TrackMasks.STEP_SECONDS).toInt()
             if (idx < playIdx || idx > playIdx + 2) {
                 idx = playIdx
@@ -644,13 +729,14 @@ class KaraokeMasks(context: Context) {
                 "tier=studio chunk=$idx audio=${"%.2f".format(audioSec)}s " +
                     "compute=${result.millis}ms rtf=${"%.2f".format(rtf)}x xnnpack=${stemSeparator.usingXnnpack}",
             )
-            if (!benchmarked && validLen >= StemSeparator.SEGMENT_SAMPLES * 0.9) {
-                benchmarked = true
+            // Benchmark starting on chunk 1+ so cold ORT XNNPACK warmup on chunk 0 doesn't reject 4-stem SCNet.
+            if (completedChunks == 1 && validLen >= StemSeparator.SEGMENT_SAMPLES * 0.9) {
                 if (!KaraokeDevice.recordStudioBenchmark(TrackMasks.STEP_SECONDS, result.millis)) {
-                    Log.w(TAG, "Studio 4-stem SCNet below 1.3x real-time — switching to Instant Karaoke")
+                    Log.w(TAG, "Studio 4-stem SCNet below 0.90x real-time — switching to Instant Karaoke")
                     return false
                 }
             }
+            completedChunks++
 
             val winStart = pcmStore.baseStartSeconds + startSample.toDouble() / TrackMasks.MODEL_RATE
             track.putWindow(idx, TrackMasks.Window(winStart, result.stems))
@@ -659,9 +745,12 @@ class KaraokeMasks(context: Context) {
                 track.markComplete(idx - 1)
                 break
             }
-            // Wait calmly when 2 windows ahead (~15s lookahead)
-            while (idx > floor(currentPlayheadSec / TrackMasks.STEP_SECONDS).toInt() + 2 && isEntryActive(item.id, true)) {
-                delay(120L)
+            // Wait calmly when 2 windows ahead (~15s lookahead), waking immediately if user seeks.
+            while (idx > floor(currentPlayheadSec / TrackMasks.STEP_SECONDS).toInt() + 2 &&
+                seekGeneration.get() == lastSeenSeekGen &&
+                isEntryActive(item.id, true)
+            ) {
+                delay(65L)
             }
         }
         return true
@@ -669,10 +758,12 @@ class KaraokeMasks(context: Context) {
 
     companion object {
         private const val TAG = "VetroKaraoke"
-        private const val INSTANT_TIER_KEY = "instant_mdx_fp16"
+        private const val INSTANT_TIER_KEY = "instant_kim2_fp16_v1"
         private const val IDLE_MS = 200L
-        private const val INITIAL_DECODE_WINDOW_SEC = 12.0
-        private const val LOOKAHEAD_SECONDS = 15.0
+        private const val INSTANT_HEAD_READY_SEC = 6.5
+        private const val STUDIO_HEAD_READY_SEC = 8.0
+        private const val INITIAL_DECODE_WINDOW_SEC = 10.0
+        private const val LOOKAHEAD_SECONDS = 18.0
         private const val SEEK_OVERLAP_MARGIN_SEC = 1.5
         private const val SEEK_JUMP_THRESHOLD_SEC = 2.5
     }

@@ -157,14 +157,14 @@ object KaraokeDevice {
     private const val KEY_VERSION = "version"
     private const val KEY_POLICY_REV = "policy_rev"
     private const val KEY_MODEL = "model"
-    private const val POLICY_REV = 6
+    private const val POLICY_REV = 7
     private const val KEY_STUDIO_BELOW_RT = "studio_below_rt"
     private const val CONSECUTIVE_SLOW_TO_FAIL = 5
 
     /** Usable RAM floor covering 4 GB / 6 GB / 8 GB Android devices after kernel carveouts. */
     private const val MIN_MEMORY_BYTES = 2_800_000_000L
     private const val MIN_CORES = 4
-    const val MIN_STUDIO_RTF = 1.3
+    const val MIN_STUDIO_RTF = 0.90
 
     /**
      * Background full-song stem conversion / streaming wait threshold.
