@@ -56,32 +56,41 @@ class StemSeparator(
             .order(ByteOrder.nativeOrder())
             .also { spectrumDirectBuffer = it }
 
+    @Volatile var usingXnnpack: Boolean = false
+        private set
+
     private fun session(): OrtSession? {
         session?.let { return it }
         synchronized(lock) {
             session?.let { return it }
             return runCatching {
                 val path = File(modelPath()).absolutePath
-                // Same fallback as the Automix trackers, for the same reduced Android runtime.
-                runCatching { open(path, OrtSession.SessionOptions.OptLevel.ALL_OPT) }
-                    .recoverCatching {
-                        AnalysisLog.warn("Stem model failed at ALL_OPT; retrying at BASIC_OPT", it)
-                        open(path, OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                    }
-                    .getOrThrow()
-                    .also { session = it }
+                runCatching {
+                    open(path, OrtSession.SessionOptions.OptLevel.ALL_OPT, useXnnpack = true)
+                        .also { usingXnnpack = true }
+                }.recoverCatching {
+                    usingXnnpack = false
+                    open(path, OrtSession.SessionOptions.OptLevel.ALL_OPT, useXnnpack = false)
+                }.recoverCatching {
+                    AnalysisLog.warn("Stem model failed at ALL_OPT; retrying at BASIC_OPT", it)
+                    usingXnnpack = false
+                    open(path, OrtSession.SessionOptions.OptLevel.BASIC_OPT, useXnnpack = false)
+                }.getOrThrow().also { session = it }
             }.onFailure { AnalysisLog.warn("Stem model unavailable", it) }.getOrNull()
         }
     }
 
-    private fun open(path: String, level: OrtSession.SessionOptions.OptLevel): OrtSession {
+    private fun open(path: String, level: OrtSession.SessionOptions.OptLevel, useXnnpack: Boolean): OrtSession {
         val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(threads)
+            setInterOpNumThreads(1)
+            setIntraOpNumThreads(threads.coerceIn(1, 4))
             setOptimizationLevel(level)
-            // Without the arena a segment peaks at ~0.85 GB on a phone rather than ~1.6 GB,
-            // for about a sixth more time.
+            // Without the arena a segment peaks at ~0.85 GB on a phone rather than ~1.6 GB.
             setCPUArenaAllocator(false)
             setMemoryPatternOptimization(false)
+            if (useXnnpack) {
+                addXnnpack(emptyMap())
+            }
         }
         return OrtEnvironment.getEnvironment().createSession(path, options)
     }
@@ -91,6 +100,7 @@ class StemSeparator(
         synchronized(lock) {
             runCatching { session?.close() }
             session = null
+            usingXnnpack = false
             synchronized(runLock) {
                 spectrumDirectBuffer = null
             }

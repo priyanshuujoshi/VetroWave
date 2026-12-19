@@ -129,6 +129,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override fun setLastPlayerScreen(value: LastPlayerScreen) = AppSettings.setLastPlayerScreen(value)
         override fun setLyricsOffsetMs(value: Int) = AppSettings.setLyricsOffsetMs(value)
         override val karaokeFeature get() = AppSettings.karaokeFeature
+        override val karaokeStudioQuality get() = AppSettings.karaokeStudioQuality
         override val karaokeEnabled get() = AppSettings.karaokeEnabled
         override val karaokeMix get() = AppSettings.karaokeMix
         override val karaokeStatus get() = AppSettings.karaokeStatus

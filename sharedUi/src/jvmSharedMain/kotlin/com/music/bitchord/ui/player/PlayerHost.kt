@@ -358,6 +358,8 @@ interface PlayerSettingsSource {
 
     /** Karaoke turned on in Settings (beta): the lyrics view offers it only then. */
     val karaokeFeature: StateFlow<Boolean>
+    /** Explicit 4-stem Studio Quality toggle (off = fast 2-stem Instant Karaoke default). */
+    val karaokeStudioQuality: StateFlow<Boolean> get() = defaultKaraokeStudioQuality
     /** Karaoke, for this session only (SPEC.md). */
     val karaokeEnabled: StateFlow<Boolean>
     /** Karaoke's four levels, each 0..1, kept across launches. */
@@ -381,6 +383,7 @@ internal val PlayerSettings: PlayerSettingsSource
 
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
 private val defaultKaraokeProgress: StateFlow<Float> = MutableStateFlow(0f)
+private val defaultKaraokeStudioQuality: StateFlow<Boolean> = MutableStateFlow(false)
 private val defaultSeekbarStyle: StateFlow<SeekbarStyle> = MutableStateFlow(SeekbarStyle.STANDARD)
 private val defaultArtworkStyle: StateFlow<ArtworkStyle> = MutableStateFlow(ArtworkStyle.IMMERSIVE)
 private val defaultAlbumArtOnlyMode: StateFlow<Boolean> = MutableStateFlow(false)

@@ -15,15 +15,15 @@
     <a href="https://bitchord-listen-together.onrender.com/api/stats/live"><img src="https://bitchord-listen-together.onrender.com/api/stats/live/badge.svg" alt="Listening now" /></a>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.4-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.4" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.5-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.5" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v204"><strong>What's New</strong></a> &nbsp;·&nbsp;
-    <a href="#feature-comparison-v203--v204"><strong>v2.0.3 vs v2.0.4</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v205"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#feature-comparison-v204--v205"><strong>v2.0.4 vs v2.0.5</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
@@ -42,7 +42,7 @@
 ## Update Highlights
 
 <div align="center">
-  <img src="assets/release-highlights.png" alt="VetroWave Mobile v2.0.4 Feature Highlights" width="100%" />
+  <img src="assets/release-highlights.png" alt="VetroWave Mobile v2.0.5 Feature Highlights" width="100%" />
 </div>
 
 ---
@@ -127,28 +127,27 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## What's New in v2.0.4
+## What's New in v2.0.5
 
-- **Karaoke 79% Stall Fix & ~850 MB Memory Release:** Decoupled fast single-pass `44.1 kHz` PCM decoding (closing `MediaCodec` + `MediaExtractor` before inference begins) from sliding-window SCNet stem processing so codecs never time out near ~79%, added buffer reuse across FFT/ONNX passes with transient session retry, and released the ORT session immediately upon track completion.
-- **Reliable Device Compatibility (`KaraokeDevice` v5):** Lowered false speed gate (`0.08x`), enabled 4+ core / 4GB+ chipsets cleanly, and moved warm timing checks to early windows (`1..3`) so Snapdragon 7/8 series devices never fail mid-song.
-- **Polished `Preparing karaoke...` Progress Bar:** Replaced Material's stop-dotted indicator with a smooth animated gradient capsule pill bar matching the frosted 3-dot glass theme.
-- **Startup Speed, Stability & 120Hz Scroll Fluidity:** Added `android:largeHeap="true"`, unblocked cold app start from synchronous download JSON parsing, and optimized Liquid Glass lens shader passes to eliminate UI stutter.
+- **Instant Real-Time Karaoke (`< 5s` Startup):** Switched default Karaoke to a lightweight MIT-licensed FP16 2-stem MDX-Net checkpoint (`mdx_kara_fp16.onnx`, `14.87 MB`, downloaded on demand) with ONNX Runtime **ARM64 XNNPACK** acceleration (`ALL_OPT`, `interOp=1`, `intraOp <= 4` performance cores) and pre-allocated direct buffers.
+- **Explicit "Studio Quality (Slower)" 4-Stem Toggle:** Kept `scnet_cpu.onnx` (`52.27 MB`, Vocals/Drums/Bass/Instruments) as an explicit Settings toggle with a first-chunk benchmark check (`>= 1.3x` real-time). Devices below `1.3x` automatically use Instant Karaoke instead of blocking for 4–5 minutes.
+- **Streaming Partial Decode, 15s Lookahead & Instant Seek:** Decodes only the opening `12s` first and unlocks audio after **1 warmup chunk** (`<= 5s`) while decoding the remainder concurrently. Uncached seeks cancel queued work and recompute from `seekPosition - overlapMargin` in ~1–2s.
+- **Symmetric Hann Overlap-Add, 20ms Gain Smoothing & 0s Replay Cache:** Per-sample overlap weight normalization (`weightedSum[i] / weightSum[i]`), phase-coherent residual backing mix inside Media3 `KaraokeProcessor` with 20 ms `vocalGain` smoothing + soft peak limiting into `[-1.0f, 1.0f]`, persistent stem chunk disk cache keyed by `trackId + modelTier` (`0s` replay startup), and `VetroKaraoke` Logcat timing/RTF telemetry.
 
-### Previous (`v2.0.3`)
+### Previous (`v2.0.4`)
 
-- Upgraded 4-stem AI Karaoke (`scnet_cpu.onnx`), lifted Liquid vs Classic nav bar switcher, categorized Color Themes + Nothing Style app icon, Offline 2-way LAN Wi-Fi transfer + File Manager shortcut, **VetroPerfect Output**, **What's New** viewer, and Hearts (`♥`) everywhere.
+- Decoupled PCM decode from ONNX inference, freed ~850 MB native memory immediately post-conversion, redesigned Preparing Karaoke gradient capsule progress bar, enabled `android:largeHeap="true"`, and trimmed Liquid Glass shader passes.
 
 ---
 
-## Feature Comparison (`v2.0.3 → v2.0.4`)
+## Feature Comparison (`v2.0.4 → v2.0.5`)
 
-| Feature Area | Previous (`v2.0.3`) | New (`v2.0.4 Hotfix`) |
+| Feature Area | Previous (`v2.0.4`) | New (`v2.0.5`) |
 | :--- | :--- | :--- |
-| **Karaoke Pipeline Stability** | Coupled `MediaCodec` + ONNX loop could stall around ~79% | Decoupled **<2s PCM decode** + **sliding ONNX inference** with automatic session retry |
-| **Memory & Heap Management** | Retained ~850 MB ORT session & 5.4 MB direct buffer/window | **Immediate ORT session release** post-conversion, reused buffers & **`largeHeap="true"`** |
-| **Device Policy (`KaraokeDevice`)** | `POLICY_REV 4`, mid-song check could fail on thermal dips | **`POLICY_REV 5`** (`MIN_SPEED = 0.08`), **early warm-window check only**, 4+ cores supported |
-| **Preparing Progress Pill** | Default M3 indicator with trailing stop dot & gap cut | **Smooth animated pill capsule** with luminous gradient & crisp edges |
-| **Launch & 120Hz Scrolling** | Main-thread `Downloads.init` join & 3-channel shader pass | **Async record join** off Main + **single-pass lens refraction** for fluid UI scrolling |
+| **Default Karaoke Engine** | Heavy 52.3 MB 4-stem FP32 SCNet waiting for entire track (`3–5 min`) | **Instant 14.9 MB FP16 MDX-Net** (`MIT`) unlocking audio in **`< 5s`** after 1 chunk + optional **Studio Quality (Slower)** toggle |
+| **Runtime Acceleration** | Stripped CPU-only ORT (`no XNNPACK`) | Full **ORT 1.28.0 + XNNPACK** (`ALL_OPT`, `interOp=1`, perf cores) + immediate session release |
+| **Decoding & Seek Latency** | Full-song sequential decode & whole-song wait | **12s head decode** + concurrent background stream + **15s lookahead** & **~2s seek recovery** |
+| **Mixing & Replay Cache** | Spectral STFT resynthesis only, RAM-only | **20ms smoothed `vocalGain`**, soft peak limiter `[-1, 1]`, **Hann OLA**, & **persistent stem cache (`0s` replay)** |
 
 ### Previous (`v2.0.2`)
 
@@ -208,17 +207,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.4%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.5%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.4 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.0.5 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.4_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.4.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.4_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.4_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.0.5_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.5.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.5_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.5_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---

@@ -942,6 +942,25 @@ fun SettingsScreen(
                     onClick = { setKaraoke(!karaokeFeature) },
                 )
             }
+            val karaokeStudioTitle = stringResource(R.string.karaoke_studio_quality)
+            row(karaokeStudioTitle, "karaoke", "studio", "scnet", "instant", "4-stem", "quality") {
+                val karaokeStudio by AppSettings.karaokeStudioQuality.collectAsStateWithLifecycle()
+                val studioTooSlow by com.music.bitchord.playback.karaoke.KaraokeDevice.studioBelowRealtime
+                    .collectAsStateWithLifecycle()
+                val setStudio = { on: Boolean ->
+                    AppSettings.setKaraokeStudioQuality(on)
+                }
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = karaokeStudioTitle,
+                    subtitle = stringResource(
+                        if (studioTooSlow) R.string.karaoke_studio_quality_slow_subtitle
+                        else R.string.karaoke_studio_quality_subtitle,
+                    ),
+                    trailing = { IosSwitch(checked = karaokeStudio, onCheckedChange = setStudio) },
+                    onClick = { setStudio(!karaokeStudio) },
+                )
+            }
             // The weights Automix and Karaoke run live outside the APK (see
             // AutomixModels): switching either on fetches its own, and this row
             // lets them be fetched ahead of time, retried after a failure, or
@@ -2533,7 +2552,7 @@ fun SettingsScreen(
                 )
                 AnimatedVisibility(visible = showWhatsNewInVersion) {
                     Text(
-                        text = stringResource(R.string.whats_new_v204_body),
+                        text = stringResource(R.string.whats_new_v205_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

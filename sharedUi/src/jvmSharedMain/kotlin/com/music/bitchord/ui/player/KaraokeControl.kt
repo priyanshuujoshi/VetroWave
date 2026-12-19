@@ -212,6 +212,7 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
 private fun StemColumn(stems: Boolean, note: String?, onTouch: () -> Unit) {
     val settings = PlayerSettings
     val saved by settings.karaokeMix.collectAsStateWithLifecycle()
+    val studioQuality by settings.karaokeStudioQuality.collectAsStateWithLifecycle()
     Column(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -227,10 +228,24 @@ private fun StemColumn(stems: Boolean, note: String?, onTouch: () -> Unit) {
             )
         }
         if (stems) {
-            for (stem in KaraokeStem.entries) {
-                StemRow(stem, saved[stem]) {
+            if (studioQuality) {
+                for (stem in KaraokeStem.entries) {
+                    StemRow(stem, saved[stem]) {
+                        onTouch()
+                        settings.setKaraokeLevel(stem, it)
+                    }
+                }
+            } else {
+                // Instant 2-stem MDX-Net exposes Vocals + Instruments (Other controls overall backing level).
+                StemRow(KaraokeStem.Vocals, saved.vocals) {
                     onTouch()
-                    settings.setKaraokeLevel(stem, it)
+                    settings.setKaraokeLevel(KaraokeStem.Vocals, it)
+                }
+                StemRow(KaraokeStem.Other, saved.other) {
+                    onTouch()
+                    settings.setKaraokeLevel(KaraokeStem.Other, it)
+                    settings.setKaraokeLevel(KaraokeStem.Drums, it)
+                    settings.setKaraokeLevel(KaraokeStem.Bass, it)
                 }
             }
         }

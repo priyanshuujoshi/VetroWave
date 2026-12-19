@@ -117,4 +117,36 @@ class KaraokeProcessorTest {
         assertArrayEquals(copy, block.samples, 0f)
         assertFalse(karaoke.latencyUs > 0)
     }
+
+    @Test
+    fun `instant 2-stem mixing runs with zero latency and smooths vocalGain over 20ms`() {
+        val stems = com.music.bitchord.playback.karaoke.InstantTrackStems(initialDurationSeconds = 10.0)
+        val n = com.music.bitchord.playback.karaoke.MdxSeparator.CHUNK_SAMPLES
+        val vocL = FloatArray(n) { 0.4f }
+        val vocR = FloatArray(n) { 0.4f }
+        val instL = FloatArray(n) { 0.3f }
+        val instR = FloatArray(n) { 0.3f }
+        stems.putChunk(0, vocL, vocR, instL, instR, n, isLastChunk = true)
+
+        val karaoke = KaraokeProcessor().apply {
+            levels = floatArrayOf(1f, 1f, 1f, 0f) // start at 0% vocals before configure
+            configure(44_100, 2)
+            enabled = true
+            setInstantSources(stems, null)
+        }
+        assertEquals(0L, karaoke.latencyUs)
+
+        // Jump target vocal gain from 0.0 -> 1.0 and feed a 22ms block (970 frames at 44.1kHz).
+        karaoke.levels = floatArrayOf(1f, 1f, 1f, 1f)
+        val blk = AudioBlock(channelCount = 2, capacityFrames = 970).apply {
+            reset(970)
+            samples.fill(0.5f)
+        }
+        karaoke.blockTrackUs = 0L
+        karaoke.process(blk)
+
+        // Sample 0 shouldn't step straight to full 0.70 (inst 0.3 + voc 0.4); end of ~20ms approaches ~0.55+.
+        assertTrue("Expected smooth ramp start, got ${blk.samples[0]}", blk.samples[0] < 0.35f)
+        assertTrue("Expected smoothed gain after 20ms, got ${blk.samples[969 * 2]}", blk.samples[969 * 2] > 0.50f)
+    }
 }

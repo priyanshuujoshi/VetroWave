@@ -68,8 +68,20 @@ object AutomixModels {
         "a2be987b55a29bc149d3a6ae99b08175d81f85ee292a8ea21f96c3a473bc94cb",
     )
     /**
+     * Lightweight FP16 2-stem MDX-Net checkpoint (UVR-MDXNET-KARA converted from
+     * TRvlvr/model_repo, MIT License) — ~14.87 MB, real-time Vocals/Instrumental
+     * default engine for sub-5s on-device Karaoke startup.
+     */
+    val INSTANT_KARAOKE = Model(
+        "mdx_kara_fp16.onnx",
+        14_871_124,
+        "be9a0f5765db79ea156dff0e059d0ce3784e52a7eced17f58cba86d05fb56590",
+        downloadUrl = "https://github.com/priyanshuujoshi/VetroWave/releases/download/karaoke-models-v1/mdx_kara_fp16.onnx",
+    )
+
+    /**
      * Full-precision FP32 SCNet from demixr/scnet-executorch v0.1.2 (MIT),
-     * splitting into drums, bass, other, and vocals without int8 quantization artifacts.
+     * optional "Studio Quality (Slower)" 4-stem separation (drums, bass, other, vocals).
      */
     val STEMS = Model(
         "scnet_cpu.onnx",
@@ -78,14 +90,20 @@ object AutomixModels {
         downloadUrl = "https://github.com/demixr/scnet-executorch/releases/download/v0.1.2/scnet_cpu.onnx",
     )
     private val AUTOMIX = listOf(BEAT, VOCALS)
-    private val KARAOKE = listOf(STEMS)
+    private val KARAOKE_INSTANT = listOf(INSTANT_KARAOKE)
+    private val KARAOKE_STUDIO = listOf(STEMS)
+    private val KARAOKE = listOf(INSTANT_KARAOKE, STEMS)
     private val EVERY = AUTOMIX + KARAOKE
+
+    /** Active Karaoke tier models: Instant MDX-Net by default, Studio SCNet only when opted in. */
+    private fun activeKaraokeModels(): List<Model> =
+        if (AppSettings.karaokeStudioQuality.value) KARAOKE_STUDIO else KARAOKE_INSTANT
 
     /** The models this phone has a use for: Karaoke's only once it is on in Settings, and only where it may run. */
     private fun wanted(): List<Model> =
-        if (com.music.bitchord.data.settings.AppSettings.karaokeFeature.value &&
+        if (AppSettings.karaokeFeature.value &&
             com.music.bitchord.playback.karaoke.KaraokeDevice.mayRun
-        ) EVERY else AUTOMIX
+        ) AUTOMIX + activeKaraokeModels() else AUTOMIX
 
     /** The wanted models together, for the settings line that says what is being fetched. */
     val totalBytes: Long get() = wanted().sumOf { it.bytes }
@@ -152,15 +170,19 @@ object AutomixModels {
     fun path(model: Model): String {
         val file = fileFor(model) ?: throw FileNotFoundException("AutomixModels.install was never called")
         if (isPresent(model)) return file.absolutePath
-        request(if (model in KARAOKE) KARAOKE else AUTOMIX, force = false)
+        request(if (model in KARAOKE) listOf(model) else AUTOMIX, force = false)
         throw FileNotFoundException("${model.fileName} has not been downloaded yet")
     }
 
     /** Settings' Download / Retry: fetch whatever is missing now, whether or not Automix is on. */
     fun download() = request(wanted(), force = true)
 
-    /** Karaoke switched on: its model now, whatever a recent failure says. */
-    fun downloadKaraoke() = request(KARAOKE, force = true)
+    /** Karaoke switched on: fetch active tier model now, whatever a recent failure says. */
+    fun downloadKaraoke(studio: Boolean = AppSettings.karaokeStudioQuality.value) =
+        request(if (studio) KARAOKE_STUDIO else KARAOKE_INSTANT, force = true)
+
+    fun isKaraokeReady(studio: Boolean = AppSettings.karaokeStudioQuality.value): Boolean =
+        (if (studio) KARAOKE_STUDIO else KARAOKE_INSTANT).all(::isPresent)
 
     /**
      * Karaoke's model only, once this phone has turned out too slow for it: the space

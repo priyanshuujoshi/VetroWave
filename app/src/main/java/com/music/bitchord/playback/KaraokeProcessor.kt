@@ -2,8 +2,10 @@ package com.music.bitchord.playback
 
 import androidx.media3.common.C
 import com.music.bitchord.playback.audio.AudioBlock
+import com.music.bitchord.playback.karaoke.InstantTrackStems
 import com.music.bitchord.playback.karaoke.StemCut
 import com.music.bitchord.playback.karaoke.StemSeparator
+import kotlin.math.exp
 
 /** One track's stems; see [com.music.bitchord.playback.karaoke.KaraokeMasks]. */
 fun interface KaraokeMaskSource {
@@ -40,6 +42,8 @@ class KaraokeProcessor {
 
     @Volatile private var current: KaraokeMaskSource? = null
     @Volatile private var upcoming: KaraokeMaskSource? = null
+    @Volatile private var currentInstant: InstantTrackStems? = null
+    @Volatile private var upcomingInstant: InstantTrackStems? = null
     @Volatile private var pastBoundary = false
 
     private var sampleRate = 0
@@ -48,12 +52,15 @@ class KaraokeProcessor {
     private var fed = 0L
     private var trackOffset = 0L
     private var scratch = FloatArray(0)
+    private var smoothAlpha = 1f
+    private var smoothedVocalGain = 0f
+    private var smoothedInstGain = 1f
 
     /** Whether the last block went through the cut (false on a mono stream, or one the chain never sees). */
     @Volatile var running = false
         private set
 
-    /** How far behind the input the output runs; 0 while not cutting. */
+    /** How far behind the input the output runs; 0 while bypassed or using 2-stem waveform mixing. */
     val latencyUs: Long
         get() = if (cut != null && sampleRate > 0) StemCut.LATENCY * 1_000_000L / sampleRate else 0L
 
@@ -64,10 +71,20 @@ class KaraokeProcessor {
         pastBoundary = false
     }
 
+    /** Attaches separated 2-stem Instant Karaoke waveform buffers (zero added latency). */
+    fun setInstantSources(current: InstantTrackStems?, upcoming: InstantTrackStems?) {
+        this.currentInstant = current
+        this.upcomingInstant = upcoming
+        pastBoundary = false
+    }
+
     fun configure(sampleRate: Int, channelCount: Int) {
         this.sampleRate = sampleRate
         channels = channelCount
         cut = null
+        smoothAlpha = smoothAlphaFor(sampleRate)
+        smoothedVocalGain = levels[StemSeparator.VOCALS].coerceIn(0f, 1f)
+        smoothedInstGain = levels[StemSeparator.OTHER].coerceIn(0f, 1f)
     }
 
     fun process(block: AudioBlock) {
@@ -78,13 +95,36 @@ class KaraokeProcessor {
             return
         }
         running = true
+        // Rounded: block times are whole µs, and truncating would jitter the mapping by a sample.
+        if (blockTrackUs != C.TIME_UNSET) trackOffset = (blockTrackUs * sampleRate + 500_000L) / 1_000_000L - fed
+
+        val instantSource = if (pastBoundary) upcomingInstant else currentInstant
+        if (instantSource != null) {
+            cut = null
+            val targetVoc = levels[StemSeparator.VOCALS].coerceIn(0f, 1f)
+            val targetInst = levels[StemSeparator.OTHER].coerceIn(0f, 1f)
+            val mixResult = instantSource.mixBlock(
+                startTrackSample = (trackOffset + fed).coerceAtLeast(0L),
+                outputSampleRate = sampleRate,
+                frames = frames,
+                outInterleaved = block.samples,
+                initialVocalGain = smoothedVocalGain,
+                targetVocalGain = targetVoc,
+                initialInstGain = smoothedInstGain,
+                targetInstGain = targetInst,
+                smoothAlpha = smoothAlpha,
+            )
+            smoothedVocalGain = mixResult.endingVocalGain
+            smoothedInstGain = mixResult.endingInstGain
+            fed += frames
+            return
+        }
+
         val active = cut ?: StemCut().also {
             cut = it
             fed = 0
         }
         levels.copyInto(active.levels)
-        // Rounded: block times are whole µs, and truncating would jitter the mapping by a sample.
-        if (blockTrackUs != C.TIME_UNSET) trackOffset = (blockTrackUs * sampleRate + 500_000L) / 1_000_000L - fed
         if (scratch.size < frames * 2) scratch = FloatArray(frames * 2)
         block.samples.copyInto(scratch, 0, 0, frames * 2)
         val source = if (pastBoundary) upcoming else current
@@ -106,6 +146,8 @@ class KaraokeProcessor {
         cut?.reset()
         fed = 0
         pastBoundary = false
+        smoothedVocalGain = levels[StemSeparator.VOCALS].coerceIn(0f, 1f)
+        smoothedInstGain = levels[StemSeparator.OTHER].coerceIn(0f, 1f)
     }
 
     fun reset() {
@@ -113,5 +155,13 @@ class KaraokeProcessor {
         running = false
         sampleRate = 0
         channels = 0
+        smoothAlpha = 1f
+    }
+
+    companion object {
+        private const val GAIN_SMOOTH_SECONDS = 0.020
+
+        internal fun smoothAlphaFor(sampleRate: Int): Float =
+            if (sampleRate <= 0) 1f else (1.0 - exp(-1.0 / (GAIN_SMOOTH_SECONDS * sampleRate))).toFloat()
     }
 }

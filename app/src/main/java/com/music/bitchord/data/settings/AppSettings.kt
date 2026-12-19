@@ -500,8 +500,10 @@ object AppSettings {
 
     /** What Karaoke is doing, for the button; written by the playback service. */
     val karaokeStatus = MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
-    /** 0..1 completion of full-song Karaoke stem separation. */
+    /** 0..1 completion of Karaoke stem separation. */
     val karaokeProgress = MutableStateFlow(0f)
+    /** Explicit "Studio Quality (Slower)" 4-stem toggle; off = fast Instant 2-stem MDX-Net default. */
+    val karaokeStudioQuality = MutableStateFlow(false)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val vetroThemePreset = MutableStateFlow(VetroThemePreset.EMBER_SPECTRUM)
     val glassStyle = MutableStateFlow(GlassStyle.FROSTED)
@@ -1331,6 +1333,7 @@ object AppSettings {
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
         homeSpeedDial.value = prefs.getBoolean(KEY_HOME_SPEED_DIAL, false)
         karaokeFeature.value = prefs.getBoolean(KEY_KARAOKE_FEATURE, false)
+        karaokeStudioQuality.value = prefs.getBoolean(KEY_KARAOKE_STUDIO_QUALITY, false)
         hideHomeChips.value = prefs.getBoolean(KEY_HIDE_HOME_CHIPS, false)
         hideHomeMoods.value = prefs.getBoolean(KEY_HIDE_HOME_MOODS, false)
         homeLayout.value = prefs.getString(KEY_HOME_LAYOUT, null)
@@ -1978,6 +1981,11 @@ object AppSettings {
         karaokeFeature.value = value
         if (!value) karaokeEnabled.value = false
         prefs.edit().putBoolean(KEY_KARAOKE_FEATURE, value).apply()
+    }
+
+    fun setKaraokeStudioQuality(value: Boolean) {
+        karaokeStudioQuality.value = value
+        prefs.edit().putBoolean(KEY_KARAOKE_STUDIO_QUALITY, value).apply()
     }
 
     fun setHomeSpeedDial(value: Boolean) {
@@ -2926,6 +2934,7 @@ object AppSettings {
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
     private const val KEY_HOME_SPEED_DIAL = "home_speed_dial"
     private const val KEY_KARAOKE_FEATURE = "karaoke_feature"
+    private const val KEY_KARAOKE_STUDIO_QUALITY = "karaoke_studio_quality"
     private const val KEY_HIDE_HOME_CHIPS = "hide_home_chips"
     private const val KEY_HOME_LAYOUT = "home_layout"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"

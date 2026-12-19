@@ -2244,6 +2244,25 @@ object AudioCache {
 
     private val karaokeCachingKeys = ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * A streaming reader over [uri] for real-time Karaoke decoding: reads cached bytes at 0ms
+     * and pulls missing slices on demand via [upstreamFactory] without waiting for full-file download.
+     */
+    fun karaokeStreamingDataSource(uri: Uri): MediaDataSource? {
+        if (!::cache.isInitialized) return null
+        val key = keyFactory.buildCacheKey(DataSpec(uri))
+        val upstream = upstreamFactory ?: NoUpstream
+        return CacheMediaDataSource(
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(upstream)
+                .setCacheKeyFactory { key }
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource(),
+            uri,
+        )
+    }
+
     /** Current cached fraction (0..1) of [uri]'s primary rendition for Karaoke buffering feedback. */
     fun cachedProgressForKaraoke(uri: Uri): Float {
         if (uri.scheme == "file" || uri.scheme == "content") return 1f

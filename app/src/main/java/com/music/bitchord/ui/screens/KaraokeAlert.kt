@@ -223,9 +223,9 @@ fun KaraokeConversionPopupHost(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = if (convertingVisible) {
-                                    if (pct > 0) "Preparing stems ($pct%) — keep listening" else "Analyzing song stems — keep listening"
+                                    if (pct > 0) "Buffering stems ($pct%) — unlocking playback" else "Preparing Instant Karaoke — unlocking in seconds"
                                 } else {
-                                    "Adjust vocals, drums, bass & instruments"
+                                    "Adjust vocals & backing mix live"
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = menuColors.secondaryLabel,

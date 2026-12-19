@@ -34,6 +34,10 @@ object KaraokeDevice {
     private val _unsupported = MutableStateFlow(false)
     val unsupported: StateFlow<Boolean> = _unsupported.asStateFlow()
 
+    /** True when benchmarked Studio 4-stem SCNet throughput was below 1.3x real-time. */
+    private val _studioBelowRealtime = MutableStateFlow(false)
+    val studioBelowRealtime: StateFlow<Boolean> = _studioBelowRealtime.asStateFlow()
+
     /** Whether this phone may try Karaoke at all; settles at [install], false until then. */
     @Volatile var mayRun = false
         private set
@@ -62,9 +66,49 @@ object KaraokeDevice {
         } else {
             Verdict.Unknown
         }
+        _studioBelowRealtime.value = timedHere && stored.getBoolean(KEY_STUDIO_BELOW_RT, false)
         _unsupported.value = !mayRun || _verdict.value == Verdict.TooSlow
-        Log.i(TAG, "memory ${memory.totalMem / 1_000_000} MB, ${Runtime.getRuntime().availableProcessors()} cores: " +
-            "may run $mayRun, verdict ${_verdict.value}")
+        Log.i(TAG, "memory ${memory.totalMem / 1_000_000} MB, ${Runtime.getRuntime().availableProcessors()} cores " +
+            "(${performanceCoreCount()} perf): may run $mayRun, verdict ${_verdict.value}")
+    }
+
+    /**
+     * Benchmarks the Studio 4-stem SCNet warmup chunk against the 1.3x real-time floor.
+     * Returns true if capable of Studio mode cleanly; false marks [studioBelowRealtime].
+     */
+    fun recordStudioBenchmark(audioSeconds: Double, millis: Long): Boolean {
+        val computeSec = millis.coerceAtLeast(1L) / 1000.0
+        val rtf = audioSeconds / computeSec
+        val ok = rtf >= MIN_STUDIO_RTF
+        _studioBelowRealtime.value = !ok
+        prefs?.edit()
+            ?.putBoolean(KEY_STUDIO_BELOW_RT, !ok)
+            ?.putInt(KEY_VERSION, BuildConfig.VERSION_CODE)
+            ?.putInt(KEY_POLICY_REV, POLICY_REV)
+            ?.putString(KEY_MODEL, AutomixModels.STEMS.fileName)
+            ?.apply()
+        Log.i("VetroKaraoke", "studio_warmup audio=${"%.2f".format(audioSeconds)}s compute=${"%.2f".format(computeSec)}s rtf=${"%.2f".format(rtf)}x capable=$ok")
+        return ok
+    }
+
+    /** Counts ARM big/prime performance cores by inspecting max cpufreq sysfs frequencies (2..4). */
+    fun performanceCoreCount(): Int {
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val freqs = runCatching {
+            java.io.File("/sys/devices/system/cpu").listFiles { f ->
+                f.isDirectory && f.name.matches(Regex("cpu\\d+"))
+            }?.mapNotNull { cpuDir ->
+                java.io.File(cpuDir, "cpufreq/cpuinfo_max_freq")
+                    .takeIf { it.canRead() }
+                    ?.readText()
+                    ?.trim()
+                    ?.toLongOrNull()
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+        if (freqs.isEmpty()) return minOf(4, (cores / 2).coerceAtLeast(2))
+        val maxFreq = freqs.maxOrNull() ?: return minOf(4, (cores / 2).coerceAtLeast(2))
+        val perf = freqs.count { it >= (maxFreq * 75L) / 100L }
+        return perf.coerceIn(2, 4)
     }
 
     /**
@@ -113,17 +157,17 @@ object KaraokeDevice {
     private const val KEY_VERSION = "version"
     private const val KEY_POLICY_REV = "policy_rev"
     private const val KEY_MODEL = "model"
-    private const val POLICY_REV = 5
+    private const val POLICY_REV = 6
+    private const val KEY_STUDIO_BELOW_RT = "studio_below_rt"
     private const val CONSECUTIVE_SLOW_TO_FAIL = 5
 
     /** Usable RAM floor covering 4 GB / 6 GB / 8 GB Android devices after kernel carveouts. */
     private const val MIN_MEMORY_BYTES = 2_800_000_000L
     private const val MIN_CORES = 4
+    const val MIN_STUDIO_RTF = 1.3
 
     /**
-     * Background full-song stem conversion waits until all stems are ready before cutting,
-     * so any phone finishing ~12x slower than realtime or faster still converts cleanly without
-     * live audio drop-outs or false slow-phone popups.
+     * Background full-song stem conversion / streaming wait threshold.
      */
     private const val MIN_SPEED = 0.08
 }

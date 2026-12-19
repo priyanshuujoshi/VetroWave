@@ -189,6 +189,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import com.music.bitchord.playback.karaoke.InstantTrackStems
 import com.music.bitchord.playback.karaoke.KaraokeMasks
 import com.music.bitchord.playback.karaoke.TrackMasks
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -828,6 +829,7 @@ class PlaybackService : MediaLibraryService() {
     private val karaokeB = KaraokeProcessor()
     private val karaokeMasks by lazy { KaraokeMasks(this) }
     private var karaokeTrack: TrackMasks? = null
+    private var karaokeInstant: InstantTrackStems? = null
     private var karaokeSilentTicks = 0
     private var loudnessRetryJob: Job? = null
 
@@ -879,7 +881,9 @@ class PlaybackService : MediaLibraryService() {
         active.enabled = on
         if (!on) {
             active.setSources(null, null)
+            active.setInstantSources(null, null)
             karaokeTrack = null
+            karaokeInstant = null
             karaokeSongId = null
             karaokeMasks.stop()
             return
@@ -887,12 +891,19 @@ class PlaybackService : MediaLibraryService() {
         val item = exoPlayer.currentMediaItem
         if (karaokeSongId == null) karaokeSongId = item?.mediaId
         active.levels = AppSettings.karaokeMix.value.stemLevels()
-        // Nothing for the next track: Karaoke goes off when it starts (see karaokeSongId),
-        // and its stems are the expensive part of the whole feature.
-        val (current, upcoming) = karaokeMasks.follow(item?.karaokeItem(exoPlayer.duration), null)
-        karaokeTrack = current
-        // Keep audio cutting only once the full song has finished separating so partial stems never glitch vocals.
-        active.setSources(current?.takeIf { it.ready }, upcoming)
+        val handles = karaokeMasks.follow(item?.karaokeItem(exoPlayer.duration), null)
+        karaokeTrack = handles.studioMasks
+        karaokeInstant = handles.instantStems
+        val posSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
+        karaokeMasks.updatePlayhead(posSec)
+        val instant = handles.instantStems
+        if (instant != null) {
+            active.setSources(null, null)
+            active.setInstantSources(instant.takeIf { it.anyReady }, null)
+        } else {
+            active.setInstantSources(null, null)
+            active.setSources(handles.studioMasks?.takeIf { it.ready }, null)
+        }
     }
 
     /**
@@ -920,23 +931,54 @@ class PlaybackService : MediaLibraryService() {
     /** Tells the masks where the player is and the button what Karaoke is doing. */
     private fun publishKaraoke() {
         val exoPlayer = player ?: return
+        val handles = karaokeMasks.follow(exoPlayer.currentMediaItem?.karaokeItem(exoPlayer.duration), null)
+        karaokeTrack = handles.studioMasks
+        karaokeInstant = handles.instantStems
+
         val track = karaokeTrack
+        val instant = karaokeInstant
         val durationMs = exoPlayer.duration
-        if (track != null && durationMs != C.TIME_UNSET && durationMs > 0) {
-            track.updateDuration(durationMs / 1000.0)
+        if (durationMs != C.TIME_UNSET && durationMs > 0) {
+            track?.updateDuration(durationMs / 1000.0)
+            instant?.updateDuration(durationMs / 1000.0)
         }
-        track?.playheadAt(exoPlayer.currentPosition / 1000.0)
-        val fullReady = track?.ready == true && !karaokeMasks.awaitingModel
-        if (fullReady) {
-            activeKaraoke().setSources(track, null)
+        val posSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
+        karaokeMasks.updatePlayhead(posSec)
+        karaokeMasks.notifyPlaybackActive(exoPlayer.isPlaying)
+
+        val active = activeKaraoke()
+        val readyAtPlayhead: Boolean
+        val failed: Boolean
+        val progress: Float
+        if (instant != null) {
+            active.setSources(null, null)
+            if (instant.anyReady && !karaokeMasks.awaitingModel) {
+                active.setInstantSources(instant, null)
+            }
+            readyAtPlayhead = instant.anyReady && instant.hasReadySampleAt(posSec) && !karaokeMasks.awaitingModel
+            failed = instant.failed
+            progress = when {
+                instant.isFullyResolved -> 1f
+                readyAtPlayhead -> maxOf(instant.progress, 0.25f)
+                else -> instant.progress
+            }
+        } else {
+            active.setInstantSources(null, null)
+            readyAtPlayhead = track?.ready == true && !karaokeMasks.awaitingModel
+            if (readyAtPlayhead) {
+                active.setSources(track, null)
+            }
+            failed = track?.failed == true
+            progress = if (readyAtPlayhead) 1f else (track?.progress ?: 0f)
         }
-        AppSettings.karaokeProgress.value = if (fullReady) 1f else (track?.progress ?: 0f)
+
+        AppSettings.karaokeProgress.value = progress
         // A tick or two of grace: the stage only reports once audio has been through it.
-        karaokeSilentTicks = if (exoPlayer.isPlaying && !activeKaraoke().running) karaokeSilentTicks + 1 else 0
+        karaokeSilentTicks = if (exoPlayer.isPlaying && !active.running) karaokeSilentTicks + 1 else 0
         AppSettings.karaokeStatus.value = when {
-            track?.failed == true -> KaraokeStatus.Failed
+            failed -> KaraokeStatus.Failed
             karaokeSilentTicks > 2 -> KaraokeStatus.NotOnThisOutput
-            fullReady -> KaraokeStatus.Singing
+            readyAtPlayhead -> KaraokeStatus.Singing
             else -> KaraokeStatus.Preparing
         }
     }
@@ -1342,6 +1384,9 @@ class PlaybackService : MediaLibraryService() {
             // Nothing to read ahead for while paused, and a pause is often
             // the last thing that happens before the process goes idle.
             if (isPlaying) prefetchAround(exoPlayer) else cancelPrefetch()
+            if (AppSettings.karaokeEnabled.value) {
+                karaokeMasks.notifyPlaybackActive(isPlaying)
+            }
             if (isPlaying) lookForBetterCopy(exoPlayer)
             savePlaybackState(exoPlayer)
             // Not strictly needed for the glyph — onPlayWhenReadyChanged has
@@ -1446,6 +1491,9 @@ class PlaybackService : MediaLibraryService() {
         ) {
             val exoPlayer = player ?: return
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                if (AppSettings.karaokeEnabled.value) {
+                    karaokeMasks.onSeek((exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0))
+                }
                 invalidateQueueUndo()
                 lastSeekAt = SystemClock.elapsedRealtime()
                 if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
@@ -9464,6 +9512,7 @@ class PlaybackService : MediaLibraryService() {
         serviceLyricsJob = null
         serviceLyrics = null
         cancelPrefetch()
+        karaokeMasks.stop()
         trackAnalyzer.release()
         loudnessRetryJob?.cancel()
         // The YouTube Music history entry for whatever was playing, closed out
