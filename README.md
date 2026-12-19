@@ -15,15 +15,15 @@
     <a href="https://bitchord-listen-together.onrender.com/api/stats/live"><img src="https://bitchord-listen-together.onrender.com/api/stats/live/badge.svg" alt="Listening now" /></a>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.6-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.6" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.7-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.7" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v206"><strong>What's New</strong></a> &nbsp;·&nbsp;
-    <a href="#feature-comparison-v205--v206"><strong>v2.0.5 vs v2.0.6</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v207"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#feature-comparison-v206--v207"><strong>v2.0.6 vs v2.0.7</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
@@ -127,7 +127,11 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## What's New in v2.0.6
+## What's New in v2.0.7
+
+- **Album & Playlist Background Gradient Toggle (`Settings → Appearance`):** Added an on-by-default toggle switch allowing users—especially in **Light Mode**—to disable the cover-art sampled tint/gradient on album and playlist detail pages and keep crisp theme surfaces cleanly intact.
+
+### Previous (`v2.0.6`)
 
 - **Upgraded Full-Bandwidth Karaoke (`Kim_Vocal_2 FP16`) & Clean Strings:** Upgraded Instant Karaoke to MIT `Kim_Vocal_2` FP16 (`33.4 MB`, full `22.05 kHz` spectrum `DIM_F=3072`), cutting centered strings bleed from `98.8%` down to `0.33%` (`+24.4 dB` instrumental preservation) so muting or lowering Instruments/Strings works cleanly without hollow gaps.
 - **Sharper 4-Stem Separation (`Vocals / Drums / Bass / Strings`):** Applied alpha-Wiener contrast (`1.35×`) to SCNet 4-stem separation, deferred benchmark checks past cold chunk-0 warmup (`MIN_STUDIO_RTF = 0.90`), and eliminated post-ready re-buffering via single-session continuous PCM decoding, parallel ORT session pre-warm, and `2.0s` boundary hysteresis.
@@ -148,7 +152,13 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## Feature Comparison (`v2.0.5 → v2.0.6`)
+## Feature Comparison (`v2.0.6 → v2.0.7`)
+
+| Feature Area | Previous (`v2.0.6`) | New (`v2.0.7`) |
+| :--- | :--- | :--- |
+| **Album & Playlist Page Gradient** | Always tinted with cover-art sampled wash | On by default, toggleable off in **Settings → Appearance** for crisp Light Mode pages |
+
+### Previous (`v2.0.5 → v2.0.6`)
 
 | Feature Area | Previous (`v2.0.5`) | New (`v2.0.6`) |
 | :--- | :--- | :--- |
@@ -214,17 +224,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.5%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.7%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.5 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.0.7 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.5_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.5.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.5_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.5_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.0.7_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.7.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.7_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.7_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---

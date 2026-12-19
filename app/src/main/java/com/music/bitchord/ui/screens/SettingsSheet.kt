@@ -301,6 +301,7 @@ fun SettingsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val portraitCoverArt by AppSettings.portraitCoverArt.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
+    val detailPageGradient by AppSettings.detailPageGradient.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
@@ -1789,6 +1790,21 @@ fun SettingsScreen(
                     onClick = { AppSettings.setFullBleedDetailArtwork(!fullBleedDetailArtwork) },
                 )
             }
+            val detailPageGradientTitle = stringResource(R.string.detail_page_gradient)
+            row(detailPageGradientTitle, "gradient", "album", "playlist", "tint", "background", "light") {
+                SettingsRow(
+                    icon = SfIcons.Gradient,
+                    title = detailPageGradientTitle,
+                    subtitle = stringResource(R.string.detail_page_gradient_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = detailPageGradient,
+                            onCheckedChange = AppSettings::setDetailPageGradient,
+                        )
+                    },
+                    onClick = { AppSettings.setDetailPageGradient(!detailPageGradient) },
+                )
+            }
             val animatedCoverArtTitle = stringResource(R.string.animated_cover_art)
             // Carries the keywords of the rows that only appear once it is on,
             // so searching "spotify" with animated covers switched off turns up
@@ -2550,7 +2566,7 @@ fun SettingsScreen(
             }
             var showWhatsNewInVersion by remember { mutableStateOf(false) }
             val whatsNewTitle = stringResource(R.string.whats_new_in_version)
-            row(whatsNewTitle, "what's new", "changelog", "features", "version", "notes", "2.0.6", "2.0.5") {
+            row(whatsNewTitle, "what's new", "changelog", "features", "version", "notes", "2.0.7", "2.0.6") {
                 val chevronAngle by animateFloatAsState(if (showWhatsNewInVersion) 90f else 0f, label = "whatsNewChevron")
                 SettingsRow(
                     icon = SfIcons.AutoAwesome,
@@ -2568,7 +2584,7 @@ fun SettingsScreen(
                 )
                 AnimatedVisibility(visible = showWhatsNewInVersion) {
                     Text(
-                        text = stringResource(R.string.whats_new_v206_body),
+                        text = stringResource(R.string.whats_new_v207_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

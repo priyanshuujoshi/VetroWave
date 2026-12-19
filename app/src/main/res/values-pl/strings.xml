@@ -1661,4 +1661,7 @@
     <string name="whats_new_in_version">What’s new in this version</string>
     <string name="whats_new_in_version_subtitle">v%1$s changelog and highlights</string>
     <string name="whats_new_v203_body">• Lifted lens-refracting Liquid Glass nav bar &amp; Frosted/Clear/Solid styles\n• Expanded Appearance with Classic/Liquid toggle, Neutral &amp; Colored themes, and 4:3 cover art\n• Heart like icons across player, queue, and notifications\n• Offline 2-way Wi-Fi transfer: app-to-app LAN discovery &amp; QR browser share with File Manager shortcut\n• Cross-device VetroWave Connect handoff, ReplayGain normalization, Smart Playlists, custom EQ presets &amp; local tag/lyrics cleanup\n• Improved Karaoke timing &amp; multi-thread inference for mid/upper-mid chipsets</string>
+
+    <string name="detail_page_gradient">Album &amp; playlist background gradient</string>
+    <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
 </resources>

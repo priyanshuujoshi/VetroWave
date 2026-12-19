@@ -387,6 +387,7 @@ fun DetailScreen(
         rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
     }
     val isArtist = page.type == BrowseType.ARTIST
+    val detailPageGradient by AppSettings.detailPageGradient.collectAsStateWithLifecycle()
     val disableArtistVideo by AppSettings.disableArtistVideo.collectAsStateWithLifecycle()
     // Whether the top release card's album is already saved isn't on the shelf
     // item; it is read off the album once, as soon as the card is known.
@@ -437,8 +438,12 @@ fun DetailScreen(
         }
     }
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
-        keyColors = if (disableArtistVideo) appleArt?.stillKeyColors else appleArt?.keyColors(),
+        imageUrl = if (isArtist || detailPageGradient) (appleArt?.heroUrl ?: page.thumbnailUrl) else null,
+        keyColors = if (isArtist) {
+            if (disableArtistVideo) appleArt?.stillKeyColors else appleArt?.keyColors()
+        } else {
+            null
+        },
     )
 
     // Narrowing the running order in place — the release equivalent of the

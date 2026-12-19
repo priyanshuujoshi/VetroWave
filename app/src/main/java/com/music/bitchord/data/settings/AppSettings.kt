@@ -751,6 +751,13 @@ object AppSettings {
      */
     val fullBleedDetailArtwork = MutableStateFlow(false)
 
+    /**
+     * Tints album and playlist detail pages (including top/bottom fades) with
+     * colors sampled from the cover art. On by default; turning it off leaves
+     * album and playlist pages on the active app theme surface.
+     */
+    val detailPageGradient = MutableStateFlow(true)
+
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
 
@@ -1373,6 +1380,7 @@ object AppSettings {
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         portraitCoverArt.value = prefs.getBoolean(KEY_PORTRAIT_COVER_ART, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
+        detailPageGradient.value = prefs.getBoolean(KEY_DETAIL_PAGE_GRADIENT, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
         // The old legacy mesh switch answers until a theme has been picked.
         playerTheme.value = runCatching {
@@ -2258,6 +2266,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value).apply()
     }
 
+    fun setDetailPageGradient(value: Boolean) {
+        detailPageGradient.value = value
+        prefs.edit().putBoolean(KEY_DETAIL_PAGE_GRADIENT, value).apply()
+    }
+
     fun setShowTotalDuration(value: Boolean) {
         showTotalDuration.value = value
         prefs.edit().putBoolean(KEY_SHOW_TOTAL_DURATION, value).apply()
@@ -2969,6 +2982,7 @@ object AppSettings {
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_PORTRAIT_COVER_ART = "portrait_cover_art"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
+    private const val KEY_DETAIL_PAGE_GRADIENT = "detail_page_gradient"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_SEEKBAR_STYLE = "seekbar_style"

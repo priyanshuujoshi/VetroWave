@@ -2635,13 +2635,24 @@ private fun BitChordApp(
     // colour while the page beneath them has moved on.
     val appleArtVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
     val disableArtistVideo by AppSettings.disableArtistVideo.collectAsStateWithLifecycle()
+    val detailPageGradient by AppSettings.detailPageGradient.collectAsStateWithLifecycle()
     val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion) {
         topDetail?.takeIf { it.type == BrowseType.ARTIST }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
     val detailPalette = rememberArtworkPalette(
-        imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
-        keyColors = if (disableArtistVideo) detailApple?.stillKeyColors else detailApple?.keyColors(),
+        imageUrl = topDetail?.let { current ->
+            if (current.type == BrowseType.ARTIST || detailPageGradient) {
+                detailApple?.heroUrl ?: current.thumbnailUrl
+            } else {
+                null
+            }
+        },
+        keyColors = if (topDetail?.type == BrowseType.ARTIST) {
+            if (disableArtistVideo) detailApple?.stillKeyColors else detailApple?.keyColors()
+        } else {
+            null
+        },
     )
 
     // One set of numbers for the cards, the page, the stories and the shared
