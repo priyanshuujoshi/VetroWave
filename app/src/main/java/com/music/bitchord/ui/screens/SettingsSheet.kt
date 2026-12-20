@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.voice.assistant.VioSettingsSection
+import com.music.bitchord.voice.assistant.WakeWord
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.wear.WatchInstaller
@@ -245,6 +247,10 @@ fun SettingsScreen(
     onConfirmBitPerfect: (BitPerfectMode) -> Unit,
     /** Asks before a DAC with no settable volume may play at full scale. */
     onConfirmFixedVolume: () -> Unit,
+    onRequestVioMicPermission: () -> Unit = {},
+    onVioSettingsChanged: () -> Unit = {},
+    onPreviewVioWakeAck: (WakeWord) -> Unit = {},
+    onPreviewVioVoice: () -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     /**
@@ -2609,6 +2615,19 @@ fun SettingsScreen(
             }
         }
 
+        if (shows(SettingsCategory.VIO_BETA) && search.matches(
+                stringResource(R.string.vio_beta),
+                "vio", "voice", "assistant", "beta", "whisper", "groq", "hindi", "language", "wake", "hands free", "continuous", "siri"
+            )
+        ) {
+            VioSettingsSection(
+                onRequestMicPermission = onRequestVioMicPermission,
+                onSettingsMutated = onVioSettingsChanged,
+                onPreviewWakeWordAck = onPreviewVioWakeAck,
+                onPreviewVoice = onPreviewVioVoice,
+            )
+        }
+
         // Read after every group above has had its turn at the query, which is
         // what makes this an accurate "nothing here" rather than a guess.
         if (searching && !search.anyMatch) {
@@ -3643,6 +3662,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     NETWORK(R.string.network),
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
+    VIO_BETA(R.string.vio_beta),
     UPDATES(R.string.updates),
     LANGUAGE(R.string.language),
     ;
@@ -3659,6 +3679,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             NETWORK -> SfIcons.Dns
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
+            VIO_BETA -> Icons.Rounded.AutoAwesome
             UPDATES -> SfIcons.Download
             LANGUAGE -> SfIcons.Language
         }

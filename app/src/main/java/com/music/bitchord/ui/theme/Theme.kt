@@ -394,7 +394,7 @@ val VETRO_THEME_SPECS: List<VetroThemeSpec> = listOf(
         accentLight = Color(0xFF111827),
         secondaryGlow = Color(0xFF64748B),
         tertiaryGlow = Color(0xFF1F2937),
-        lightBackground = Color(0xFFF5F5F5),
+        lightBackground = Color.White,
         darkBackground = Color(0xFF121214),
         hasAura = false,
     ),
@@ -591,15 +591,15 @@ fun resolveVetroThemeSpec(
     return base
 }
 
-val LocalVetroThemeSpec = staticCompositionLocalOf { VETRO_THEME_SPECS.first() }
-val LocalVetroGlassStyle = staticCompositionLocalOf { GlassStyle.FROSTED }
+val LocalVetroThemeSpec = staticCompositionLocalOf { VetroThemePreset.NORMAL_DARK.spec() }
+val LocalVetroGlassStyle = staticCompositionLocalOf { GlassStyle.CLEAR }
 
 @Composable
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
-    preset: VetroThemePreset = VetroThemePreset.EMBER_SPECTRUM,
-    glassStyle: GlassStyle = GlassStyle.FROSTED,
+    preset: VetroThemePreset = VetroThemePreset.NORMAL_DARK,
+    glassStyle: GlassStyle = GlassStyle.CLEAR,
     customIsDark: Boolean = true,
     customPrimaryArgb: Long = 0xFFF97316L,
     customSecondaryArgb: Long = 0xFF4F46E5L,

@@ -139,6 +139,95 @@ target_link_options(bitchord_usb PRIVATE
 set_property(TARGET bitchord_usb APPEND PROPERTY LINK_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/bitperfect/exports.map")
 
+# Multilingual on-device Whisper speech recognition for Vio (Beta).
+# Built from upstream ggml-org/whisper.cpp (MIT License) with zero bundled models:
+# users optionally download Base (~142 MB), Compact Turbo Q5 (~574 MB), or Turbo (~1.62 GB).
+set(VIO_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
+set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(whispercpp
+    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz)
+FetchContent_MakeAvailable(whispercpp)
+
+add_library(vio_whisper SHARED vio/vio_whisper_jni.cpp)
+target_include_directories(vio_whisper PRIVATE
+    ${whispercpp_SOURCE_DIR}/include
+    ${whispercpp_SOURCE_DIR}/ggml/include)
+target_compile_options(vio_whisper PRIVATE -O3 -fvisibility=hidden)
+target_link_libraries(vio_whisper PRIVATE whisper ${log-lib})
+target_link_options(vio_whisper PRIVATE "-Wl,-z,max-page-size=16384")
+set(BUILD_SHARED_LIBS ${VIO_SAVED_BUILD_SHARED_LIBS})
+
+# Real eSpeak-NG 1.52.0 native phonemizer for Piper VITS voices across all 63+ languages (GPL-3.0).
+FetchContent_Declare(espeakng
+    URL https://github.com/espeak-ng/espeak-ng/archive/refs/tags/1.52.0.tar.gz)
+FetchContent_Populate(espeakng)
+
+add_library(vio_ucd STATIC
+    ${espeakng_SOURCE_DIR}/src/ucd-tools/src/case.c
+    ${espeakng_SOURCE_DIR}/src/ucd-tools/src/categories.c
+    ${espeakng_SOURCE_DIR}/src/ucd-tools/src/ctype.c
+    ${espeakng_SOURCE_DIR}/src/ucd-tools/src/proplist.c
+    ${espeakng_SOURCE_DIR}/src/ucd-tools/src/scripts.c
+    ${espeakng_SOURCE_DIR}/src/ucd-tools/src/tostring.c)
+set_target_properties(vio_ucd PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(vio_ucd PUBLIC ${espeakng_SOURCE_DIR}/src/ucd-tools/src/include)
+target_compile_options(vio_ucd PRIVATE -O3 -fvisibility=hidden -w)
+
+add_library(vio_espeak STATIC
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/common.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/mnemonics.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/error.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/ieee80.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/compiledata.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/compiledict.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/dictionary.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/encoding.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/intonation.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/langopts.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/numbers.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/phoneme.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/phonemelist.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/readclause.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/setlengths.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/soundicon.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/spect.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/ssml.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/synthdata.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/synthesize.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/tr_languages.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/translate.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/translateword.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/voices.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/wavegen.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/speech.c
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng/espeak_api.c)
+set_target_properties(vio_espeak PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(vio_espeak PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/vio/espeak_config
+    ${espeakng_SOURCE_DIR}/src/include
+    ${espeakng_SOURCE_DIR}/src/include/compat
+    ${espeakng_SOURCE_DIR}/src/libespeak-ng)
+target_compile_definitions(vio_espeak PRIVATE
+    LIBESPEAK_NG_EXPORT=1
+    PATH_ESPEAK_DATA="/data/local/tmp/espeak-ng-data")
+target_compile_options(vio_espeak PRIVATE -O3 -fvisibility=hidden -fno-exceptions -fwrapv -w)
+target_link_libraries(vio_espeak PRIVATE vio_ucd m)
+
+add_library(vio_piper SHARED vio/vio_piper_jni.cpp)
+target_include_directories(vio_piper PRIVATE ${espeakng_SOURCE_DIR}/src/include)
+target_compile_options(vio_piper PRIVATE -O3 -fvisibility=hidden)
+target_link_libraries(vio_piper PRIVATE vio_espeak ${log-lib})
+target_link_options(vio_piper PRIVATE "-Wl,-z,max-page-size=16384")
+
 # Host/emulator native tests are opt-in so ordinary app builds do not grow a
 # second test executable. The policy header has no libusb dependency.
 option(BCHORD_BUILD_NATIVE_TESTS "Build BitChord native regression tests" OFF)

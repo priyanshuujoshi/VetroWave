@@ -1732,4 +1732,5 @@
     <string name="smart_most_played_month">Most Played This Month</string>
     <string name="smart_forgotten_favorites">Forgotten Favorites</string>
     <string name="smart_heavy_rotation">Heavy Rotation</string>
+    <string name="vio_beta">Vio (Beta)</string>
 </resources>

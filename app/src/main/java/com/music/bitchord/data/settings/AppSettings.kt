@@ -504,9 +504,9 @@ object AppSettings {
     val karaokeProgress = MutableStateFlow(0f)
     /** Explicit "Studio Quality (Slower)" 4-stem toggle; off = fast Instant 2-stem MDX-Net default. */
     val karaokeStudioQuality = MutableStateFlow(false)
-    val themeMode = MutableStateFlow(ThemeMode.DARK)
-    val vetroThemePreset = MutableStateFlow(VetroThemePreset.EMBER_SPECTRUM)
-    val glassStyle = MutableStateFlow(GlassStyle.FROSTED)
+    val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val vetroThemePreset = MutableStateFlow(VetroThemePreset.NORMAL_DARK)
+    val glassStyle = MutableStateFlow(GlassStyle.CLEAR)
     val glassAnimationStyle = MutableStateFlow(GlassAnimationStyle.LIQUID)
     val followAlbumArt = MutableStateFlow(false)
     val customThemeIsDark = MutableStateFlow(true)
@@ -1288,14 +1288,14 @@ object AppSettings {
             other = prefs.getFloat(KEY_KARAOKE_OTHER, 1f).coerceIn(0f, 1f),
         )
         themeMode.value = runCatching {
-            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
-        }.getOrDefault(ThemeMode.DARK)
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "SYSTEM")
+        }.getOrDefault(ThemeMode.SYSTEM)
         vetroThemePreset.value = runCatching {
             VetroThemePreset.valueOf(prefs.getString(KEY_VETRO_THEME_PRESET, null).orEmpty())
-        }.getOrDefault(VetroThemePreset.EMBER_SPECTRUM)
+        }.getOrDefault(VetroThemePreset.NORMAL_DARK)
         glassStyle.value = runCatching {
             GlassStyle.valueOf(prefs.getString(KEY_GLASS_STYLE, null).orEmpty())
-        }.getOrDefault(GlassStyle.FROSTED)
+        }.getOrDefault(GlassStyle.CLEAR)
         glassAnimationStyle.value = runCatching {
             GlassAnimationStyle.valueOf(prefs.getString(KEY_GLASS_ANIMATION_STYLE, null).orEmpty())
         }.getOrDefault(GlassAnimationStyle.LIQUID)

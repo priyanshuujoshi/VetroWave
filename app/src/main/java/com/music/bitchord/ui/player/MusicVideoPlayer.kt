@@ -36,6 +36,7 @@ import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnerTubeXResolver
+import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
@@ -235,7 +236,7 @@ object MusicVideoEngine {
             // googlevideo turned this client's URL away: the next client in
             // InnerTubeX's catalog gets a turn, as the audio's probe does.
             val profile = loadedProfile
-            if (profile != null && isRefusal(error)) {
+            if (profile != null && profile != NEWPIPE_PROFILE && isRefusal(error)) {
                 val skip = refused.getOrPut(id) { HashSet() }
                 if (skip.add(profile) && skip.size <= MAX_REFUSED_CLIENTS) {
                     TrackLog.w(TAG, "video: $profile refused; asking the next client", about = id)
@@ -243,10 +244,20 @@ object MusicVideoEngine {
                     load(id)
                     return
                 }
+                if (skip.add(NEWPIPE_PROFILE)) {
+                    TrackLog.w(TAG, "video: trying NewPipe fallback after InnerTubeX refusal", about = id)
+                    load(id)
+                    return
+                }
             }
             // Above 1080p YouTube serves VP9 and AV1, which not every phone
             // decodes: one more try on the H.264 ladder before giving up.
             if (loadedCap > AUTO_HEIGHT && stepDown.add(id)) {
+                load(id)
+                return
+            }
+            if (profile != NEWPIPE_PROFILE && refused.getOrPut(id) { HashSet() }.add(NEWPIPE_PROFILE)) {
+                TrackLog.w(TAG, "video: falling back to NewPipe after decoder/network error", about = id)
                 load(id)
                 return
             }
@@ -379,27 +390,59 @@ object MusicVideoEngine {
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
             .any { it.responseCode in REFUSAL_CODES }
 
+    fun clearVerdict(videoId: String) {
+        noPicture.remove(videoId)
+        refused.remove(videoId)
+        streams.remove(videoId)
+        if (loadedId == videoId) loadedId = null
+        refresh()
+    }
+
     /**
-     * [videoId]'s picture, asked plainly and then — when that found nothing —
-     * as age-restricted, which InnerTubeX needs told: see
-     * [InnerTubeXResolver.extractVideo]. A video that needed it is asked that
-     * way from the start next time.
+     * [videoId]'s picture, asked plainly, then age-restricted, and finally via
+     * NewPipeExtractor fallback whenever InnerTubeX refuses or yields no video stream.
      */
     private suspend fun resolve(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
         val skip = refused[videoId].orEmpty().toSet()
-        if (videoId !in ageGated) {
-            val plain = try {
-                withContext(Dispatchers.IO) { InnerTubeXResolver.extractVideo(videoId, cap, skip) }
-            } catch (e: StreamResolveException) {
-                if (e.reason !in ESCALATED_REASONS) throw e
+        if (NEWPIPE_PROFILE !in skip) {
+            val innerResult = try {
+                if (videoId !in ageGated) {
+                    val plain = try {
+                        withContext(Dispatchers.IO) { InnerTubeXResolver.extractVideo(videoId, cap, skip) }
+                    } catch (e: StreamResolveException) {
+                        if (e.reason !in ESCALATED_REASONS) null else null
+                    }
+                    if (plain != null) return plain
+                    TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        InnerTubeXResolver.extractVideo(videoId, cap, skip, ageRestricted = true)
+                    }?.also { ageGated += videoId }
+                } catch (_: StreamResolveException) {
+                    null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
                 null
             }
-            if (plain != null) return plain
-            TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
+            if (innerResult != null) return innerResult
         }
-        return withContext(Dispatchers.IO) {
-            InnerTubeXResolver.extractVideo(videoId, cap, skip, ageRestricted = true)
-        }?.also { ageGated += videoId }
+
+        // Reliable NewPipeExtractor fallback (same resilience as DesktopVideoEngine)
+        TrackLog.d(TAG, "video: resolving via NewPipe fallback", about = videoId)
+        val fb = StreamResolver.resolveVideoFallback(videoId, cap) ?: return null
+        return InnerTubeXResolver.VideoStream(
+            videoId = videoId,
+            url = fb.url,
+            width = fb.width,
+            height = fb.height,
+            mimeType = "video/mp4",
+            headers = emptyMap(),
+            heights = fb.heights,
+            profileId = NEWPIPE_PROFILE,
+        )
     }
 
     private fun load(videoId: String) {
@@ -552,6 +595,7 @@ object MusicVideoEngine {
 
     /** How many refused clients a picture is worth before it's given up — the audio's three. */
     private const val MAX_REFUSED_CLIENTS = 3
+    private const val NEWPIPE_PROFILE = "newpipe_fallback"
 
     /**
      * What the plain ask fails with when the age gate is why: InnerTubeX names

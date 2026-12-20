@@ -1,0 +1,907 @@
+package com.music.bitchord.voice.assistant
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class ResolvedAssistantResult(
+    val intent: AssistantIntent,
+    val customReply: String? = null,
+)
+
+/**
+ * Deterministic local parser for music & utility commands first; falls back to WacOS-style
+ * conversational AI (Groq / Gemini / OpenAI) with live context, multi-turn memory, and
+ * `@command` + natural spoken replies across all languages.
+ */
+object IntentResolver {
+    private val json = Json { ignoreUnknownKeys = true }
+    @Volatile
+    private var groqChatCooldownUntilMs: Long = 0L
+
+    private val realPlayWords = setOf(
+        "play", "plays", "played", "playing", "player", "players", "playlist", "playlists",
+        "playback", "playful", "playfully", "playground", "playgrounds", "playhouse",
+        "playmate", "playmates", "playoff", "playoffs", "playroom", "playsuit",
+        "plaything", "playthings", "playtime", "playwright", "playwrights",
+    )
+
+    private fun normalizeMergedWhisperWords(input: String): String {
+        val exactCompounds = mapOf(
+            "playsomething" to "play something",
+            "playsong" to "play song",
+            "playsongs" to "play songs",
+            "playmusic" to "play music",
+            "playliked" to "play liked",
+            "skipsong" to "skip song",
+            "skipthis" to "skip this",
+            "nextsong" to "next song",
+            "pausemusic" to "pause music",
+            "pausesong" to "pause song",
+            "stopmusic" to "stop music",
+            "resumemusic" to "resume music",
+            "likesong" to "like song",
+        )
+        return input.split(Regex("\\s+")).joinToString(" ") { tok ->
+            val low = tok.lowercase()
+            exactCompounds[low] ?: when {
+                low.startsWith("play") && low.length >= 8 && low !in realPlayWords && tok.drop(4).all { it.isLetter() } ->
+                    "play " + tok.drop(4)
+                else -> tok
+            }
+        }
+    }
+
+    private val barePlayLeadWords = setOf(
+        "play", "pray", "pay", "ple", "pla", "plai", "paly", "playa", "प्ले",
+        "bajao", "chalao", "sunao", "lagao", "बजाओ", "चलाओ", "सुनाओ",
+        "toca", "reproduce", "pon", "joue", "mets",
+    )
+
+    fun isBarePlayLeadCommand(rawTranscript: String, wakeWord: WakeWord): Boolean {
+        val cleaned = normalizeMergedWhisperWords(
+            WakeWordMatcher.stripWakeGreeting(rawTranscript, wakeWord)
+                .trim()
+                .trimEnd('.', '!', '?'),
+        ).lowercase()
+        return cleaned in barePlayLeadWords
+    }
+
+    fun startsWithPlayLead(text: String): Boolean {
+        val first = text.trim().split(Regex("\\s+")).firstOrNull()?.lowercase().orEmpty()
+        return first in barePlayLeadWords
+    }
+
+    fun parseLocal(rawTranscript: String, wakeWord: WakeWord): AssistantIntent {
+        val cmd = parseCommandOnly(rawTranscript, wakeWord)
+        if (cmd != AssistantIntent.Unknown) return cmd
+        return parseOfflineChatFallback(rawTranscript, wakeWord)
+    }
+
+    fun parseCommandOnly(rawTranscript: String, wakeWord: WakeWord): AssistantIntent {
+        val cleaned = normalizeMergedWhisperWords(
+            WakeWordMatcher.stripWakeGreeting(rawTranscript, wakeWord)
+                .trim()
+                .trimEnd('.', '!', '?'),
+        )
+        if (cleaned.isEmpty()) return AssistantIntent.Unknown
+        val lower = cleaned.lowercase()
+
+        when {
+            Regex("^(?:please\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:pause|stop)(?:\\s+(?:the|this))?(?:\\s+(?:song|track|music|playback|playing))?$").matches(lower) ||
+                lower in setOf("pausa", "detener", "pare", "ruko", "roko", "band karo", "gaana roko", "gana roko", "रुको", "रोको", "बंद करो", "गाना रोको", "गाना बंद करो") ->
+                return AssistantIntent.Pause
+            Regex("^(?:please\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:play|resume|continue)(?:\\s+(?:the|this))?(?:\\s+(?:song|track|music|playback))?$").matches(lower) ||
+                lower in setOf("continua", "continúe", "chalu karo", "चलाओ", "शुरू करो") ->
+                return AssistantIntent.Resume
+            Regex("^(?:please\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:(?:play|go\\s+to|move\\s+to|change\\s+to)\\s+(?:the\\s+)?)?(?:skip|next)(?:\\s+(?:this|the|to\\s+(?:the\\s+)?next))?(?:\\s+(?:song|track|one|music))?(?:\\s+please)?$").matches(lower) ||
+                lower in setOf("play next", "play the next", "play next song", "play the next song", "play next track", "change song", "change this song", "siguiente", "proxima", "próxima", "suivant", "agla", "agla gana", "agla gaana", "next karo", "skip karo", "gaana change karo", "अगला", "अगला गाना", "गाना बदलो", "स्किप करो", "नेक्स्ट") ->
+                return AssistantIntent.NextTrack
+            Regex("^(?:please\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:(?:play|go\\s+to)\\s+(?:the\\s+)?)?(?:previous|prev|back|go\\s+back|last)(?:\\s+(?:this|the|to\\s+(?:the\\s+)?previous))?(?:\\s+(?:song|track|one))?(?:\\s+please)?$").matches(lower) ||
+                lower in setOf("play previous", "play previous song", "play the previous song", "last song", "previous one", "anterior", "precedent", "précédent", "pichla", "pichla gana", "pichla gaana", "पिछला", "पिछला गाना") ->
+                return AssistantIntent.PreviousTrack
+            Regex("^(?:please\\s+)?(?:like|love|favorite|favourite|save)(?:\\s+(?:this|the|current))?(?:\\s+(?:song|track|music))?(?:\\s+to\\s+favorites)?$").matches(lower) ||
+                lower in setOf("add to favorites", "add to liked", "like karo", "लाइक करो", "पसंद करो", "सेव करो") ->
+                return AssistantIntent.LikeCurrent
+            lower.contains("open lyrics") || lower.contains("show lyrics") || lower.contains("show me the lyrics") || lower == "lyrics" ->
+                return AssistantIntent.OpenLyrics
+            lower == "shuffle" || lower == "shuffle on" || lower == "turn on shuffle" || lower == "enable shuffle" ->
+                return AssistantIntent.ToggleShuffle(true)
+            lower == "shuffle off" || lower == "turn off shuffle" || lower == "disable shuffle" ->
+                return AssistantIntent.ToggleShuffle(false)
+            lower == "karaoke" || lower == "karaoke on" || lower == "turn on karaoke" || lower == "enable karaoke" ->
+                return AssistantIntent.ToggleKaraoke(true)
+            lower == "karaoke off" || lower == "turn off karaoke" || lower == "disable karaoke" ->
+                return AssistantIntent.ToggleKaraoke(false)
+            lower.contains("what time") || lower.contains("what's the time") || lower.contains("whats the time") ||
+                lower == "time" || lower.contains("current time") || lower.contains("kitne baje") || lower.contains("samay kya") ||
+                lower.contains("कितने बजे") || lower.contains("समय क्या") ||
+                lower.contains("que hora") || lower.contains("quelle heure") ->
+                return AssistantIntent.CurrentTime
+            lower.contains("what's the date") || lower.contains("whats the date") || lower.contains("today's date") ||
+                lower.contains("what day is it") || lower.contains("आज की तारीख") ->
+                return AssistantIntent.CurrentDate
+            lower.contains("weather") || lower.contains("temperature") || lower.contains("forecast") ||
+                lower.contains("mausam") || lower.contains("मौसम") || lower.contains("तापमान") -> {
+                val locMatch = Regex("(?:in|at|for|में|का)\\s+([a-zA-Z\\p{L}\\s]{2,30})$", RegexOption.IGNORE_CASE).find(cleaned)
+                val loc = locMatch?.groupValues?.get(1)?.trim()
+                    ?.takeIf { it.lowercase() !in setOf("today", "now", "right now", "outside", "आज") }
+                return AssistantIntent.WeatherQuery(loc)
+            }
+            lower.contains("what song") || lower.contains("what is playing") || lower.contains("what's playing") ||
+                lower.contains("कौन सा गाना") ->
+                return AssistantIntent.WhatIsPlaying
+            Regex("^(?:please\\s+|can\\s+you\\s+)?(?:play|put\\s+on)\\s+(?:something|anything|some\\s+music|music|songs|something\\s+nice|something\\s+good|a\\s+song)$").matches(lower) ->
+                return AssistantIntent.PlayQuery("trending songs", "song")
+            Regex("^(?:please\\s+|zara\\s+)?(?:kuch|koi)\\s+(?:achha\\s+|accha\\s+)?(?:gaana\\s+|gana\\s+)?(?:bajao|chalao|play\\s+karo|sunao)$").matches(lower) ||
+                lower in setOf("कुछ बजाओ", "कुछ अच्छा बजाओ", "कोई अच्छा गाना बजाओ") ->
+                return AssistantIntent.PlayQuery("trending Hindi songs", "song")
+            Regex("^(?:mere\\s+liye\\s+|मेरे\\s+लिए\\s+)?(?:koi\\s+|ek\\s+|achha\\s+|कोई\\s+|एक\\s+|अच्छा\\s+)?(?:gaana|gana|song|गाना)\\s*(?:play\\s+karogi|play\\s+karoge|play\\s+kar\\s+do|play\\s+karo|bajao|baja\\s+do|chalao|chala\\s+do|sunao|suna\\s+do|lagao|laga\\s+do|प्ले\\s+करोगी|प्ले\\s+करोगे|प्ले\\s+करो|प्ले\\s+कर\\s+दो|बजाओ|बजा\\s+दो|चलाओ|चला\\s+दो|सुनाओ|सुना\\s+दो|लगाओ)?$").matches(lower) ->
+                return AssistantIntent.PlayQuery("trending Hindi songs", "song")
+            Regex("^(?:please\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:play|put\\s+on|listen\\s+to|bajao|chalao|toca|reproduce|joue|बजाओ|चलाओ)?\\s*(?:my\\s+|mere\\s+|मेरे\\s+)?(?:liked\\s+songs|liked\\s+music|liked\\s+tracks|favorite\\s+songs|favorites|favourites|pasandida\\s+gane|पसंदीदा\\s+गाने)\\s*(?:बजाओ|चलाओ)?$").matches(lower) ->
+                return AssistantIntent.PlayLikedSongs
+        }
+
+        Regex("(?:skip|forward|seek)\\s+(?:ahead\\s+)?(\\d+)\\s*(?:s|sec|seconds?)").find(lower)?.let { m ->
+            return AssistantIntent.SeekRelativeSeconds(m.groupValues[1].toIntOrNull() ?: 15)
+        }
+        Regex("(?:rewind|back)\\s+(\\d+)\\s*(?:s|sec|seconds?)").find(lower)?.let { m ->
+            return AssistantIntent.SeekRelativeSeconds(-(m.groupValues[1].toIntOrNull() ?: 15))
+        }
+        Regex("(?:set\\s+)?volume\\s+(?:to\\s+)?(\\d{1,3})\\s*%?").find(lower)?.let { m ->
+            return AssistantIntent.SetVolumePercent((m.groupValues[1].toIntOrNull() ?: 50).coerceIn(0, 100))
+        }
+        if (lower == "mute" || lower == "volume zero") return AssistantIntent.SetVolumePercent(0)
+        if (lower == "volume up" || lower == "louder") return AssistantIntent.SetVolumePercent(85)
+        if (lower == "volume down" || lower == "quieter") return AssistantIntent.SetVolumePercent(35)
+
+        // Repeat / Loop commands
+        when {
+            lower in setOf("repeat off", "turn off repeat", "disable repeat", "stop repeat", "stop looping", "loop off") ->
+                return AssistantIntent.SetRepeatMode("off")
+            lower in setOf("repeat one", "repeat this song", "repeat song", "loop this song", "loop song", "loop on", "repeat on", "enable repeat", "turn on repeat") ->
+                return AssistantIntent.SetRepeatMode("one")
+            lower in setOf("repeat all", "repeat queue", "repeat playlist", "loop playlist", "loop all") ->
+                return AssistantIntent.SetRepeatMode("all")
+        }
+
+        // Sleep timer commands
+        if (lower in setOf("cancel sleep timer", "turn off sleep timer", "stop sleep timer", "disable sleep timer", "sleep timer off", "sleep timer band karo", "स्लीप टाइमर बंद करो")) {
+            return AssistantIntent.CancelSleepTimer
+        }
+        if (lower in setOf("stop after this song", "sleep after this song", "pause after this song", "stop after current track")) {
+            return AssistantIntent.SetSleepTimerAfterTrack
+        }
+        Regex("(?:sleep\\s+timer|stop\\s+(?:music\\s+)?(?:in|after))\\s+(?:for\\s+|in\\s+)?(\\d{1,3})\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|घंटे|मिनट)?").find(lower)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull() ?: 30
+            val unit = m.groupValues[2]
+            val mins = if (unit.startsWith("h") || unit == "घंटे") num * 60 else num
+            return AssistantIntent.SetSleepTimerMinutes(mins.coerceIn(1, 720))
+        }
+        Regex("(\\d{1,3})\\s*(?:min|mins|minute|minutes|मिनट)\\s+(?:ka\\s+|का\\s+)?sleep\\s+timer").find(lower)?.let { m ->
+            val mins = (m.groupValues[1].toIntOrNull() ?: 30).coerceIn(1, 720)
+            return AssistantIntent.SetSleepTimerMinutes(mins)
+        }
+
+        // Download current song
+        if (lower in setOf("download this song", "download song", "download this track", "save this song offline", "download current song", "is gaane ko download karo", "गाना डाउनलोड करो", "डाउनलोड करो")) {
+            return AssistantIntent.DownloadCurrent
+        }
+
+        // Add current song to playlist
+        Regex("^(?:please\\s+)?add\\s+(?:this\\s+|the\\s+current\\s+)?(?:(?:song|track)\\s+)?to\\s+(?:my\\s+)?(?:playlist\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(cleaned)?.let { m ->
+            val pl = m.groupValues[1].replace(Regex("\\s+playlist$", RegexOption.IGNORE_CASE), "").trim()
+            if (pl.isNotEmpty() && !pl.equals("favorites", ignoreCase = true) && !pl.equals("liked songs", ignoreCase = true)) {
+                return AssistantIntent.AddToPlaylist(pl)
+            }
+        }
+        Regex("^(?:is\\s+gaane\\s+ko\\s+|इस\\s+गाने\\s+को\\s+)?(.+?)\\s+(?:playlist\\s+)?(?:mein|में)\\s+(?:add|daal)\\s+(?:karo|do|करो|दो)$", RegexOption.IGNORE_CASE).find(cleaned)?.let { m ->
+            val pl = m.groupValues[1].replace(Regex("\\s+playlist$", RegexOption.IGNORE_CASE), "").trim()
+            if (pl.isNotEmpty()) return AssistantIntent.AddToPlaylist(pl)
+        }
+
+        // Explicit artist playback: `"play songs by Osho Jain"`, `"Osho Jain ke gane bajao"`, `"play artist ..."`
+        val artistByMatch = Regex(
+            "^(?:please\\s+|zara\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:play\\s+|put\\s+on\\s+|listen\\s+to\\s+|bajao\\s+|chalao\\s+|प्ले\\s+)?(?:(?:all|some|top|best)\\s+)?(?:songs|tracks|music|hits|gane|gaane|गाने)\\s+(?:by|of|from)\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(cleaned)
+        if (artistByMatch != null) {
+            val target = artistByMatch.groupValues[1].trim()
+            if (target.isNotEmpty()) return AssistantIntent.PlayQuery(target, "artist")
+        }
+        val artistPrefixMatch = Regex(
+            "^(?:please\\s+|can\\s+you\\s+)?(?:play|put\\s+on|listen\\s+to|bajao|chalao|प्ले)\\s+artist\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(cleaned)
+        if (artistPrefixMatch != null) {
+            val target = artistPrefixMatch.groupValues[1].trim()
+            if (target.isNotEmpty()) return AssistantIntent.PlayQuery(target, "artist")
+        }
+        val hindiArtistMatch = Regex(
+            "^(.+?)\\s+(?:ke|ka|ki|के|का|की)\\s+(?:songs|tracks|gane|gaane|hits|गाने|गीत)(?:\\s+(?:play\\s+karo|play\\s+kar\\s+do|bajao|chalao|sunao|baja\\s+do|chala\\s+do|बजाओ|चलाओ|सुनाओ|बजा\\s+दो|चला\\s+दो))?$",
+            RegexOption.IGNORE_CASE,
+        ).find(cleaned)
+        if (hindiArtistMatch != null) {
+            val target = hindiArtistMatch.groupValues[1]
+                .replace(Regex("^(?:play|bajao|chalao|प्ले)\\s+", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (target.isNotEmpty() && !target.equals("my", ignoreCase = true) && !target.equals("liked", ignoreCase = true)) {
+                return AssistantIntent.PlayQuery(target, "artist")
+            }
+        }
+
+        // Explicit playlist prefix: `"play playlist Late Night Vibes"` or `"play my Chill playlist"`
+        val playlistPrefixMatch = Regex(
+            "^(?:please\\s+|zara\\s+|can\\s+you\\s+)?(?:play|put\\s+on|listen\\s+to|open|start|bajao|chalao|प्ले|चलाओ)\\s+(?:a\\s+|an\\s+|the\\s+|some\\s+|my\\s+)?playlist\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(cleaned)
+        if (playlistPrefixMatch != null) {
+            val target = playlistPrefixMatch.groupValues[1].trim()
+            if (target.isNotEmpty()) return AssistantIntent.PlayQuery(target, "playlist")
+        }
+
+        val playMatch = Regex(
+            "^(?:please\\s+|zara\\s+|ek\\s+baar\\s+|can\\s+you\\s+|could\\s+you\\s+|i\\s+want\\s+to\\s+|प्लीज\\s+|ज़रा\\s+)?(?:play\\s+kar\\s+do|play\\s+karo|play|pray|pay|ple|pla|plai|paly|playa|put\\s+on|listen\\s+to|queue|bajao|chalao|sunao|lagao|toca|reproduce|pon|escuchar|joue|mets|شغل|شغّل|ابدأ|ابدا|چلاؤ|بجاؤ|سناؤ|چلائیں|प्ले\\s+कर\\s+दो|प्ले\\s+करो|प्ले|प्लाय|बजा\\s+दो|चला\\s+दो|लगा\\s+दो|सुना\\s+दो|बजाओ|चलाओ|सुनाओ|लगाओ)\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).find(cleaned)
+        if (playMatch != null) {
+            val rawTarget = playMatch.groupValues[1]
+                .replace(Regex("^(?:a|an|the|some)\\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+(?:on|in)\\s+vetrowave$", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (rawTarget.isNotEmpty()) {
+                val lowerTarget = rawTarget.lowercase()
+                if (lowerTarget in setOf("my liked songs", "liked songs", "liked music", "my favorite songs", "favorite songs", "favorites", "favourites", "पसंदीदा गाने")) {
+                    return AssistantIntent.PlayLikedSongs
+                }
+                val kind = when {
+                    rawTarget.endsWith(" album", ignoreCase = true) -> "album"
+                    rawTarget.endsWith(" playlist", ignoreCase = true) -> "playlist"
+                    rawTarget.endsWith(" songs", ignoreCase = true) || rawTarget.endsWith("'s songs", ignoreCase = true) -> "artist"
+                    else -> "song"
+                }
+                val cleanTarget = rawTarget
+                    .replace(Regex("^(?:my\\s+)?(?:song|gaana|gana|गाना|playlist|album)\\s+", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("^(?:a|an|the|some)\\s+", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("\\s+(?:playlist|album|song|gaana|gana|गाना)(?:\\s+(?:bajao|chalao|play|बजाओ|चलाओ))?$", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("(?:'s)?\\s+songs$", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                    .ifEmpty { rawTarget }
+                return AssistantIntent.PlayQuery(cleanTarget, kind)
+            }
+        }
+        val hindiSuffixMatch = Regex(
+            "^(.+?)\\s+(?:(?:song|gaana|gana|गाना)\\s+)?(?:baja\\s+do|chala\\s+do|laga\\s+do|suna\\s+do|play\\s+kar\\s+do|play\\s+karo|bajao|chalao|sunao|lagao|बजा\\s+दो|चला\\s+दो|लगा\\s+दो|सुना\\s+दो|प्ले\\s+कर\\s+दो|प्ले\\s+करो|बजाओ|चलाओ|सुनाओ|लगाओ)$",
+            RegexOption.IGNORE_CASE,
+        ).find(cleaned)
+        if (hindiSuffixMatch != null) {
+            val rawTarget = hindiSuffixMatch.groupValues[1].trim()
+            val kind = when {
+                rawTarget.endsWith(" playlist", ignoreCase = true) -> "playlist"
+                rawTarget.endsWith(" album", ignoreCase = true) -> "album"
+                else -> "song"
+            }
+            val target = rawTarget
+                .replace(Regex("\\s+(?:playlist|album|song|gaana|gana|गाना)$", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (target.isNotEmpty()) {
+                if (target.lowercase() in setOf("mere pasandida gane", "pasandida gane", "मेरे पसंदीदा गाने", "पसंदीदा गाने", "liked songs", "my liked songs")) {
+                    return AssistantIntent.PlayLikedSongs
+                }
+                return AssistantIntent.PlayQuery(target, kind)
+            }
+        }
+        return AssistantIntent.Unknown
+    }
+
+    /**
+     * Offline / zero-key conversational fallback when no LLM API key is available.
+     * When a Groq / Gemini / OpenAI key IS configured, conversational prompts skip straight
+     * to the LLM so replies are always fresh, varied, and context-aware like WacOS.
+     */
+    fun parseOfflineChatFallback(
+        rawTranscript: String,
+        wakeWord: WakeWord,
+        userName: String? = null,
+    ): AssistantIntent {
+        val cleaned = normalizeMergedWhisperWords(
+            WakeWordMatcher.stripWakeGreeting(rawTranscript, wakeWord).trim().trimEnd('.', '!', '?'),
+        )
+        if (cleaned.isEmpty()) return AssistantIntent.Unknown
+        val lower = cleaned.lowercase()
+        val safeName = userName?.trim()?.takeIf { it.isNotBlank() }
+        val firstName = safeName?.substringBefore(' ')?.trim()?.takeIf { it.isNotBlank() } ?: safeName
+        return when {
+            lower in setOf(
+                "what is my name", "what's my name", "whats my name", "do you know my name",
+                "who am i", "tell me my name", "say my name",
+            ) -> AssistantIntent.SpeakReply(
+                if (safeName != null) "Your name is $safeName." else "You haven't entered your name yet.",
+            )
+            lower in setOf("mera naam kya hai", "मेरा नाम क्या है", "मेरा नाम बताओ", "मैं कौन हूँ") ->
+                AssistantIntent.SpeakReply(
+                    if (safeName != null) "आपका नाम $safeName है।" else "आपने अभी तक अपना नाम दर्ज नहीं किया है।",
+                )
+            lower in setOf("how are you", "how r u", "how are you doing", "how do you do", "how's it going", "hows it going") ->
+                AssistantIntent.SpeakReply("I'm doing great and ready to help!")
+            lower in setOf("how was your day", "hows your day", "how's your day", "how is your day", "did you have a good day") ->
+                AssistantIntent.SpeakReply("It's been great, especially now that we're listening together!")
+            lower in setOf("what do you like", "what are your favorite songs", "what music do you like") ->
+                AssistantIntent.SpeakReply("I love discovering good music with you! Tell me any song or mood.")
+            lower in setOf("tumhara din kaisa tha", "aapka din kaisa raha", "din kaisa tha") ->
+                AssistantIntent.SpeakReply("Mera din badhiya raha! Aapka din kaisa raha?")
+            lower in setOf("what's up", "whats up", "sup", "what is up") ->
+                AssistantIntent.SpeakReply("All good here! Tell me what song you want or ask me anything.")
+            lower in setOf("are you there", "you there", "are you listening", "are you awake", "hello you there") ->
+                AssistantIntent.SpeakReply("I'm right here listening!")
+            lower in setOf("tell me a joke", "say a joke", "joke") ->
+                AssistantIntent.SpeakReply("Why did the singer climb a ladder? To reach the high notes!")
+            lower in setOf("ek joke sunao", "joke sunao") ->
+                AssistantIntent.SpeakReply("Gaana gaane wala seedhi kyon chadha? Kyunki high notes pakadne the!")
+            lower in setOf("i love you", "love you") ->
+                AssistantIntent.SpeakReply("Thank you! Ask me for your favorite music anytime.")
+            lower in setOf("sorry", "i'm sorry", "im sorry", "i am sorry", "my bad", "apologies") ->
+                AssistantIntent.SpeakReply("No worries at all! How can I help?")
+            lower in setOf("maaf karna", "maaf kijiye", "माफ़ करना", "माफ करना") ->
+                AssistantIntent.SpeakReply("Koi baat nahi! Bolo kya sunna hai?")
+            lower in setOf("welcome", "you're welcome", "youre welcome", "you are welcome", "no problem", "anytime", "my pleasure") ->
+                AssistantIntent.SpeakReply("Glad to help! Just call me anytime.")
+            lower in setOf("ok", "okay", "alright", "cool", "nice", "great", "awesome", "good", "badhiya", "theek hai", "अच्छा", "ठीक है") ->
+                AssistantIntent.SpeakReply("Got it! Let me know if you want to play anything.")
+            lower in setOf("good afternoon", "afternoon") ->
+                AssistantIntent.SpeakReply("Good afternoon! What would you like to listen to?")
+            lower in setOf("good evening", "evening") ->
+                AssistantIntent.SpeakReply("Good evening! Ready to play some music?")
+            lower in setOf("kaisi ho", "kaise ho", "tum kaisi ho", "tum kaise ho", "aap kaisi ho", "aap kaise ho", "aap kaise hain", "kya haal hai", "kya haal", "sab theek") ->
+                AssistantIntent.SpeakReply("Main bilkul theek hoon! Aap batao, kya sunna hai?")
+            lower in setOf("कैसी हो", "कैसे हो", "तुम कैसी हो", "तुम कैसे हो", "आप कैसी हैं", "आप कैसे हैं", "क्या हाल है") ->
+                AssistantIntent.SpeakReply("मैं बिल्कुल ठीक हूँ! आप बताओ, क्या सुनना है?")
+            lower in setOf("kya kar rahi ho", "kya kar rahe ho") ->
+                AssistantIntent.SpeakReply("Bas aapka gaana play karne ka wait kar rahi hoon!")
+            lower in setOf("क्या कर रही हो", "क्या कर रहे हो") ->
+                AssistantIntent.SpeakReply("बस आपका गाना चलाने का इंतज़ार कर रही हूँ!")
+            lower in setOf("tum kaun ho", "aap kaun ho", "tumhara naam kya hai") ->
+                AssistantIntent.SpeakReply("Main ${wakeWord.displayName} hoon, aapki VetroWave assistant.")
+            lower in setOf("तुम कौन हो", "आपका नाम क्या है") ->
+                AssistantIntent.SpeakReply("मैं ${wakeWord.displayName} हूँ, आपकी वेट्रोवेव असिस्टेंट।")
+            lower in setOf("namaste") -> AssistantIntent.SpeakReply("Namaste! Kya sunna hai?")
+            lower in setOf("नमस्ते") -> AssistantIntent.SpeakReply("नमस्ते! क्या सुनना है?")
+            lower in setOf("shukriya", "dhanyawad", "thanks dost") -> AssistantIntent.SpeakReply("Koi baat nahi!")
+            lower in setOf("धन्यवाद", "शुक्रिया") -> AssistantIntent.SpeakReply("कोई बात नहीं!")
+            lower in setOf("آپ کیسے ہیں", "کیا حال ہے", "کیسی ہو", "کیسے ہو", "السلام علیکم") ->
+                AssistantIntent.SpeakReply("وعلیکم السلام! میں بالکل ٹھیک ہوں، بتائیں کون سا گانا سننا ہے؟")
+            lower in setOf("شکریہ", "بہت شکریہ") ->
+                AssistantIntent.SpeakReply("کوئی بات نہیں! ہمیشہ حاضر ہوں۔")
+            lower in setOf("كيف حالك", "كيفك", "مرحبا", "اهلا", "أهلا", "شكرا", "شكراً") ->
+                AssistantIntent.SpeakReply("أهلاً بك! أنا بخير، ماذا تحب أن تسمع الآن؟")
+            lower in setOf("hola", "buenos dias", "buenas tardes") -> AssistantIntent.SpeakReply("¡Hola! ¿Qué te gustaría escuchar?")
+            lower in setOf("como estas", "cómo estás", "que tal", "qué tal") -> AssistantIntent.SpeakReply("¡Estoy muy bien! ¿Qué canción quieres escuchar?")
+            lower in setOf("bonjour", "salut") -> AssistantIntent.SpeakReply("Bonjour ! Que voulez-vous écouter ?")
+            lower in setOf("comment vas tu", "ça va", "ca va") -> AssistantIntent.SpeakReply("Je vais très bien ! Que veux-tu écouter ?")
+            lower in setOf("oi", "olá", "ola", "tudo bem") -> AssistantIntent.SpeakReply("Tudo ótimo! O que você quer ouvir?")
+            lower in setOf("who are you", "what is your name", "what's your name") ->
+                AssistantIntent.SpeakReply("I'm ${wakeWord.displayName}, your VetroWave voice assistant.")
+            lower in setOf("hello", "hi", "hey") ->
+                AssistantIntent.SpeakReply(if (firstName != null) "Hi $firstName! How can I help?" else "Hi there! How can I help?")
+            lower in setOf("what can you do", "help", "help me", "what do you do") ->
+                AssistantIntent.SpeakReply("I can play any song, artist, album, or playlist, check the weather, and answer questions.")
+            lower in setOf("good morning", "morning") ->
+                AssistantIntent.SpeakReply(if (firstName != null) "Good morning, $firstName! What would you like to listen to?" else "Good morning! What would you like to listen to?")
+            lower in setOf("good night") ->
+                AssistantIntent.SpeakReply(if (firstName != null) "Good night, $firstName! Let me know if you want relaxing music." else "Good night! Let me know if you want relaxing music.")
+            lower in setOf("thank you", "thanks", "thanks a lot") -> AssistantIntent.SpeakReply("You're welcome!")
+            else -> AssistantIntent.Unknown
+        }
+    }
+
+    suspend fun resolveWithFallback(
+        transcript: String,
+        wakeWord: WakeWord,
+        groqKey: String,
+        geminiKey: String,
+        allowLlmFallback: Boolean,
+        conversationHistory: List<Pair<String, String>> = emptyList(),
+        nowPlaying: String? = null,
+        userName: String? = null,
+    ): ResolvedAssistantResult {
+        val cmd = parseCommandOnly(transcript, wakeWord)
+        if (cmd != AssistantIntent.Unknown) return ResolvedAssistantResult(cmd)
+
+        val cleaned = WakeWordMatcher.stripWakeGreeting(transcript, wakeWord)
+        if (cleaned.isBlank()) return ResolvedAssistantResult(AssistantIntent.Unknown)
+
+        val openAiKey = AssistantSettingsStore.openAiKey.value.trim()
+        if (allowLlmFallback) {
+            val sysPrompt = buildWacosSystemPrompt(wakeWord, nowPlaying, userName)
+            if (groqKey.isNotBlank()) {
+                queryGroqWacos(cleaned, groqKey.trim(), sysPrompt, conversationHistory)?.let { return it }
+            }
+            if (geminiKey.isNotBlank()) {
+                queryGeminiWacos(cleaned, geminiKey.trim(), sysPrompt, conversationHistory)?.let { return it }
+            }
+            if (openAiKey.isNotBlank()) {
+                queryOpenAiWacos(cleaned, openAiKey, sysPrompt, conversationHistory)?.let { return it }
+            }
+        }
+
+        val offlineChat = parseOfflineChatFallback(transcript, wakeWord, userName)
+        if (offlineChat != AssistantIntent.Unknown) return ResolvedAssistantResult(offlineChat)
+        queryFreeWebAnswer(cleaned)?.let { return ResolvedAssistantResult(it) }
+        return ResolvedAssistantResult(AssistantIntent.Unknown)
+    }
+
+    private suspend fun queryFreeWebAnswer(utterance: String): AssistantIntent? = withContext(Dispatchers.IO) {
+        val q = utterance.trim().trimEnd('?', '.', '!')
+        if (q.length < 4 || q.split(Regex("\\s+")).size > 14) return@withContext null
+
+        // 1. DuckDuckGo Instant Answer (no API key, ~0.3s, handles facts/math/definitions)
+        runCatching {
+            val encoded = java.net.URLEncoder.encode(q, "UTF-8")
+            val ddgConn = (URL("https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2_200
+                readTimeout = 2_800
+                setRequestProperty("User-Agent", "VetroWave-Vio/1.0")
+            }
+            try {
+                if (ddgConn.responseCode in 200..299) {
+                    val obj = json.parseToJsonElement(ddgConn.inputStream.bufferedReader().use { it.readText() }).jsonObject
+                    val rawAns = obj["AbstractText"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                        ?: obj["Answer"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                        ?: obj["Definition"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    if (!rawAns.isNullOrBlank()) {
+                        val concise = rawAns.split(Regex("(?<=[.!?])\\s+")).take(2).joinToString(" ").trim().take(220)
+                        if (concise.isNotEmpty()) return@withContext AssistantIntent.SpeakReply(concise)
+                    }
+                }
+            } finally {
+                ddgConn.disconnect()
+            }
+        }
+
+        // 2. Wikipedia REST Summary for clear factual questions ("who is X", "what is X")
+        val topicMatch = Regex("^(?:who|what|where|when)\\s+(?:is|are|was|were)\\s+(?:the\\s+|a\\s+|an\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(q)
+        val topic = topicMatch?.groupValues?.get(1)?.trim() ?: return@withContext null
+        runCatching {
+            val slug = java.net.URLEncoder.encode(topic.replace(" ", "_"), "UTF-8")
+            val wikiConn = (URL("https://en.wikipedia.org/api/rest_v1/page/summary/$slug").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2_200
+                readTimeout = 2_800
+                setRequestProperty("User-Agent", "VetroWave-Vio/1.0")
+            }
+            try {
+                if (wikiConn.responseCode in 200..299) {
+                    val obj = json.parseToJsonElement(wikiConn.inputStream.bufferedReader().use { it.readText() }).jsonObject
+                    val extract = obj["extract"]?.jsonPrimitive?.content.orEmpty()
+                    if (extract.isNotBlank()) {
+                        val concise = extract.split(Regex("(?<=[.!?])\\s+")).take(2).joinToString(" ").trim().take(220)
+                        if (concise.isNotEmpty()) return@withContext AssistantIntent.SpeakReply(concise)
+                    }
+                }
+            } finally {
+                wikiConn.disconnect()
+            }
+        }
+        null
+    }
+
+    internal fun parseStrictIntentJson(rawJson: String): AssistantIntent {
+        return runCatching {
+            val start = rawJson.indexOf('{')
+            val end = rawJson.lastIndexOf('}')
+            if (start < 0 || end <= start) return AssistantIntent.Unknown
+            val obj = json.parseToJsonElement(rawJson.substring(start, end + 1)).jsonObject
+            val action = obj["action"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+            when (action) {
+                "play" -> {
+                    val q = obj["query"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val rawKind = obj["kind"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty()
+                    val kind = if (rawKind in setOf("song", "artist", "album", "playlist")) rawKind else "song"
+                    if (q.equals("liked songs", ignoreCase = true) || q.equals("my liked songs", ignoreCase = true)) {
+                        AssistantIntent.PlayLikedSongs
+                    } else if (q.isNotEmpty()) {
+                        AssistantIntent.PlayQuery(q, kind)
+                    } else {
+                        AssistantIntent.Unknown
+                    }
+                }
+                "liked", "play_liked", "liked_songs" -> AssistantIntent.PlayLikedSongs
+                "pause" -> AssistantIntent.Pause
+                "resume" -> AssistantIntent.Resume
+                "next" -> AssistantIntent.NextTrack
+                "previous" -> AssistantIntent.PreviousTrack
+                "like" -> AssistantIntent.LikeCurrent
+                "lyrics" -> AssistantIntent.OpenLyrics
+                "shuffle" -> AssistantIntent.ToggleShuffle(obj["enable"]?.jsonPrimitive?.content?.toBooleanStrictOrNull())
+                "karaoke" -> AssistantIntent.ToggleKaraoke(obj["enable"]?.jsonPrimitive?.content?.toBooleanStrictOrNull())
+                "sleep_timer" -> {
+                    val enable = obj["enable"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+                    val mins = obj["value"]?.jsonPrimitive?.intOrNull
+                    when {
+                        enable == false -> AssistantIntent.CancelSleepTimer
+                        mins != null && mins > 0 -> AssistantIntent.SetSleepTimerMinutes(mins.coerceIn(1, 720))
+                        else -> AssistantIntent.SetSleepTimerAfterTrack
+                    }
+                }
+                "add_to_playlist" -> {
+                    val pl = obj["query"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (pl.isNotEmpty()) AssistantIntent.AddToPlaylist(pl) else AssistantIntent.Unknown
+                }
+                "repeat" -> AssistantIntent.SetRepeatMode(obj["query"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty().ifBlank { "one" })
+                "download" -> AssistantIntent.DownloadCurrent
+                "volume" -> AssistantIntent.SetVolumePercent((obj["value"]?.jsonPrimitive?.intOrNull ?: 60).coerceIn(0, 100))
+                "seek" -> AssistantIntent.SeekRelativeSeconds(obj["value"]?.jsonPrimitive?.intOrNull ?: 15)
+                "time" -> AssistantIntent.CurrentTime
+                "date" -> AssistantIntent.CurrentDate
+                "weather" -> AssistantIntent.WeatherQuery(obj["query"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() })
+                "answer" -> {
+                    val reply = obj["reply"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (reply.isNotEmpty()) AssistantIntent.SpeakReply(reply) else AssistantIntent.Unknown
+                }
+                else -> {
+                    val fallbackReply = obj["reply"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (fallbackReply.isNotEmpty()) AssistantIntent.SpeakReply(fallbackReply) else AssistantIntent.Unknown
+                }
+            }
+        }.getOrElse {
+            val trimmed = rawJson.trim()
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("{") && !trimmed.startsWith("```")) {
+                AssistantIntent.SpeakReply(trimmed.take(220))
+            } else {
+                AssistantIntent.Unknown
+            }
+        }
+    }
+
+    private fun buildWacosSystemPrompt(
+        wakeWord: WakeWord,
+        nowPlaying: String?,
+        userName: String? = null,
+    ): String {
+        val nowStr = SimpleDateFormat("EEEE, MMMM d, yyyy, HH:mm", Locale.US).format(Date())
+        val playingHint = nowPlaying?.takeIf { it.isNotBlank() }?.let { " Music playing right now: $it." }.orEmpty()
+        val userHint = userName?.trim()?.takeIf { it.isNotBlank() }?.let { " The user's name is \"$it\" — remember and use their name naturally when relevant." }.orEmpty()
+        return """
+            You are ${wakeWord.displayName}, a smart, warm, conversational voice assistant living inside VetroWave (a music player app), in the spirit of Apple Siri and JARVIS: quick, friendly, natural, and helpful.
+            Current local date and time: $nowStr.$playingHint$userHint
+            Your reply is read aloud: ALWAYS understand and answer in the EXACT language and script the user spoke (Hindi, English, Spanish, Portuguese, Arabic, Urdu, or French — e.g. Hindi -> Devanagari हिन्दी, Urdu -> اردو script, Hinglish -> natural Hindi/Hinglish, Spanish -> Español, Portuguese -> Português, Arabic -> العربية).
+            Write 1 to 3 short spoken sentences as plain text WITHOUT Markdown (** / # / `), bullet lists, emojis, or URLs.
+
+            ONLY when the user asks you to control VetroWave or play music, put ONE command line at the very top of your reply using ONLY these exact tags, then a short friendly confirmation on the next line:
+            @play <song name>
+            @play_artist <artist name>
+            @play_playlist <playlist name>
+            @play_album <album name>
+            @liked
+            @pause
+            @resume
+            @next
+            @previous
+            @like
+            @lyrics
+            @shuffle <on|off|toggle>
+            @karaoke <on|off|toggle>
+            @repeat <off|one|all>
+            @sleep_timer <minutes|after_track|off>
+            @add_playlist <playlist name>
+            @download
+            @volume <0-100|up|down|mute>
+            @seek <signed seconds, e.g. 15 or -15>
+            @weather <city or empty>
+
+            Music rules: If the user asks to play, listen to, or put on ANY song or names a song title (Hindi, Hinglish, or English — even if speech recognition transcribed Devanagari or minor misspellings), ALWAYS emit `@play <clean searchable Roman song title>` first! For example, "play Gharahua" or "pahli dafa bajao" or "तू ऐसा कैसा है चलाओ" -> emit `@play Gharahua`, `@play Pehli Dafa`, `@play Tu Aisa Kaise Hai`. NEVER merely talk about a song without emitting `@play` when the user wanted to play it!
+            Conversation rules: For greetings ("how are you", "how was your day", "kaisi ho", "kaise ho"), opinions ("what do you like"), apologies, thanks, jokes, facts, math, or general Q&A, do NOT emit `@play` or any `@` tag — reply naturally in plain spoken sentences. NEVER confuse Hindi greetings like "kaisi ho" / "kaise ho" with song names, and NEVER say "I don't know".
+        """.trimIndent()
+    }
+
+    private fun cleanPlainText(raw: String): String {
+        var s = raw.trim()
+        s = s.replace("**", "").replace("__", "").replace("`", "")
+        return s.lines().joinToString(" ") { line ->
+            line.trimStart('#', '-', '*', '•', ' ').trim()
+        }.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /**
+     * Parses WacOS-style `@command` prefix lines + natural spoken text (and still accepts JSON if any model emits it).
+     */
+    internal fun parseWacosResponse(rawText: String): ResolvedAssistantResult {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return ResolvedAssistantResult(AssistantIntent.Unknown)
+        if (trimmed.startsWith("{") || trimmed.startsWith("```json")) {
+            val jsonIntent = parseStrictIntentJson(trimmed)
+            if (jsonIntent != AssistantIntent.Unknown) return ResolvedAssistantResult(jsonIntent)
+        }
+
+        val tagRegex = Regex("@(play_artist|play_playlist|play_album|play_liked|play|liked|pause|resume|next|previous|like|lyrics|shuffle|karaoke|repeat|sleep_timer|add_playlist|download|volume|seek|weather|time|date)\\b(?:[ \\t]+([^\\r\\n*`]+))?", RegexOption.IGNORE_CASE)
+        var foundIntent: AssistantIntent? = null
+        val spokenLines = ArrayList<String>()
+        for (rawLine in trimmed.lines()) {
+            val strippedLine = rawLine.trim().replace("**", "").replace("`", "")
+            val tagMatch = if (foundIntent == null) tagRegex.find(strippedLine) else null
+            if (tagMatch != null) {
+                val tag = tagMatch.groupValues[1].lowercase()
+                val arg = tagMatch.groupValues[2].trim().trimEnd('.', ',', ';')
+                foundIntent = when (tag) {
+                    "play" -> if (arg.equals("liked songs", true) || arg.equals("my liked songs", true)) {
+                        AssistantIntent.PlayLikedSongs
+                    } else if (arg.isNotEmpty()) AssistantIntent.PlayQuery(arg, "song") else null
+                    "play_artist" -> if (arg.isNotEmpty()) AssistantIntent.PlayQuery(arg, "artist") else null
+                    "play_playlist" -> if (arg.isNotEmpty()) AssistantIntent.PlayQuery(arg, "playlist") else null
+                    "play_album" -> if (arg.isNotEmpty()) AssistantIntent.PlayQuery(arg, "album") else null
+                    "liked", "play_liked" -> AssistantIntent.PlayLikedSongs
+                    "pause" -> AssistantIntent.Pause
+                    "resume" -> AssistantIntent.Resume
+                    "next" -> AssistantIntent.NextTrack
+                    "previous" -> AssistantIntent.PreviousTrack
+                    "like" -> AssistantIntent.LikeCurrent
+                    "lyrics" -> AssistantIntent.OpenLyrics
+                    "shuffle" -> AssistantIntent.ToggleShuffle(when (arg.lowercase()) { "on", "true" -> true; "off", "false" -> false; else -> null })
+                    "karaoke" -> AssistantIntent.ToggleKaraoke(when (arg.lowercase()) { "on", "true" -> true; "off", "false" -> false; else -> null })
+                    "repeat" -> AssistantIntent.SetRepeatMode(arg.lowercase().ifBlank { "one" })
+                    "sleep_timer" -> when (arg.lowercase()) {
+                        "off", "cancel", "false" -> AssistantIntent.CancelSleepTimer
+                        "after_track", "after" -> AssistantIntent.SetSleepTimerAfterTrack
+                        else -> arg.filter { it.isDigit() }.toIntOrNull()?.let { AssistantIntent.SetSleepTimerMinutes(it.coerceIn(1, 720)) }
+                            ?: AssistantIntent.SetSleepTimerAfterTrack
+                    }
+                    "add_playlist" -> if (arg.isNotEmpty()) AssistantIntent.AddToPlaylist(arg) else null
+                    "download" -> AssistantIntent.DownloadCurrent
+                    "volume" -> when (arg.lowercase()) {
+                        "mute", "0" -> AssistantIntent.SetVolumePercent(0)
+                        "up", "louder" -> AssistantIntent.SetVolumePercent(85)
+                        "down", "quieter" -> AssistantIntent.SetVolumePercent(35)
+                        else -> AssistantIntent.SetVolumePercent((arg.filter { it.isDigit() }.toIntOrNull() ?: 60).coerceIn(0, 100))
+                    }
+                    "seek" -> AssistantIntent.SeekRelativeSeconds(arg.toIntOrNull() ?: 15)
+                    "weather" -> AssistantIntent.WeatherQuery(arg.takeIf { it.isNotEmpty() })
+                    "time" -> AssistantIntent.CurrentTime
+                    "date" -> AssistantIntent.CurrentDate
+                    else -> null
+                }
+                val beforeTag = strippedLine.substring(0, tagMatch.range.first).trim()
+                if (beforeTag.isNotEmpty()) spokenLines += beforeTag
+            } else if (strippedLine.isNotEmpty() && !strippedLine.startsWith("@")) {
+                spokenLines += strippedLine
+            }
+        }
+        val cleanSpeech = cleanPlainText(spokenLines.joinToString(" ")).take(280)
+        return if (foundIntent != null) {
+            ResolvedAssistantResult(foundIntent, cleanSpeech.takeIf { it.isNotEmpty() })
+        } else if (cleanSpeech.isNotEmpty()) {
+            ResolvedAssistantResult(AssistantIntent.SpeakReply(cleanSpeech))
+        } else {
+            ResolvedAssistantResult(AssistantIntent.Unknown)
+        }
+    }
+
+    private suspend fun queryGroqWacos(
+        utterance: String,
+        groqKey: String,
+        sysPrompt: String,
+        history: List<Pair<String, String>>,
+    ): ResolvedAssistantResult? = withContext(Dispatchers.IO) {
+        if (System.currentTimeMillis() < groqChatCooldownUntilMs) return@withContext null
+        val messagesJson = buildString {
+            append("""{"role":"system","content":${jsonEscape(sysPrompt)}}""")
+            for ((u, a) in history.takeLast(4)) {
+                append(""",{"role":"user","content":${jsonEscape(u)}}""")
+                append(""",{"role":"assistant","content":${jsonEscape(a)}}""")
+            }
+            append(""",{"role":"user","content":${jsonEscape(utterance)}}""")
+        }
+        for (model in listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant")) {
+            val conn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 4_000
+                readTimeout = 8_000
+                setRequestProperty("Authorization", "Bearer $groqKey")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            try {
+                val payload = """{"model":"$model","temperature":0.6,"max_tokens":512,"messages":[$messagesJson]}"""
+                conn.outputStream.use { it.write(payload.toByteArray()) }
+                val code = conn.responseCode
+                if (code == 429) {
+                    val errText = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    AssistantSettingsStore.log("Groq Chat ($model) HTTP 429: ${errText.take(100)}")
+                    continue
+                }
+                if (code !in 200..299) {
+                    AssistantSettingsStore.log("Groq Chat ($model) HTTP $code")
+                    continue
+                }
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                val content = json.parseToJsonElement(text).jsonObject["choices"]
+                    ?.jsonArray?.firstOrNull()?.jsonObject?.get("message")
+                    ?.jsonObject?.get("content")?.jsonPrimitive?.content.orEmpty()
+                val parsed = parseWacosResponse(content)
+                if (parsed.intent != AssistantIntent.Unknown) return@withContext parsed
+            } catch (t: Throwable) {
+                AssistantSettingsStore.log("Groq Chat ($model) error: ${t.message}")
+            } finally {
+                conn.disconnect()
+            }
+        }
+        null
+    }
+
+    private suspend fun queryGeminiWacos(
+        utterance: String,
+        geminiKey: String,
+        sysPrompt: String,
+        history: List<Pair<String, String>>,
+    ): ResolvedAssistantResult? = withContext(Dispatchers.IO) {
+        val models = GeminiModelResolver.resolveChatAndAudioModels(geminiKey).take(2)
+        val historyBlock = buildString {
+            for ((u, a) in history.takeLast(4)) {
+                append("User: $u\nAssistant: $a\n")
+            }
+            append("User: $utterance")
+        }
+        for (model in models) {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$geminiKey")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 4_000
+                readTimeout = 8_000
+                setRequestProperty("Content-Type", "application/json")
+            }
+            try {
+                val payload = """
+                    {"systemInstruction":{"parts":[{"text":${jsonEscape(sysPrompt)}}]},"contents":[{"role":"user","parts":[{"text":${jsonEscape(historyBlock)}}]}],"generationConfig":{"temperature":0.6,"maxOutputTokens":512}}
+                """.trimIndent()
+                conn.outputStream.use { it.write(payload.toByteArray()) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    AssistantSettingsStore.log("Gemini Chat ($model) HTTP $code")
+                    continue
+                }
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                val content = json.parseToJsonElement(text).jsonObject["candidates"]
+                    ?.jsonArray?.firstOrNull()?.jsonObject?.get("content")
+                    ?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("text")?.jsonPrimitive?.content.orEmpty()
+                val parsed = parseWacosResponse(content)
+                if (parsed.intent != AssistantIntent.Unknown) return@withContext parsed
+            } catch (t: Throwable) {
+                AssistantSettingsStore.log("Gemini Chat ($model) error: ${t.message}")
+            } finally {
+                conn.disconnect()
+            }
+        }
+        null
+    }
+
+    private suspend fun queryOpenAiWacos(
+        utterance: String,
+        openAiKey: String,
+        sysPrompt: String,
+        history: List<Pair<String, String>>,
+    ): ResolvedAssistantResult? = withContext(Dispatchers.IO) {
+        val messagesJson = buildString {
+            append("""{"role":"system","content":${jsonEscape(sysPrompt)}}""")
+            for ((u, a) in history.takeLast(4)) {
+                append(""",{"role":"user","content":${jsonEscape(u)}}""")
+                append(""",{"role":"assistant","content":${jsonEscape(a)}}""")
+            }
+            append(""",{"role":"user","content":${jsonEscape(utterance)}}""")
+        }
+        val conn = (URL("https://api.openai.com/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 4_000
+            readTimeout = 8_000
+            setRequestProperty("Authorization", "Bearer $openAiKey")
+            setRequestProperty("Content-Type", "application/json")
+        }
+        try {
+            val payload = """{"model":"gpt-4o-mini","temperature":0.6,"max_tokens":512,"messages":[$messagesJson]}"""
+            conn.outputStream.use { it.write(payload.toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                AssistantSettingsStore.log("OpenAI Chat HTTP $code")
+                return@withContext null
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val content = json.parseToJsonElement(text).jsonObject["choices"]
+                ?.jsonArray?.firstOrNull()?.jsonObject?.get("message")
+                ?.jsonObject?.get("content")?.jsonPrimitive?.content.orEmpty()
+            val parsed = parseWacosResponse(content)
+            parsed.takeIf { it.intent != AssistantIntent.Unknown }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Detects the natural spoken language for any utterance or song request (Hindi, Urdu, Spanish,
+     * Portuguese, French, Arabic, Russian, or English) so titles and replies are pronounced naturally
+     * in that language instead of garbled US English.
+     */
+    fun detectLanguageFamily(
+        utterance: String,
+        titleOrQuery: String = "",
+        settingLang: AssistantLanguage = AssistantLanguage.AUTO,
+    ): String {
+        val combined = "$utterance $titleOrQuery"
+        when {
+            Regex("[\\u0900-\\u097F]").containsMatchIn(combined) -> return "hi"
+            Regex("[پچژگٹڈڑںھہئے]").containsMatchIn(combined) -> return "ur"
+            Regex("[\\u0600-\\u06FF]").containsMatchIn(combined) -> {
+                val low = combined.lowercase()
+                return if (low.contains("urdu") || settingLang == AssistantLanguage.URDU) "ur" else "ar"
+            }
+            Regex("[\\u0400-\\u04FF]").containsMatchIn(combined) -> return "ru"
+        }
+        val low = combined.lowercase()
+        return when {
+            Regex("[¡¿ñ]|\\b(reproduce|pon|cancion|canción|escuchar|buenos|buenas|hola|estoy|estás|gracias|artista|música|también)\\b").containsMatchIn(low) -> "es"
+            Regex("[ãõç]|\\b(toca|tocar|música|ouvir|olá|obrigado|obrigada|você|brasileiro|sertanejo|pagode)\\b").containsMatchIn(low) -> "pt"
+            Regex("\\b(joue|mets|chanson|écouter|bonjour|salut|merci|musique)\\b").containsMatchIn(low) -> "fr"
+            Regex("\\b(hindi|bollywood|punjabi|bajao|chalao|sunao|lagao|gaana|gana|kaisi|kaise|mere liye|tum|tera|mera|pyaar|pyar|ishq|dil|zindagi|mohabbat|pehli dafa|kesariya|gharahua|tu aisa|arijit|shreya|atif|pritam|osho jain|diljit|jubin|kk|sonu nigam|ar rahman|lata|kishore|rafi)\\b").containsMatchIn(low) ||
+                looksRomanizedIndicTitle(titleOrQuery) -> "hi"
+            Regex("\\b(urdu|ghazal|qawwali|nusrat|rahat|abida|faiz|jaun)\\b").containsMatchIn(low) -> "ur"
+            Regex("\\b(arabic|habibi|amr diab|nancy ajram|fairouz|elissa)\\b").containsMatchIn(low) -> "ar"
+            settingLang != AssistantLanguage.AUTO -> settingLang.whisperCode.lowercase()
+            else -> "en"
+        }
+    }
+
+    private fun looksRomanizedIndicTitle(text: String): Boolean {
+        val clean = text.lowercase().replace(Regex("[^a-z\\s]"), " ").trim()
+        if (clean.isBlank()) return false
+        val tokens = clean.split(Regex("\\s+"))
+        val indicShortWords = setOf(
+            "hum", "tum", "main", "mein", "hai", "ho", "hain", "tha", "thi", "ke", "ka", "ki",
+            "ko", "se", "ne", "pe", "par", "mere", "tere", "humko", "tumko", "tujhe", "mujhe",
+            "nahi", "nhi", "kya", "kyun", "kaisa", "kaisi", "aise", "waise", "jaise", "aisa",
+            "dil", "jaan", "pyar", "pyaar", "ishq", "sanam", "baat", "raat", "chand", "sitara",
+            "saath", "yaad", "khuda", "duniya", "sapna", "zindagi", "safar", "nazar", "dhadkan",
+            "humsafar", "ashiqui", "aashiqui", "khamoshiyan", "kesariya", "gharahua", "pehli", "dafa",
+        )
+        return tokens.any { it in indicShortWords }
+    }
+
+    fun conciseSongTitle(rawTitle: String): String {
+        var t = rawTitle.trim()
+        if (t.isEmpty()) return ""
+        t = t.replace(Regex("\\s+[|｜].*$"), "")
+        t = t.replace(
+            Regex("\\s*[(\\[]\\s*(?:from|feat\\.?|ft\\.?|with|official|lyric|lyrics|audio|video|full|version|live|acoustic|reprise|slowed|reverb|remaster|hd|4k)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE),
+            "",
+        )
+        t = t.replace(Regex("\\s+[—–-]\\s+(?:official|lyric|from|full|audio|video|live|remaster).*$", RegexOption.IGNORE_CASE), "")
+        t = t.replace(Regex("\\s+(?:feat\\.?|ft\\.)\\s+.*$", RegexOption.IGNORE_CASE), "")
+        t = t.replace(Regex("\\s+by\\s+.+$", RegexOption.IGNORE_CASE), "")
+        return t.trim().trimEnd('-', '–', '—', '|').trim().ifBlank { rawTitle.trim() }
+    }
+
+    fun localizePlayAnnouncement(label: String, langFamily: String): String = when (langFamily.lowercase()) {
+        "hi" -> "सुनिए, $label"
+        "ur" -> "اب سنیں، $label"
+        "es" -> "Reproduciendo $label"
+        "pt" -> "Tocando $label"
+        "fr" -> "Lecture de $label"
+        "ar" -> "جارٍ تشغيل $label"
+        "ru" -> "Включаю $label"
+        else -> "Playing $label"
+    }
+
+    private fun jsonEscape(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "") + "\""
+}

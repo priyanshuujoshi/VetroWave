@@ -112,6 +112,11 @@ import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
+import com.music.bitchord.voice.assistant.AndroidAssistantBridge
+import com.music.bitchord.voice.assistant.AssistantIntent
+import com.music.bitchord.voice.assistant.AssistantSettingsStore
+import com.music.bitchord.voice.assistant.IntentResolver
+import com.music.bitchord.voice.assistant.VioController
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -248,6 +253,7 @@ const val ACTION_TOGGLE_SHUFFLE = "com.music.bitchord.action.TOGGLE_SHUFFLE"
 
 /** Session actions exposed to Android Auto for the track that is playing. */
 const val ACTION_START_STATION = "com.music.bitchord.action.START_STATION"
+const val ACTION_VIO_ASK = "com.music.bitchord.action.VIO_ASK"
 /** The car's Listen Together controls: start a party here, or leave the one this phone is in. */
 const val ACTION_PARTY_START = "com.music.bitchord.action.PARTY_START"
 const val ACTION_PARTY_LEAVE = "com.music.bitchord.action.PARTY_LEAVE"
@@ -1252,6 +1258,7 @@ class PlaybackService : MediaLibraryService() {
     private val autoplayCommand = SessionCommand(ACTION_TOGGLE_AUTOPLAY, Bundle.EMPTY)
     private val shuffleCommand = SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
     private val startStationCommand = SessionCommand(ACTION_START_STATION, Bundle.EMPTY)
+    private val vioAskCommand = SessionCommand(ACTION_VIO_ASK, Bundle.EMPTY)
     private val partyStartCommand = SessionCommand(ACTION_PARTY_START, Bundle.EMPTY)
     private val partyLeaveCommand = SessionCommand(ACTION_PARTY_LEAVE, Bundle.EMPTY)
     private val revertToOriginalCommand = SessionCommand(ACTION_REVERT_TO_ORIGINAL, Bundle.EMPTY)
@@ -1964,6 +1971,18 @@ class PlaybackService : MediaLibraryService() {
                 .collectLatest {
                     refreshCustomLayouts()
                     publishWidgetState()
+                }
+        }
+        scope.launch {
+            combine(
+                AssistantSettingsStore.betaEnabled,
+                AssistantSettingsStore.handsFreeEnabled,
+                AssistantSettingsStore.wakeWord,
+                AssistantSettingsStore.phoneUiForeground,
+            ) { beta, _, _, phoneFg -> Triple(beta, inCar, phoneFg) }
+                .collect {
+                    syncCarVioState()
+                    if (inCar) refreshCustomLayouts()
                 }
         }
         // A device file's heart, liked from the app, the notification or a widget.
@@ -2915,7 +2934,15 @@ class PlaybackService : MediaLibraryService() {
                 .setDisplayName(getString(if (creating) R.string.listen_together_creating else R.string.listen_together_create))
                 .build()
         }
-        return notificationButtons(forCar = true) + listOfNotNull(station, party)
+        val vioButton = if (AssistantSettingsStore.betaEnabled.value) {
+            CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(R.drawable.ic_vio_car_mic)
+                .setSessionCommand(vioAskCommand)
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .setDisplayName("Ask ${AssistantSettingsStore.wakeWord.value.displayName}")
+                .build()
+        } else null
+        return notificationButtons(forCar = true) + listOfNotNull(vioButton, station, party)
     }
 
     /**
@@ -2941,6 +2968,7 @@ class PlaybackService : MediaLibraryService() {
             withContext(Dispatchers.Main) {
                 if (connected == inCar) return@withContext
                 inCar = connected
+                syncCarVioState()
                 // The car's buttons, and the plain artist line in place of lyrics; see updateLyricSubtitle.
                 refreshCustomLayouts()
                 updateLyricSubtitle()
@@ -9524,6 +9552,8 @@ class PlaybackService : MediaLibraryService() {
         runCatching { unregisterReceiver(carConnectionReceiver) }
         crossfade?.cancelAutoMixVisual()
         cancelFocusAutoResume()
+        carVioController?.shutdown()
+        carVioController = null
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
         queueUndoMutationSettled = null
@@ -10491,6 +10521,7 @@ class PlaybackService : MediaLibraryService() {
                 .add(autoplayCommand)
                 .add(shuffleCommand)
                 .add(startStationCommand)
+                .add(vioAskCommand)
                 .add(partyStartCommand)
                 .add(partyLeaveCommand)
                 .add(revertToOriginalCommand)
@@ -10565,6 +10596,7 @@ class PlaybackService : MediaLibraryService() {
                 ACTION_TOGGLE_AUTOPLAY -> toggleAutoplayFromNotification()
                 ACTION_TOGGLE_SHUFFLE -> toggleShuffleFromSession()
                 ACTION_START_STATION -> startStationFromSession()
+                ACTION_VIO_ASK -> triggerVioFromCar()
                 ACTION_PARTY_START -> startPartyFromCar()
                 ACTION_PARTY_LEAVE -> leavePartyFromCar()
                 ACTION_REVERT_TO_ORIGINAL -> revertCurrentToOriginal()
@@ -11646,6 +11678,7 @@ class PlaybackService : MediaLibraryService() {
      * songs; anything else, a song search; with no signal, matching offline songs.
      */
     private suspend fun voiceSongs(query: String): List<Song> = coroutineScope {
+        AssistantSettingsStore.init(applicationContext)
         val normalized = query.trim().lowercase(Locale.ROOT)
         if (isLikedVoiceIntent(normalized)) {
             val liked = cachedLikedSongs().orEmpty()
@@ -11666,18 +11699,70 @@ class PlaybackService : MediaLibraryService() {
                 return@coroutineScope downloaded.onEach { songCache[it.videoId] = it }
             }
         }
+
+        val parsed = IntentResolver.parseLocal(query, AssistantSettingsStore.wakeWord.value)
+        if (parsed is AssistantIntent.PlayLikedSongs) {
+            val liked = cachedLikedSongs().orEmpty()
+            if (liked.isNotEmpty()) return@coroutineScope liked.onEach { songCache[it.videoId] = it }
+        }
+        val cleanQuery = (parsed as? AssistantIntent.PlayQuery)?.query ?: query
+        val kind = (parsed as? AssistantIntent.PlayQuery)?.kind ?: "song"
+
+        if (kind == "playlist") {
+            val qLow = cleanQuery.trim().lowercase(Locale.ROOT).replace("-", " ")
+            val offPl = OfflinePlaylists.playlists.value.firstOrNull {
+                val t = it.title.trim().lowercase(Locale.ROOT).replace("-", " ")
+                t == qLow || t.contains(qLow) || qLow.contains(t)
+            }
+            if (offPl != null && offPl.songs.isNotEmpty()) {
+                return@coroutineScope offPl.songs.onEach { songCache[it.videoId] = it }
+            }
+            val userPls = withTimeoutOrNull(2500L) {
+                YtMusicRepository.userPlaylists().getOrNull().orEmpty()
+            }.orEmpty()
+            val matchedPl = userPls.firstOrNull { it.title.trim().lowercase(Locale.ROOT).replace("-", " ") == qLow }
+                ?: userPls.firstOrNull {
+                    val t = it.title.trim().lowercase(Locale.ROOT).replace("-", " ")
+                    t.contains(qLow) || qLow.contains(t)
+                }
+            if (matchedPl != null) {
+                val plSongs = withTimeoutOrNull(2500L) {
+                    YtMusicRepository.browseSongs(matchedPl.browseId).getOrNull()?.songs?.takeIf { it.isNotEmpty() }
+                        ?: YtMusicRepository.browseSongs(matchedPl.playlistId).getOrNull()?.songs.orEmpty()
+                }.orEmpty()
+                if (plSongs.isNotEmpty()) return@coroutineScope plSongs.onEach { songCache[it.videoId] = it }
+            }
+            val pubBrowse = withTimeoutOrNull(2500L) {
+                YtMusicRepository.search(cleanQuery, SearchFilter.PLAYLISTS).getOrNull()
+                    ?.filterIsInstance<SearchResult.Browse>()?.firstOrNull()?.item
+            }
+            val pubSongs = pubBrowse?.let { browsePage(it.browseId).first?.songs }.orEmpty()
+            if (pubSongs.isNotEmpty()) return@coroutineScope pubSongs.onEach { songCache[it.videoId] = it }
+        }
+
+        if (kind == "artist") {
+            val artistHit = withTimeoutOrNull(2500L) {
+                YtMusicRepository.search(cleanQuery, SearchFilter.ARTISTS).getOrNull()
+                    ?.filterIsInstance<SearchResult.Browse>()?.firstOrNull()?.item
+            }
+            val artistSongs = artistHit?.let {
+                withTimeoutOrNull(2500L) { YtMusicRepository.artistLanding(it.browseId).getOrNull()?.songs }
+            }.orEmpty()
+            if (artistSongs.isNotEmpty()) return@coroutineScope artistSongs.onEach { songCache[it.videoId] = it }
+        }
+
         val songSearch = async {
             withTimeoutOrNull(3000L) {
-                runCatching { YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull() }.getOrNull()
+                runCatching { YtMusicRepository.search(cleanQuery, SearchFilter.SONGS).getOrNull() }.getOrNull()
                     ?.mapNotNull { (it as? SearchResult.Track)?.song }
             }.orEmpty()
         }
-        val ranked = searchRanked[query] ?: searchAll(query).also { storeSearchResults(query, it) }
+        val ranked = searchRanked[cleanQuery] ?: searchAll(cleanQuery).also { storeSearchResults(cleanQuery, it) }
         val topHit = (ranked.firstOrNull() as? SearchResult.Browse)?.item
         val fromTopHit = topHit?.let { browsePage(it.browseId).first?.songs }.orEmpty()
         if (fromTopHit.isNotEmpty()) songSearch.cancel()
         fromTopHit.ifEmpty { songSearch.await() }
-            .ifEmpty { offlineMatches(query) }
+            .ifEmpty { offlineMatches(cleanQuery) }
             .onEach { songCache[it.videoId] = it }
     }
 
@@ -11979,6 +12064,74 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var partyLeaveArmedUntil = 0L
+
+    private var carVioController: VioController? = null
+
+    private fun ensureCarVioController(): VioController {
+        carVioController?.let { return it }
+        AssistantSettingsStore.init(applicationContext)
+        val bridge = AndroidAssistantBridge(
+            context = applicationContext,
+            controllerProvider = { activeSessionPlayer ?: player },
+            currentSongProvider = { player?.currentMediaItem?.toSong() },
+            signedInProvider = { com.music.bitchord.data.innertube.Innertube.identity != null },
+            playSongsFrom = { songs, idx, src ->
+                val active = player ?: return@AndroidAssistantBridge
+                val stamped = songs.map {
+                    it.copy(playbackSource = src.title, playbackSourceType = src.type, playbackSourceId = src.id)
+                }
+                stamped.forEach { songCache[it.videoId] = it }
+                active.setMediaItems(stamped.map { it.toMediaItem() }, idx.coerceIn(stamped.indices), 0L)
+                active.prepare()
+                active.play()
+                refreshCustomLayouts()
+            },
+            toggleLikeSong = { song ->
+                if (song.usesDeviceLikes(com.music.bitchord.data.innertube.Innertube.identity != null)) {
+                    OfflinePlaylists.toggleLike(song)
+                } else {
+                    toggleFavoriteFromNotification(song.videoId)
+                }
+            },
+            openLyricsSheet = {},
+            onToggleShuffle = { toggleShuffleFromSession() },
+        )
+        return VioController(
+            context = applicationContext,
+            bridge = bridge,
+            duckPlayerVolume = { vol -> player?.volume = vol },
+            isPhoneUiHost = false,
+        ).also { carVioController = it }
+    }
+
+    private fun syncCarVioState() {
+        val activeCarVoice = inCar &&
+            AssistantSettingsStore.betaEnabled.value &&
+            !AssistantSettingsStore.phoneUiForeground.value
+        val existing = carVioController
+        if (activeCarVoice) {
+            ensureCarVioController().apply {
+                syncFromSettings()
+                setForeground(true)
+            }
+        } else {
+            existing?.setForeground(false)
+        }
+    }
+
+    private fun triggerVioFromCar() {
+        AssistantSettingsStore.init(applicationContext)
+        if (!AssistantSettingsStore.betaEnabled.value) {
+            reportCarError("Turn on Vio (Beta) in Settings first")
+            return
+        }
+        val ctrl = ensureCarVioController()
+        ctrl.syncFromSettings()
+        ctrl.setForeground(true)
+        ctrl.onTapTrigger {
+            reportCarError("Allow Microphone permission in VetroWave Settings -> Vio (Beta)")
+        }
+    }
 
     private fun resumeItem(): MediaItem? = LastPlayed.load()?.let {
         it.songs[it.index].toMediaItem().buildUpon().setMediaId(MEDIA_RESUME_ID).build()

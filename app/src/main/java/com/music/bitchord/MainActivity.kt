@@ -102,8 +102,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import com.music.bitchord.data.settings.LastPlayerScreen
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -211,6 +213,13 @@ import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.components.GlobalProxyEditorAlert
 import com.music.bitchord.ui.components.SourceProxyEditorAlert
 import com.music.bitchord.ui.screens.SettingsScreen
+import com.music.bitchord.voice.assistant.AndroidAssistantBridge
+import com.music.bitchord.voice.assistant.AssistantSettingsStore
+import com.music.bitchord.voice.assistant.VioBottomOverlay
+import com.music.bitchord.voice.assistant.VioController
+import com.music.bitchord.voice.assistant.VioGlassModalHost
+import com.music.bitchord.voice.assistant.VioGlassModalOverlay
+import com.music.bitchord.voice.assistant.VioTopBarButton
 import com.music.bitchord.ui.screens.SourceEditorAlert
 import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.data.sources.TrackMatcher
@@ -1599,6 +1608,7 @@ private fun BitChordApp(
             // The same line in the finally is the catch-all for every path
             // that never got this far, where nothing else would release it.
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
+            MusicVideoEngine.clearVerdict(target.videoId)
             c.swapToVersion(target)
         } finally {
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
@@ -1649,6 +1659,7 @@ private fun BitChordApp(
             convertedVideoId = video.videoId
             TrackLog.d("Player", "video switch applying '${video.title}' (${video.videoId})", song.videoId)
             val target = video.copy(
+                isVideo = true,
                 queueTier = song.queueTier,
                 queueEntryId = song.queueEntryId,
                 radioName = song.radioName,
@@ -1669,6 +1680,7 @@ private fun BitChordApp(
             // music-only path above: the service owns the flag from here, and
             // the finally only exists for the paths that never send.
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
+            MusicVideoEngine.clearVerdict(target.videoId)
             c.swapToVersion(target)
         } finally {
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
@@ -2388,6 +2400,23 @@ private fun BitChordApp(
         }
         viewModel.setSearchSource(source)
     }
+
+    // ---- Vio (Beta) foreground-only voice assistant ----
+    val (vioController, vioMicPermissionLauncher) = rememberVioAssistantHost(
+        appForeground = appForeground,
+        controller = controller,
+        currentSong = player.song,
+        isPlaying = player.isPlaying,
+        signedIn = signedIn,
+        accountName = account?.name,
+        onPlayFrom = { songs, idx, src -> playFrom(songs, idx, src) },
+        onToggleLike = toggleLikeOf,
+        onOpenLyrics = {
+            AppSettings.setLastPlayerScreen(LastPlayerScreen.LYRICS)
+            showNowPlaying = true
+        },
+    )
+    val vioState by vioController.state.collectAsStateWithLifecycle()
     // Shared by the Library tab itself and by a shelf's "Show all" page, so a
     // card opens the same way from either.
     val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
@@ -3462,6 +3491,10 @@ private fun BitChordApp(
                                 onOpenUpdateDialog = { showUpdateDialog = true },
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 onConfirmFixedVolume = { confirmFixedVolume = true },
+                                onRequestVioMicPermission = { vioMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                                onVioSettingsChanged = { vioController.syncFromSettings() },
+                                onPreviewVioWakeAck = { vioController.previewWakeWordAck(it) },
+                                onPreviewVioVoice = { vioController.previewSelectedVoice() },
                                 contentPadding = listPadding,
                             )
                         } else if (page != null) {
@@ -4479,6 +4512,19 @@ private fun BitChordApp(
                             if (route != AppRoute.Downloads) {
                                 TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
                             }
+                            if (vioState.betaEnabled && !isReleaseDetail) {
+                                VioTopBarButton(
+                                    state = vioState,
+                                    reduceMotion = reducePlayerMotion,
+                                    hazeState = hazeState,
+                                    reduceBlur = reduceDynamicBlur,
+                                    onClick = {
+                                        vioController.onTapTrigger {
+                                            vioMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    },
+                                )
+                            }
                             // Not on a release page, whose pill already carries
                             // three of its own controls — Apple Music leaves the
                             // profile off its album pages too.
@@ -4634,6 +4680,19 @@ private fun BitChordApp(
                         onActiveTabTap = onActiveTabTap,
                     )
                 }
+
+                // Bottom-center Vio (Beta) overlay hovering right above the nav bar / mini player
+                val barDp = with(LocalDensity.current) { floatingBarsHeight.intValue.toDp() }
+                VioBottomOverlay(
+                    state = vioState,
+                    reduceMotion = reducePlayerMotion,
+                    hazeState = hazeState,
+                    reduceBlur = reduceDynamicBlur,
+                    onDismiss = { vioController.cancelActiveCapture() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = barDp + 8.dp),
+                )
             }
 
         }
@@ -5291,6 +5350,21 @@ private fun BitChordApp(
                         hazeState = playerMenuHaze,
                         backdrop = if (playerLiveCanvas) livePlayerBackdrop else null,
                     )
+                    // Render Vio listening overlay directly inside the NowPlaying ModalBottomSheet window
+                    // so calling Vio during full-screen music/video preview is always visible on top.
+                    if (vioState.betaEnabled) {
+                        VioBottomOverlay(
+                            state = vioState,
+                            reduceMotion = reducePlayerMotion,
+                            hazeState = playerMenuHaze,
+                            reduceBlur = reduceDynamicBlur,
+                            onDismiss = { vioController.cancelActiveCapture() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -6035,6 +6109,10 @@ private fun BitChordApp(
                 onDismiss = { showHomeLayoutEditor = false },
             )
         }
+        VioGlassModalOverlay(
+            hazeState = hazeState,
+            reduceBlur = reduceDynamicBlur,
+        )
 
         if (songSortMenuOpen) {
             BackHandler { songSortMenuOpen = false }
@@ -6279,85 +6357,15 @@ private fun BitChordApp(
             )
         }
 
-        // ---- Discord sign-in (full screen WebView) ----
-        if (showDiscordLogin) {
-            BackHandler { showDiscordLogin = false }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { showDiscordLogin = false }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Text(
-                            "Sign in to Discord",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    DiscordLoginScreen(
-                        onTokenCaptured = { token ->
-                            AppSettings.setDiscordToken(token)
-                            showDiscordLogin = false
-                        },
-                    )
-                }
-            }
-        }
-
-        // ---- Spotify sign-in (full screen WebView) ----
-        // Out here with Discord's rather than on the Spotify page itself: see
-        // SpotifyLoginScreen for what the blurred content tree does to a WebView.
-        if (showSpotifyLogin) {
-            BackHandler { showSpotifyLogin = false }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { showSpotifyLogin = false }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Text(
-                            stringResource(R.string.spotify_sign_in),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    SpotifyLoginScreen(
-                        modifier = Modifier.navigationBarsPadding(),
-                        onConnected = { token ->
-                            AppSettings.setSpotifySpdcToken(token)
-                            showSpotifyLogin = false
-                        },
-                    )
-                }
-            }
-        }
-
-        if (showSpotifyCanvasAuth) {
-            BackHandler { showSpotifyCanvasAuth = false }
-            SpotifyCanvasAuthScreen(
-                onNavigateUp = { showSpotifyCanvasAuth = false }
-            )
-        }
+        // ---- Secondary sign-in overlays (extracted to keep BitChordApp bytecode under JVM limit) ----
+        SocialAndAuthOverlays(
+            showDiscordLogin = showDiscordLogin,
+            onDismissDiscord = { showDiscordLogin = false },
+            showSpotifyLogin = showSpotifyLogin,
+            onDismissSpotify = { showSpotifyLogin = false },
+            showSpotifyCanvasAuth = showSpotifyCanvasAuth,
+            onDismissCanvasAuth = { showSpotifyCanvasAuth = false },
+        )
 
         discordDialog?.let { which ->
             DiscordDialogHost(
@@ -6460,6 +6468,151 @@ private fun BitChordApp(
             onDismissLeftOut = { addonLeftOutOfDownload = null },
             inOwnWindow = playerRaised || songActions != null || browseActions != null,
         )
+    }
+}
+
+@Composable
+private fun rememberVioAssistantHost(
+    appForeground: Boolean,
+    controller: MediaController?,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    signedIn: Boolean,
+    accountName: String? = null,
+    onPlayFrom: (List<Song>, Int, QueueSource) -> Unit,
+    onToggleLike: (Song) -> Unit,
+    onOpenLyrics: () -> Unit,
+): Pair<VioController, androidx.activity.compose.ManagedActivityResultLauncher<String, Boolean>> {
+    val context = LocalContext.current
+    val latestController by rememberUpdatedState(controller)
+    val latestSong by rememberUpdatedState(currentSong)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    val latestSignedIn by rememberUpdatedState(signedIn)
+    val latestAccountName by rememberUpdatedState(accountName)
+    val latestPlayFrom by rememberUpdatedState(onPlayFrom)
+    val latestToggleLike by rememberUpdatedState(onToggleLike)
+    val latestOpenLyrics by rememberUpdatedState(onOpenLyrics)
+    val vioController = remember(context.applicationContext) {
+        AssistantSettingsStore.init(context.applicationContext)
+        val bridge = AndroidAssistantBridge(
+            context = context.applicationContext,
+            controllerProvider = { latestController },
+            currentSongProvider = { latestSong },
+            signedInProvider = { latestSignedIn },
+            playSongsFrom = { songs, idx, src -> latestPlayFrom(songs, idx, src) },
+            toggleLikeSong = { s -> latestToggleLike(s) },
+            openLyricsSheet = { latestOpenLyrics() },
+            accountNameProvider = { latestAccountName },
+            isPlayingProvider = { latestIsPlaying },
+        )
+        VioController(
+            context = context.applicationContext,
+            bridge = bridge,
+            duckPlayerVolume = { vol -> latestController?.volume = vol },
+        )
+    }
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            vioController.onMicPermissionGranted()
+        } else {
+            Toast.makeText(context, "Microphone permission is required for Vio (Beta)", Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(appForeground, vioController) {
+        vioController.setForeground(appForeground)
+    }
+    DisposableEffect(vioController) {
+        onDispose {
+            VioGlassModalHost.clear()
+            vioController.shutdown()
+        }
+    }
+    return vioController to micLauncher
+}
+
+@Composable
+private fun SocialAndAuthOverlays(
+    showDiscordLogin: Boolean,
+    onDismissDiscord: () -> Unit,
+    showSpotifyLogin: Boolean,
+    onDismissSpotify: () -> Unit,
+    showSpotifyCanvasAuth: Boolean,
+    onDismissCanvasAuth: () -> Unit,
+) {
+    if (showDiscordLogin) {
+        BackHandler { onDismissDiscord() }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismissDiscord) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Text(
+                        "Sign in to Discord",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                DiscordLoginScreen(
+                    onTokenCaptured = { token ->
+                        AppSettings.setDiscordToken(token)
+                        onDismissDiscord()
+                    },
+                )
+            }
+        }
+    }
+
+    if (showSpotifyLogin) {
+        BackHandler { onDismissSpotify() }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismissSpotify) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.spotify_sign_in),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                SpotifyLoginScreen(
+                    modifier = Modifier.navigationBarsPadding(),
+                    onConnected = { token ->
+                        AppSettings.setSpotifySpdcToken(token)
+                        onDismissSpotify()
+                    },
+                )
+            }
+        }
+    }
+
+    if (showSpotifyCanvasAuth) {
+        BackHandler { onDismissCanvasAuth() }
+        SpotifyCanvasAuthScreen(onNavigateUp = onDismissCanvasAuth)
     }
 }
 

@@ -525,8 +525,9 @@ object YtMusicRepository {
         if (song.isVideo) return null
         videoVersionCache[song.videoId]?.let { return it }
         officialVersion(song, wantAudio = false)?.let { video ->
-            videoVersionCache[song.videoId] = video
-            return video
+            val asVideo = video.copy(isVideo = true)
+            videoVersionCache[song.videoId] = asVideo
+            return asVideo
         }
         val target = TrackMatcher.targetOf(song)
         val cleanTitle = TrackMatcher.searchableTitle(song.title, song.artist)
