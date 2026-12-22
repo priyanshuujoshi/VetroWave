@@ -84,7 +84,16 @@ Java_com_music_bitchord_voice_assistant_WhisperNativeBridge_nativeTranscribe(
     params.print_timestamps = false;
     params.print_special = false;
     params.greedy.best_of = 1;
-    // Keep native default audio_ctx = 0 (1500 frames) so quantized tiny/small checkpoints never lose accuracy on short wake bursts.
+    // Scale encoder audio_ctx tightly to actual clip length for short wake/command bursts
+    // so mobile CPUs don't run 1500 frames (30s) of attention on a 1–3s utterance (~5-7x faster).
+    const double secs = static_cast<double>(count) / 16000.0;
+    if (secs <= 12.0) {
+        int ctxFrames = static_cast<int>((secs + 0.85) * 50.0);
+        ctxFrames = ((ctxFrames + 63) / 64) * 64;
+        if (ctxFrames < 192) ctxFrames = 192;
+        if (ctxFrames > 1500) ctxFrames = 1500;
+        params.audio_ctx = ctxFrames;
+    }
 
     const auto t0 = std::chrono::steady_clock::now();
     if (whisper_full(ctx, params, pcm.data(), static_cast<int>(pcm.size())) != 0) {

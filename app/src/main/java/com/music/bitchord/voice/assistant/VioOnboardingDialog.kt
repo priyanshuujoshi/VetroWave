@@ -240,7 +240,7 @@ fun VioOnboardingDialog(
                     ) {
                         WakeWord.entries.forEach { w ->
                             val selected = wakeWord == w
-                            val tag = if (w.gender == VoiceGender.FEMALE) "F" else "M"
+                            val tag = if (w.gender == VoiceGender.FEMALE) s("female") else s("male")
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) cs.primary.copy(alpha = 0.16f) else glassChipBg,

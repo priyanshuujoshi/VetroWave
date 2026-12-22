@@ -205,10 +205,14 @@ class VioAssistantTest {
         assertEquals("Yellow", IntentResolver.conciseSongTitle("Yellow by Coldplay"))
         assertEquals("Playing Yellow", IntentResolver.localizePlayAnnouncement(IntentResolver.conciseSongTitle("Yellow (Official Video) | Coldplay"), "en"))
 
-        // Bare "play" verb detection & STT phonetic slip resilience
+        // Bare "play" verb detection & STT phonetic slip resilience without false positives
         assertTrue(IntentResolver.isBarePlayLeadCommand("Hey Vio, play", WakeWord.VIO))
         assertTrue(IntentResolver.isBarePlayLeadCommand("play", WakeWord.VIO))
-        assertEquals(AssistantIntent.PlayQuery("Tu Aisa Kaise Hai", "song"), IntentResolver.parseLocal("pray Tu Aisa Kaise Hai", WakeWord.VIO))
+        assertEquals(AssistantIntent.PlayQuery("Tu Aisa Kaise Hai", "song"), IntentResolver.parseLocal("paly Tu Aisa Kaise Hai", WakeWord.VIO))
+        assertEquals(AssistantIntent.Unknown, IntentResolver.parseLocal("pray for me", WakeWord.VIO))
+        assertEquals(AssistantIntent.Unknown, IntentResolver.parseLocal("pay the bill", WakeWord.VIO))
+        assertEquals(AssistantIntent.Unknown, IntentResolver.parseLocal("let's play games", WakeWord.VIO))
+        assertEquals(AssistantIntent.Unknown, IntentResolver.parseLocal("play safe today", WakeWord.VIO))
 
         // Pre-Gemini on-device basic tasks work without API key; weather/complex queries require API key
         assertEquals(AssistantIntent.SetSleepTimerMinutes(15), IntentResolver.parseCommandOnly("set a 15 minute sleep timer", WakeWord.VIO))

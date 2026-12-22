@@ -244,8 +244,8 @@ class AssistantTtsEngine(context: Context) {
             val url = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=$tl&q=$encoded"
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 2_500
-                readTimeout = 3_800
+                connectTimeout = 1_500
+                readTimeout = 2_200
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
             }
             val ok = runCatching {

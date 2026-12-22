@@ -30,9 +30,10 @@ object IntentResolver {
 
     private val realPlayWords = setOf(
         "play", "plays", "played", "playing", "player", "players", "playlist", "playlists",
-        "playback", "playful", "playfully", "playground", "playgrounds", "playhouse",
-        "playmate", "playmates", "playoff", "playoffs", "playroom", "playsuit",
-        "plaything", "playthings", "playtime", "playwright", "playwrights",
+        "playback", "playbill", "playboy", "playdate", "playful", "playfully", "playfulness",
+        "playground", "playgrounds", "playhouse", "playmate", "playmates", "playoff", "playoffs",
+        "playpen", "playroom", "playset", "playsuit", "plaything", "playthings", "playtime",
+        "playwright", "playwrights", "playability", "playable",
     )
 
     private fun normalizeMergedWhisperWords(input: String): String {
@@ -54,7 +55,7 @@ object IntentResolver {
         return input.split(Regex("\\s+")).joinToString(" ") { tok ->
             val low = tok.lowercase()
             exactCompounds[low] ?: when {
-                low.startsWith("play") && low.length >= 8 && low !in realPlayWords && tok.drop(4).all { it.isLetter() } ->
+                low.startsWith("play") && low.length >= 9 && low !in realPlayWords && tok.drop(4).all { it.isLetter() } ->
                     "play " + tok.drop(4)
                 else -> tok
             }
@@ -62,9 +63,15 @@ object IntentResolver {
     }
 
     private val barePlayLeadWords = setOf(
-        "play", "pray", "pay", "ple", "pla", "plai", "paly", "playa", "प्ले",
+        "play", "paly", "plai", "प्ले",
         "bajao", "chalao", "sunao", "lagao", "बजाओ", "चलाओ", "सुनाओ",
         "toca", "reproduce", "pon", "joue", "mets",
+    )
+
+    private val nonMusicPlayIdioms = setOf(
+        "games", "a game", "game", "around", "along", "fair", "safe", "it safe",
+        "it cool", "dumb", "dead", "hard to get", "with me", "with fire", "hooky",
+        "by ear", "the fool", "a role", "a part", "sports", "football", "cricket",
     )
 
     fun isBarePlayLeadCommand(rawTranscript: String, wakeWord: WakeWord): Boolean {
@@ -258,15 +265,20 @@ object IntentResolver {
         }
 
         val playMatch = Regex(
-            "^(?:please\\s+|zara\\s+|ek\\s+baar\\s+|can\\s+you\\s+|could\\s+you\\s+|i\\s+want\\s+to\\s+|प्लीज\\s+|ज़रा\\s+)?(?:play\\s+kar\\s+do|play\\s+karo|play|pray|pay|ple|pla|plai|paly|playa|put\\s+on|listen\\s+to|queue|bajao|chalao|sunao|lagao|toca|reproduce|pon|escuchar|joue|mets|شغل|شغّل|ابدأ|ابدا|چلاؤ|بجاؤ|سناؤ|چلائیں|प्ले\\s+कर\\s+दो|प्ले\\s+करो|प्ले|प्लाय|बजा\\s+दो|चला\\s+दो|लगा\\s+दो|सुना\\s+दो|बजाओ|चलाओ|सुनाओ|लगाओ)\\s+(.+)$",
+            "^(?:please\\s+|just\\s+|now\\s+|ok\\s+|okay\\s+|yeah\\s+|zara\\s+|ek\\s+baar\\s+|can\\s+you\\s+|could\\s+you\\s+|i\\s+want\\s+to\\s+|प्लीज\\s+|ज़रा\\s+)?(?:play\\s+kar\\s+do|play\\s+karo|play|paly|plai|put\\s+on|listen\\s+to|queue|bajao|chalao|sunao|lagao|toca|reproduce|pon|escuchar|joue|mets|شغل|شغّل|ابدأ|ابدا|چلاؤ|بجاؤ|سناؤ|چلائیں|प्ले\\s+कर\\s+दो|प्ले\\s+करो|प्ले|बजा\\s+दो|चला\\s+दो|लगा\\s+दो|सुना\\s+दो|बजाओ|चलाओ|सुनाओ|लगाओ)\\s+(.+)$",
             RegexOption.IGNORE_CASE,
         ).find(cleaned)
         if (playMatch != null) {
             val rawTarget = playMatch.groupValues[1]
                 .replace(Regex("^(?:a|an|the|some)\\s+", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("\\s+(?:on|in)\\s+vetrowave$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+(?:please|now|right\\s+now)$", RegexOption.IGNORE_CASE), "")
                 .trim()
-            if (rawTarget.isNotEmpty()) {
+            val normIdiom = rawTarget.lowercase()
+            val isNonMusicIdiom = nonMusicPlayIdioms.any { idiom ->
+                normIdiom == idiom || normIdiom.startsWith("$idiom ") || normIdiom.endsWith(" $idiom")
+            }
+            if (rawTarget.isNotEmpty() && !isNonMusicIdiom) {
                 val lowerTarget = rawTarget.lowercase()
                 if (lowerTarget in setOf("my liked songs", "liked songs", "liked music", "my favorite songs", "favorite songs", "favorites", "favourites", "पसंदीदा गाने")) {
                     return AssistantIntent.PlayLikedSongs
@@ -642,8 +654,8 @@ object IntentResolver {
             @seek <signed seconds, e.g. 15 or -15>
             @weather <city or empty>
 
-            Music rules: If the user asks to play, listen to, or put on ANY song or names a song title (Hindi, Hinglish, or English — even if speech recognition transcribed Devanagari or minor misspellings), ALWAYS emit `@play <clean searchable Roman song title>` first! For example, "play Gharahua" or "pahli dafa bajao" or "तू ऐसा कैसा है चलाओ" -> emit `@play Gharahua`, `@play Pehli Dafa`, `@play Tu Aisa Kaise Hai`. NEVER merely talk about a song without emitting `@play` when the user wanted to play it!
-            Conversation rules: For greetings ("how are you", "how was your day", "kaisi ho", "kaise ho"), opinions ("what do you like"), apologies, thanks, jokes, facts, math, or general Q&A, do NOT emit `@play` or any `@` tag — reply naturally in plain spoken sentences. NEVER confuse Hindi greetings like "kaisi ho" / "kaise ho" with song names, and NEVER say "I don't know".
+            Music rules: ONLY emit `@play`, `@play_artist`, `@play_playlist`, or `@play_album` when the user EXPLICITLY asks to play, put on, queue, or listen to a song/artist/playlist (for example "play Gharahua", "pahli dafa bajao", or "तू ऐसा कैसा है चलाओ" -> emit `@play Gharahua`, `@play Pehli Dafa`, `@play Tu Aisa Kaise Hai`). Do NOT guess or emit `@play` if the user was only talking or asking a question!
+            Conversation rules: For greetings ("how are you", "how was your day", "kaisi ho", "kaise ho"), opinions ("what do you like"), apologies, thanks, jokes, facts, math, or general Q&A, NEVER emit `@play` or any `@` tag — reply naturally in plain spoken sentences. NEVER confuse Hindi greetings or casual sentences with song titles, and NEVER say "I don't know".
         """.trimIndent()
     }
 

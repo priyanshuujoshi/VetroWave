@@ -60,7 +60,7 @@ object WhisperNativeBridge {
 
     private fun optimalThreads(context: Context): Int {
         val cores = Runtime.getRuntime().availableProcessors()
-        return if (isLowMemoryDevice(context)) cores.coerceIn(1, 2) else cores.coerceIn(2, 3)
+        return if (isLowMemoryDevice(context)) cores.coerceIn(2, 3) else cores.coerceIn(3, 4)
     }
 
     suspend fun ensureWakeLoaded(context: Context): Boolean = withContext(Dispatchers.IO) {

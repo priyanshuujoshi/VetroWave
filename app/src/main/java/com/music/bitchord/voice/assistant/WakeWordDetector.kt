@@ -168,7 +168,7 @@ class WakeWordDetector(private val context: Context) {
                 }
 
                 val frame = ShortArray(VAD_FRAME)
-                val ring = PcmRingBuffer((SAMPLE_RATE * 0.45).toInt()) // 450ms pre-roll before voice start
+                val ring = PcmRingBuffer((SAMPLE_RATE * 0.35).toInt()) // 350ms pre-roll before voice start
                 val phrase = ArrayList<Short>(SAMPLE_RATE * 2)
                 var inPhrase = false
                 var ambientRms = 90.0
@@ -243,21 +243,21 @@ class WakeWordDetector(private val context: Context) {
                         } else {
                             quietFrames++
                         }
-                        val enoughSilenceTail = quietFrames >= 9 && speechFrames >= 3
-                        val maxWindowSamples = if (playingMusic) (SAMPLE_RATE * 1.45).toInt() else (SAMPLE_RATE * 2.1).toInt()
+                        val enoughSilenceTail = quietFrames >= 4 && speechFrames >= 3
+                        val maxWindowSamples = if (playingMusic) (SAMPLE_RATE * 1.10).toInt() else (SAMPLE_RATE * 1.00).toInt()
                         val reachedMaxLength = phrase.size >= maxWindowSamples
                         if (enoughSilenceTail || reachedMaxLength) {
-                            val cooldownMs = if (playingMusic && consecutiveMusicRejects >= 3) 220L else 0L
+                            val cooldownMs = if (playingMusic && consecutiveMusicRejects >= 3) 200L else 0L
                             val canDispatch = !playingMusic || (now - lastVerifierDispatchMs) >= cooldownMs
                             // Never drop audio during continuous music playback: dispatch sliding windows
-                            // with a 0.50s overlap tail so a "Hey Vio" call over vocals is never missed or split.
-                            if (canDispatch && phrase.size >= (SAMPLE_RATE * 0.32).toInt() && speechFrames >= 3) {
+                            // with a 0.38s overlap tail so a "Hey Vio" call over vocals is never missed or split.
+                            if (canDispatch && phrase.size >= (SAMPLE_RATE * 0.30).toInt() && speechFrames >= 3) {
                                 lastVerifierDispatchMs = now
                                 if (playingMusic) consecutiveMusicRejects++ else consecutiveMusicRejects = 0
                                 candidates.trySend(phrase.toShortArray())
                             }
                             if (playingMusic && reachedMaxLength && !enoughSilenceTail) {
-                                val keepSamples = (SAMPLE_RATE * 0.50).toInt().coerceAtMost(phrase.size)
+                                val keepSamples = (SAMPLE_RATE * 0.38).toInt().coerceAtMost(phrase.size)
                                 val tail = ArrayList<Short>(keepSamples)
                                 for (k in (phrase.size - keepSamples) until phrase.size) tail.add(phrase[k])
                                 phrase.clear()
@@ -298,9 +298,9 @@ class WakeWordDetector(private val context: Context) {
     @SuppressLint("MissingPermission")
     suspend fun captureCommandSpeech(
         canRun: () -> Boolean,
-        maxDurationMs: Long = 8_500L,
+        maxDurationMs: Long = 7_500L,
         noSpeechTimeoutMs: Long = 5_000L,
-        silenceTailMs: Long = 1_050L,
+        silenceTailMs: Long = 620L,
         onLevel: (Float) -> Unit,
     ): CapturedSpeech? = withContext(Dispatchers.IO) {
         val useSilero = SileroVadEngine.ensureLoaded(context)
@@ -367,7 +367,7 @@ class WakeWordDetector(private val context: Context) {
                     voicedFrames++
                     if (voicedFrames >= 3) heardSpeech = true
                     lastSpeechMs = now
-                } else if (heardSpeech && (now - lastSpeechMs) >= silenceTailMs && (now - startMs) >= 1_200L) {
+                } else if (heardSpeech && (now - lastSpeechMs) >= silenceTailMs && (now - startMs) >= 650L) {
                     break
                 }
             }
@@ -424,6 +424,9 @@ class WakeWordDetector(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, effectiveLang)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 580L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 750L)
         }
         var lastPartial = ""
         var speechStarted = false

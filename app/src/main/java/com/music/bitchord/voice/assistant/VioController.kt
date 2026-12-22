@@ -330,21 +330,10 @@ class VioController(
                                 AssistantSettingsStore.log("Stage 1 ignored: '${localHeard.ifBlank { "<noise>" }}'")
                                 return@monitorWakeWord false
                             }
-                            // If user spoke a one-breath command ("Hey Vio play Teri Marzi Hai"), upgrade the
-                            // trailing speech via Stage 2 Groq/Gemini/Small Whisper for full Hindi/English accuracy.
-                            var resolvedWakeText = localHeard
-                            val strippedDraft = WakeWordMatcher.stripWakeGreeting(localHeard, wakeWord)
-                            if (preRoll.size >= (WakeWordDetector.SAMPLE_RATE * 1.55).toInt() && strippedDraft.split(" ").count { it.isNotBlank() } >= 2) {
-                                val accurate = if (groqKey.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0) {
-                                    (GroqSttClient.transcribeWav(wavBytes(), groqKey, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim()
-                                } else if (VoiceModelDownloader.isWhisperInstalled(context, AssistantSettingsStore.offlineAsrTier.value)) {
-                                    WhisperNativeBridge.transcribePcm(context, preRoll, lang.whisperCode, wakeWord)?.trim()
-                                } else null
-                                if (!accurate.isNullOrBlank()) resolvedWakeText = accurate
-                            }
-                            AssistantSettingsStore.log("Stage 1 verified wake phrase: '$resolvedWakeText'")
+                            // Trigger immediately once local Stage 1 Whisper matches the wake phrase (no slow blocking re-decode!)
+                            AssistantSettingsStore.log("Stage 1 verified wake phrase: '$localHeard'")
                             triggered = true
-                            startStage2Session(fromWakeWord = true, preRollPcm = preRoll, wakeTranscript = resolvedWakeText)
+                            startStage2Session(fromWakeWord = true, preRollPcm = preRoll, wakeTranscript = localHeard)
                             true
                         },
                     )
@@ -415,17 +404,23 @@ class VioController(
                 }
 
                 // Speak warm Siri "Mhm?" / "Uh-huh?" ONLY when called hands-free without a lead-in verb like "play".
-                // Wait 170ms afterward so speaker echo dies completely before opening Stage 2 microphone.
+                // Start Stage 2 capture rapidly after the ack fades so user doesn't wait to speak.
                 if (fromWakeWord && initialInlineCommand == null && pendingPlayPrefix == null && !isFollowUpTurn) {
                     ttsEngine.playWakeAck(wakeWord.gender)
-                    delay(170)
+                    delay(85)
                     _state.update { it.copy(statusText = VioL10n.t(VioL10n.currentLang(), "listening")) }
                 }
 
                 val transcriptResult = if (initialInlineCommand != null) {
                     SttResult.Success(initialInlineCommand, null)
                 } else {
-                    val res = captureAndTranscribe(engine, groqKey, wakeWord, currentPreRoll)
+                    val res = captureAndTranscribe(
+                        engine = engine,
+                        groqKey = groqKey,
+                        wakeWord = wakeWord,
+                        preRollPcm = currentPreRoll,
+                        expectSongTitle = pendingPlayPrefix != null,
+                    )
                     currentPreRoll = null
                     res
                 }
@@ -650,6 +645,7 @@ class VioController(
         groqKey: String,
         wakeWord: WakeWord,
         preRollPcm: ShortArray?,
+        expectSongTitle: Boolean = false,
     ): SttResult {
         val lang = AssistantSettingsStore.speechLanguage.value
         val openAiKey = AssistantSettingsStore.openAiKey.value.trim()
@@ -682,6 +678,7 @@ class VioController(
 
         val captured = wakeDetector.captureCommandSpeech(
             canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+            silenceTailMs = if (expectSongTitle) 820L else 620L,
             onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
         ) ?: return SttResult.Error("SILENT")
 
