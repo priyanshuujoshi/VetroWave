@@ -455,6 +455,8 @@ class WakeWordDetector(private val context: Context) {
                 if (!deferred.isCompleted) {
                     if (lastPartial.isNotBlank()) {
                         deferred.complete(Result.success(lastPartial.trim()))
+                    } else if (!speechStarted && (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH)) {
+                        deferred.complete(Result.failure(IllegalStateException("SILENT")))
                     } else {
                         deferred.complete(Result.failure(IllegalStateException("Speech error $error")))
                     }
@@ -467,13 +469,13 @@ class WakeWordDetector(private val context: Context) {
         val result = withTimeoutOrNull(8_500L) {
             while (!deferred.isCompleted && canRun()) {
                 if (!speechStarted && System.currentTimeMillis() - listenStartMs >= 5_000L) {
-                    return@withTimeoutOrNull Result.failure<String>(IllegalStateException("Speech timeout"))
+                    return@withTimeoutOrNull Result.failure<String>(IllegalStateException("SILENT"))
                 }
                 delay(60)
             }
             if (deferred.isCompleted) deferred.await()
             else Result.failure(IllegalStateException("Cancelled"))
-        } ?: Result.failure(IllegalStateException("Listening timed out"))
+        } ?: Result.failure(IllegalStateException(if (speechStarted) "Listening timed out" else "SILENT"))
 
         runCatching { recognizer.cancel() }
         runCatching { recognizer.destroy() }

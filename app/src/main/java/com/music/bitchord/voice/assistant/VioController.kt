@@ -654,14 +654,14 @@ class VioController(
         val lang = AssistantSettingsStore.speechLanguage.value
         val openAiKey = AssistantSettingsStore.openAiKey.value.trim()
         val geminiKey = AssistantSettingsStore.geminiKey.value.trim()
-        val hasLocalModel = WhisperNativeBridge.ensureLoaded(context)
+        val hasDedicatedOfflineModel = WhisperNativeBridge.resolveInstalledWhisperFile(context) != null
         val hasReadyCloudKey = (groqKey.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0) ||
             (openAiKey.isNotBlank() && OpenAiSttClient.remainingCooldownSeconds() == 0) ||
             (geminiKey.isNotBlank() && GeminiSttClient.remainingCooldownSeconds() == 0)
 
         val useSystemDirect = _state.value.foregroundAllowed && (
             engine == AssistantSpeechEngine.SYSTEM_SPEECH ||
-                (engine == AssistantSpeechEngine.SMART_AUTO && !hasLocalModel && !hasReadyCloudKey)
+                (engine == AssistantSpeechEngine.SMART_AUTO && !hasDedicatedOfflineModel && !hasReadyCloudKey)
             )
 
         if (useSystemDirect) {
@@ -672,11 +672,12 @@ class VioController(
                 onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
             )
             val txt = sysRes.getOrNull().orEmpty().trim()
-            return if (txt.isNotBlank()) {
-                SttResult.Success(txt, null)
-            } else {
-                SttResult.Error(sysRes.exceptionOrNull()?.message ?: "Didn't catch that")
+            if (txt.isNotBlank()) return SttResult.Success(txt, null)
+            val errMsg = sysRes.exceptionOrNull()?.message.orEmpty()
+            if (errMsg.equals("SILENT", ignoreCase = true) || engine == AssistantSpeechEngine.SYSTEM_SPEECH) {
+                return SttResult.Error(errMsg.ifBlank { "Didn't catch that" })
             }
+            // Device speech unavailable (e.g. offline/ROM without Google Speech): fall back to bundled offline Whisper below.
         }
 
         val captured = wakeDetector.captureCommandSpeech(
@@ -868,7 +869,11 @@ class VioController(
             AssistantIntent.PreviousTrack -> { bridge.previousTrack(); message = "Playing previous" }
             is AssistantIntent.SeekRelativeSeconds -> {
                 bridge.seekBySeconds(intent.deltaSeconds)
-                message = if (intent.deltaSeconds >= 0) "Forwarded ${intent.deltaSeconds}s" else "Rewound ${-intent.deltaSeconds}s"
+                message = when {
+                    intent.deltaSeconds <= -30_000 -> "Restarting song"
+                    intent.deltaSeconds >= 0 -> "Forwarded ${intent.deltaSeconds}s"
+                    else -> "Rewound ${-intent.deltaSeconds}s"
+                }
             }
             AssistantIntent.LikeCurrent -> {
                 message = bridge.toggleLikeCurrent().getOrElse { it.message ?: "No active track" }

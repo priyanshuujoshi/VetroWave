@@ -114,13 +114,16 @@ object IntentResolver {
                 return AssistantIntent.LikeCurrent
             lower.contains("open lyrics") || lower.contains("show lyrics") || lower.contains("show me the lyrics") || lower == "lyrics" ->
                 return AssistantIntent.OpenLyrics
-            lower == "shuffle" || lower == "shuffle on" || lower == "turn on shuffle" || lower == "enable shuffle" ->
+            lower == "shuffle" || lower == "shuffle on" || lower == "turn on shuffle" ||
+                lower == "enable shuffle" || lower == "turn shuffle on" ||
+                lower == "shuffle songs" || lower == "shuffle music" || lower == "shuffle my music" || lower == "shuffle my playlist" ->
                 return AssistantIntent.ToggleShuffle(true)
-            lower == "shuffle off" || lower == "turn off shuffle" || lower == "disable shuffle" ->
+            lower == "shuffle off" || lower == "turn off shuffle" || lower == "disable shuffle" ||
+                lower == "turn shuffle off" || lower == "stop shuffle" ->
                 return AssistantIntent.ToggleShuffle(false)
-            lower == "karaoke" || lower == "karaoke on" || lower == "turn on karaoke" || lower == "enable karaoke" ->
+            lower == "karaoke" || lower == "karaoke on" || lower == "turn on karaoke" || lower == "enable karaoke" || lower == "turn karaoke on" ->
                 return AssistantIntent.ToggleKaraoke(true)
-            lower == "karaoke off" || lower == "turn off karaoke" || lower == "disable karaoke" ->
+            lower == "karaoke off" || lower == "turn off karaoke" || lower == "disable karaoke" || lower == "turn karaoke off" ->
                 return AssistantIntent.ToggleKaraoke(false)
             lower.contains("what time") || lower.contains("what's the time") || lower.contains("whats the time") ||
                 lower == "time" || lower.contains("current time") || lower.contains("kitne baje") || lower.contains("samay kya") ||
@@ -128,15 +131,8 @@ object IntentResolver {
                 lower.contains("que hora") || lower.contains("quelle heure") ->
                 return AssistantIntent.CurrentTime
             lower.contains("what's the date") || lower.contains("whats the date") || lower.contains("today's date") ||
-                lower.contains("what day is it") || lower.contains("आज की तारीख") ->
+                lower.contains("what day is it") || lower.contains("what day is today") || lower.contains("आज की तारीख") ->
                 return AssistantIntent.CurrentDate
-            lower.contains("weather") || lower.contains("temperature") || lower.contains("forecast") ||
-                lower.contains("mausam") || lower.contains("मौसम") || lower.contains("तापमान") -> {
-                val locMatch = Regex("(?:in|at|for|में|का)\\s+([a-zA-Z\\p{L}\\s]{2,30})$", RegexOption.IGNORE_CASE).find(cleaned)
-                val loc = locMatch?.groupValues?.get(1)?.trim()
-                    ?.takeIf { it.lowercase() !in setOf("today", "now", "right now", "outside", "आज") }
-                return AssistantIntent.WeatherQuery(loc)
-            }
             lower.contains("what song") || lower.contains("what is playing") || lower.contains("what's playing") ||
                 lower.contains("कौन सा गाना") ->
                 return AssistantIntent.WhatIsPlaying
@@ -154,37 +150,49 @@ object IntentResolver {
         Regex("(?:skip|forward|seek)\\s+(?:ahead\\s+)?(\\d+)\\s*(?:s|sec|seconds?)").find(lower)?.let { m ->
             return AssistantIntent.SeekRelativeSeconds(m.groupValues[1].toIntOrNull() ?: 15)
         }
-        Regex("(?:rewind|back)\\s+(\\d+)\\s*(?:s|sec|seconds?)").find(lower)?.let { m ->
+        Regex("(?:rewind|back|go\\s+back)\\s+(\\d+)\\s*(?:s|sec|seconds?)").find(lower)?.let { m ->
             return AssistantIntent.SeekRelativeSeconds(-(m.groupValues[1].toIntOrNull() ?: 15))
         }
-        Regex("(?:set\\s+)?volume\\s+(?:to\\s+)?(\\d{1,3})\\s*%?").find(lower)?.let { m ->
+        if (lower in setOf("restart", "restart song", "restart this song", "play from start", "start over", "replay", "replay this song")) {
+            return AssistantIntent.SeekRelativeSeconds(-36_000)
+        }
+        Regex("(?:set\\s+(?:the\\s+)?|turn\\s+)?volume\\s+(?:to\\s+)?(\\d{1,3})\\s*(?:%|percent)?").find(lower)?.let { m ->
             return AssistantIntent.SetVolumePercent((m.groupValues[1].toIntOrNull() ?: 50).coerceIn(0, 100))
         }
-        if (lower == "mute" || lower == "volume zero") return AssistantIntent.SetVolumePercent(0)
-        if (lower == "volume up" || lower == "louder") return AssistantIntent.SetVolumePercent(85)
-        if (lower == "volume down" || lower == "quieter") return AssistantIntent.SetVolumePercent(35)
+        if (lower in setOf("mute", "mute volume", "volume zero")) return AssistantIntent.SetVolumePercent(0)
+        if (lower in setOf("volume up", "turn up volume", "turn up the volume", "increase volume", "increase the volume", "turn it up", "louder")) {
+            return AssistantIntent.SetVolumePercent(85)
+        }
+        if (lower in setOf("volume down", "turn down volume", "turn down the volume", "decrease volume", "decrease the volume", "turn it down", "quieter")) {
+            return AssistantIntent.SetVolumePercent(35)
+        }
 
         // Repeat / Loop commands
         when {
-            lower in setOf("repeat off", "turn off repeat", "disable repeat", "stop repeat", "stop looping", "loop off") ->
+            lower in setOf("repeat off", "turn off repeat", "turn repeat off", "disable repeat", "stop repeat", "stop repeating", "stop looping", "loop off", "turn off loop") ->
                 return AssistantIntent.SetRepeatMode("off")
-            lower in setOf("repeat one", "repeat this song", "repeat song", "loop this song", "loop song", "loop on", "repeat on", "enable repeat", "turn on repeat") ->
+            lower in setOf("repeat one", "repeat this song", "repeat song", "repeat the song", "loop this song", "loop song", "loop on", "repeat on", "repeat", "enable repeat", "turn on repeat", "turn repeat on") ->
                 return AssistantIntent.SetRepeatMode("one")
-            lower in setOf("repeat all", "repeat queue", "repeat playlist", "loop playlist", "loop all") ->
+            lower in setOf("repeat all", "repeat queue", "repeat playlist", "repeat the playlist", "loop playlist", "loop all") ->
                 return AssistantIntent.SetRepeatMode("all")
         }
 
-        // Sleep timer commands
-        if (lower in setOf("cancel sleep timer", "turn off sleep timer", "stop sleep timer", "disable sleep timer", "sleep timer off", "sleep timer band karo", "स्लीप टाइमर बंद करो")) {
+        // Sleep timer commands (natural Google Assistant phrasing included)
+        if (lower in setOf("cancel sleep timer", "cancel timer", "cancel the sleep timer", "turn off sleep timer", "turn off the sleep timer", "stop sleep timer", "disable sleep timer", "clear sleep timer", "sleep timer off", "sleep timer band karo", "स्लीप टाइमर बंद करो")) {
             return AssistantIntent.CancelSleepTimer
         }
-        if (lower in setOf("stop after this song", "sleep after this song", "pause after this song", "stop after current track")) {
+        if (lower in setOf("stop after this song", "sleep after this song", "pause after this song", "stop after current track", "stop after this track")) {
             return AssistantIntent.SetSleepTimerAfterTrack
         }
-        Regex("(?:sleep\\s+timer|stop\\s+(?:music\\s+)?(?:in|after))\\s+(?:for\\s+|in\\s+)?(\\d{1,3})\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|घंटे|मिनट)?").find(lower)?.let { m ->
+        Regex("(?:set\\s+(?:a\\s+|the\\s+)?sleep\\s+timer|set\\s+(?:a\\s+)?timer|sleep\\s+timer|sleep|stop\\s+(?:music|playing)?|pause\\s+(?:music|playing)?)\\s+(?:for\\s+|in\\s+|after\\s+|to\\s+)?(\\d{1,3})\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|घंटे|मिनट)?").find(lower)?.let { m ->
             val num = m.groupValues[1].toIntOrNull() ?: 30
             val unit = m.groupValues[2]
             val mins = if (unit.startsWith("h") || unit == "घंटे") num * 60 else num
+            return AssistantIntent.SetSleepTimerMinutes(mins.coerceIn(1, 720))
+        }
+        Regex("(?:set\\s+(?:a\\s+|the\\s+)?)?(\\d{1,3})[-\\s]+(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|मिनट)\\s+(?:sleep\\s+)?timer").find(lower)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull() ?: 30
+            val mins = if (m.groupValues[2].startsWith("h")) num * 60 else num
             return AssistantIntent.SetSleepTimerMinutes(mins.coerceIn(1, 720))
         }
         Regex("(\\d{1,3})\\s*(?:min|mins|minute|minutes|मिनट)\\s+(?:ka\\s+|का\\s+)?sleep\\s+timer").find(lower)?.let { m ->
@@ -193,12 +201,12 @@ object IntentResolver {
         }
 
         // Download current song
-        if (lower in setOf("download this song", "download song", "download this track", "save this song offline", "download current song", "is gaane ko download karo", "गाना डाउनलोड करो", "डाउनलोड करो")) {
+        if (lower in setOf("download", "download this", "download this song", "download song", "download this track", "save this song offline", "save offline", "download current song", "is gaane ko download karo", "गाना डाउनलोड करो", "डाउनलोड करो")) {
             return AssistantIntent.DownloadCurrent
         }
 
         // Add current song to playlist
-        Regex("^(?:please\\s+)?add\\s+(?:this\\s+|the\\s+current\\s+)?(?:(?:song|track)\\s+)?to\\s+(?:my\\s+)?(?:playlist\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(cleaned)?.let { m ->
+        Regex("^(?:please\\s+|can\\s+you\\s+)?(?:add|put|save)\\s+(?:this\\s+|the\\s+current\\s+)?(?:(?:song|track)\\s+)?(?:to|in|into)\\s+(?:my\\s+)?(?:playlist\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(cleaned)?.let { m ->
             val pl = m.groupValues[1].replace(Regex("\\s+playlist$", RegexOption.IGNORE_CASE), "").trim()
             if (pl.isNotEmpty() && !pl.equals("favorites", ignoreCase = true) && !pl.equals("liked songs", ignoreCase = true)) {
                 return AssistantIntent.AddToPlaylist(pl)
@@ -403,6 +411,33 @@ object IntentResolver {
         }
     }
 
+    fun parseWeatherQuery(rawTranscript: String, wakeWord: WakeWord): AssistantIntent.WeatherQuery? {
+        val cleaned = normalizeMergedWhisperWords(
+            WakeWordMatcher.stripWakeGreeting(rawTranscript, wakeWord).trim().trimEnd('.', '!', '?'),
+        )
+        val lower = cleaned.lowercase()
+        if (lower.contains("weather") || lower.contains("temperature") || lower.contains("forecast") ||
+            lower.contains("mausam") || lower.contains("मौसम") || lower.contains("तापमान")
+        ) {
+            val locMatch = Regex("\\b(?:in|at|for|में|का)\\s+([\\p{L}\\s]{2,30})$", RegexOption.IGNORE_CASE).find(cleaned)
+            val loc = locMatch?.groupValues?.get(1)?.trim()
+                ?.takeIf { it.lowercase() !in setOf("today", "now", "right now", "outside", "आज") }
+            return AssistantIntent.WeatherQuery(loc)
+        }
+        return null
+    }
+
+    private fun localizeApiKeyRequiredReply(langFamily: String): String = when (langFamily.lowercase()) {
+        "hi" -> "मौसम और स्मार्ट सवालों के लिए Vio Settings में फ्री Groq, Gemini या OpenAI API कुंजी जोड़ें। गाना चलाना, स्लीप टाइमर और बेसिक कंट्रोल बिना कुंजी के काम करते हैं।"
+        "ur" -> "موسم اور پیچیدہ سوالات کے لیے Vio Settings میں Groq، Gemini یا OpenAI API کلید شامل کریں۔ بنیادی میوزک کنٹرول بغیر کلید کے کام کرتے ہیں۔"
+        "es" -> "Agrega una clave API gratuita de Groq, Gemini u OpenAI en Ajustes de Vio para el clima y preguntas complejas. Los controles básicos de música funcionan sin clave."
+        "pt" -> "Adicione uma chave API gratuita do Groq, Gemini ou OpenAI nas Configurações do Vio para clima e perguntas complexas. Controles básicos funcionam sem chave."
+        "fr" -> "Ajoutez une clé API gratuite Groq, Gemini ou OpenAI dans les paramètres Vio pour la météo et les questions complexes. Les commandes musicales de base fonctionnent sans clé."
+        "ar" -> "أضف مفتاح Groq أو Gemini أو OpenAI مجاني في إعدادات Vio للطقس والأسئلة المعقدة. أدوات التحكم الأساسية في الموسيقى تعمل بدون مفتاح."
+        "ru" -> "Добавьте бесплатный ключ Groq, Gemini или OpenAI в настройках Vio для погоды и сложных вопросов. Базовое управление музыкой работает без ключа."
+        else -> "Add a free Groq, Gemini, or OpenAI API key in Vio Settings for weather and smart questions. Basic music controls and timers work on-device without a key."
+    }
+
     suspend fun resolveWithFallback(
         transcript: String,
         wakeWord: WakeWord,
@@ -420,6 +455,14 @@ object IntentResolver {
         if (cleaned.isBlank()) return ResolvedAssistantResult(AssistantIntent.Unknown)
 
         val openAiKey = AssistantSettingsStore.openAiKey.value.trim()
+        val hasAnyApiKey = groqKey.isNotBlank() || geminiKey.isNotBlank() || openAiKey.isNotBlank()
+        if (!hasAnyApiKey) {
+            val langFamily = detectLanguageFamily(cleaned)
+            return ResolvedAssistantResult(AssistantIntent.SpeakReply(localizeApiKeyRequiredReply(langFamily)))
+        }
+
+        parseWeatherQuery(transcript, wakeWord)?.let { return ResolvedAssistantResult(it) }
+
         if (allowLlmFallback) {
             val sysPrompt = buildWacosSystemPrompt(wakeWord, nowPlaying, userName)
             if (groqKey.isNotBlank()) {

@@ -102,9 +102,9 @@ class VioAssistantTest {
         assertEquals("Kesariya", (hindiSuffixPlay as AssistantIntent.PlayQuery).query)
         assertEquals(AssistantIntent.PlayLikedSongs, IntentResolver.parseLocal("Hey Luna play my liked songs", WakeWord.LUNA))
         assertEquals(AssistantIntent.NextTrack, IntentResolver.parseLocal("siguiente", WakeWord.VIO))
-        assertEquals(AssistantIntent.WeatherQuery(null), IntentResolver.parseLocal("How's the weather today?", WakeWord.VIO))
-        assertEquals(AssistantIntent.WeatherQuery("Mumbai"), IntentResolver.parseLocal("weather in Mumbai", WakeWord.VIO))
-        assertEquals(AssistantIntent.WeatherQuery(null), IntentResolver.parseLocal("आज मौसम कैसा है", WakeWord.VIO))
+        assertEquals(AssistantIntent.WeatherQuery(null), IntentResolver.parseWeatherQuery("How's the weather today?", WakeWord.VIO))
+        assertEquals(AssistantIntent.WeatherQuery("Mumbai"), IntentResolver.parseWeatherQuery("weather in Mumbai", WakeWord.VIO))
+        assertEquals(AssistantIntent.WeatherQuery(null), IntentResolver.parseWeatherQuery("आज मौसम कैसा है", WakeWord.VIO))
         assertTrue(IntentResolver.parseLocal("How are you?", WakeWord.VIO) is AssistantIntent.SpeakReply)
         assertTrue(IntentResolver.parseLocal("Who are you?", WakeWord.VIO) is AssistantIntent.SpeakReply)
         assertTrue(IntentResolver.parseLocal("Hey Vio kaise ho", WakeWord.VIO) is AssistantIntent.SpeakReply)
@@ -209,6 +209,17 @@ class VioAssistantTest {
         assertTrue(IntentResolver.isBarePlayLeadCommand("Hey Vio, play", WakeWord.VIO))
         assertTrue(IntentResolver.isBarePlayLeadCommand("play", WakeWord.VIO))
         assertEquals(AssistantIntent.PlayQuery("Tu Aisa Kaise Hai", "song"), IntentResolver.parseLocal("pray Tu Aisa Kaise Hai", WakeWord.VIO))
+
+        // Pre-Gemini on-device basic tasks work without API key; weather/complex queries require API key
+        assertEquals(AssistantIntent.SetSleepTimerMinutes(15), IntentResolver.parseCommandOnly("set a 15 minute sleep timer", WakeWord.VIO))
+        assertEquals(AssistantIntent.SetSleepTimerMinutes(120), IntentResolver.parseCommandOnly("set sleep timer for 2 hours", WakeWord.VIO))
+        assertEquals(AssistantIntent.CancelSleepTimer, IntentResolver.parseCommandOnly("turn off the sleep timer", WakeWord.VIO))
+        assertEquals(AssistantIntent.SeekRelativeSeconds(-36_000), IntentResolver.parseCommandOnly("restart this song", WakeWord.VIO))
+        assertEquals(AssistantIntent.SetVolumePercent(85), IntentResolver.parseCommandOnly("turn up the volume", WakeWord.VIO))
+        assertEquals(AssistantIntent.ToggleShuffle(true), IntentResolver.parseCommandOnly("shuffle my music", WakeWord.VIO))
+        assertEquals(AssistantIntent.AddToPlaylist("Drive"), IntentResolver.parseCommandOnly("put this in Drive playlist", WakeWord.VIO))
+        assertEquals(AssistantIntent.Unknown, IntentResolver.parseCommandOnly("how is the weather today", WakeWord.VIO))
+        assertEquals(AssistantIntent.WeatherQuery("Mumbai"), IntentResolver.parseWeatherQuery("what is the weather in Mumbai", WakeWord.VIO))
     }
 
     @Test
