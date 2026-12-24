@@ -331,13 +331,15 @@ class WakeWordDetector(private val context: Context) {
                     if (!playingMusic) {
                         playingMusic = true
                         if (!activeStrictMusic) {
+                            kwsSession.close()
+                            rawMusicKwsSession?.close()
+                            rawMusicKwsSession = null
                             SherpaKwsEngine.openSession(
                                 context = context,
                                 wakeWord = wakeWord,
                                 strictMusicMode = true,
                                 calibratedRmsFloor = AssistantSettingsStore.calibratedRmsFloor.value,
                             )?.let { upgraded ->
-                                kwsSession.close()
                                 kwsSession = upgraded
                                 activeStrictMusic = true
                             }
@@ -1343,6 +1345,7 @@ class WakeWordDetector(private val context: Context) {
         var micSrcName = externalStreamBridge?.micSrcName ?: "recognizer_internal"
         var hasHwAec = externalStreamBridge?.aecEnabled == true
 
+        var externalPipeOwnedByStream = false
         if (useExtraAudioSource && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (externalStreamBridge != null) {
                 val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull()
@@ -1351,22 +1354,27 @@ class WakeWordDetector(private val context: Context) {
                     writeFd = pipe[1]
                     val out = runCatching { ParcelFileDescriptor.AutoCloseOutputStream(writeFd) }.getOrNull()
                     if (out != null) {
+                        externalPipeOwnedByStream = true
                         if (!externalStreamBridge.preRollSent && externalStreamBridge.initialPreRollPcm.isNotEmpty()) {
                             externalStreamBridge.preRollSent = true
                             val pre = externalStreamBridge.initialPreRollPcm
-                            val b = ByteArray(pre.size * 2)
-                            for (i in pre.indices) {
-                                val s = pre[i].toInt()
-                                b[i * 2] = (s and 0xFF).toByte()
-                                b[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                            CoroutineScope(Dispatchers.IO).launch {
+                                val b = ByteArray(pre.size * 2)
+                                for (i in pre.indices) {
+                                    val s = pre[i].toInt()
+                                    b[i * 2] = (s and 0xFF).toByte()
+                                    b[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                                }
+                                runCatching { out.write(b) }
                             }
-                            runCatching { out.write(b) }
                         }
                         externalStreamBridge.activePipeOutRef.set(out)
                         pipeAttached = true
                     } else {
                         runCatching { readFd?.close() }
                         runCatching { writeFd?.close() }
+                        readFd = null
+                        writeFd = null
                     }
                 }
             } else {
@@ -1403,10 +1411,15 @@ class WakeWordDetector(private val context: Context) {
         fun closeWritePipeExplicitly() {
             if (externalStreamBridge != null) {
                 runCatching { externalStreamBridge.activePipeOutRef.getAndSet(null)?.close() }
+                if (!externalPipeOwnedByStream) {
+                    runCatching { writeFd?.close() }
+                }
+                writeFd = null
             } else {
                 stopOwnFeeding.set(true)
+                runCatching { writeFd?.close() }
+                writeFd = null
             }
-            runCatching { writeFd?.close() }
         }
 
         fun stopRecognizerQuietly(forceStop: Boolean = !pipeAttached) {

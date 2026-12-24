@@ -1626,4 +1626,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• עוזרת הקול Vio (בטא): הפעלה ב-\"Hey/Hi + שם\" ללא התראות שווא, כיול ב-5 משפטים, קטיעה בזמן דיבור, המתנה של 10 שניות, קולות Natural Cloud / 187+ Piper / OpenAI / Gemini ותמיכה רב-לשונית\n• סנכרון שפה מלא: החלפת שפת האפליקציה מתרגמת את הממשק, יומן השינויים ושפת ההאזנה\n• מצב וידאו וערכות נושא: תיקון טעינת וידאו, כרטיסים נקיים בערכות נושא צבעוניות ומשוב במייל</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">יומני קריסות</string>
+    <string name="crash_logs_empty">לא נרשמו קריסות במכשיר זה</string>
+    <string name="crash_logs_count">%1$d דוחות קריסה · הקש לצפייה</string>
+    <string name="crash_logs_clear">נקה</string>
+    <string name="crash_logs_share">שתף</string>
+    <string name="feedback">משוב</string>
+    <string name="feedback_subtitle">דווח על תקלות או קריסות — יומני ניפוי שגיאות וקריסות מצורפים אוטומטית</string>
+    <string name="feedback_send_email">שלח משוב בדוא"ל</string>
 </resources>

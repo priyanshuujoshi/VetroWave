@@ -589,4 +589,27 @@ class VioAssistantTest {
             }
         }
     }
+
+    @Test
+    fun v209_hotfix_shayari_routing_and_crash_log_formatting_work() {
+        assertFalse(IntentResolver.parseLocal("Eik shairi sunao.", WakeWord.LUNA) is AssistantIntent.PlayQuery)
+        assertFalse(IntentResolver.parseLocal("shayari sunao", WakeWord.LUNA) is AssistantIntent.PlayQuery)
+
+        val formatted = com.music.bitchord.data.CrashLogStore.formatEntry(
+            com.music.bitchord.data.CrashLogEntry(
+                id = "test_1",
+                timestampMs = 1_766_560_000_000L,
+                kind = "UNCAUGHT_EXCEPTION",
+                title = "IllegalStateException: test",
+                threadName = "main",
+                appVersion = "v2.0.9 (54)",
+                deviceInfo = "Test Device",
+                batteryInfo = "battery=19% charging=false powerSaver=true",
+                trace = "java.lang.IllegalStateException: test",
+            ),
+        )
+        assertTrue(formatted.contains("UNCAUGHT_EXCEPTION"))
+        assertTrue(formatted.contains("v2.0.9 (54)"))
+        assertTrue(formatted.contains("powerSaver=true"))
+    }
 }

@@ -1588,4 +1588,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Vio (ベータ) 音声アシスタント: 「Hey/Hi + 名前」での誤起動防止、5フレーズ音声調整、発話中の割り込み、10秒待機、Natural Cloud / 187+ Piper / OpenAI / Gemini 音声、多言語応答に対応\n• 言語と音声認識の同期: アプリ言語の変更でUI・更新履歴・音声認識言語が自動連動\n• 動画モードとカラーテーマ改善: ミュージックビデオ再生修正、カラーテーマの背景修正、メールフィードバック追加</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">クラッシュログ</string>
+    <string name="crash_logs_empty">このデバイスにクラッシュ記録はありません</string>
+    <string name="crash_logs_count">%1$d 件のクラッシュレポート · タップして表示</string>
+    <string name="crash_logs_clear">消去</string>
+    <string name="crash_logs_share">共有</string>
+    <string name="feedback">フィードバック</string>
+    <string name="feedback_subtitle">不具合やクラッシュを報告 — デバッグログとクラッシュログが自動添付されます</string>
+    <string name="feedback_send_email">メールでフィードバックを送信</string>
 </resources>

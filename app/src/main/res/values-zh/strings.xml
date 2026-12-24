@@ -1588,4 +1588,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Vio (Beta) 语音助手：支持“Hey/Hi + 唤醒词”防误触发、5 句语音校准、说话时随时打断、10 秒静默等待、Natural Cloud / 187+ Piper / OpenAI / Gemini 语音及多语言指令问答\n• 全应用与语音识别语言同步：切换应用语言后自动翻译界面、更新日志并同步语音识别语言\n• 视频模式与主题修复：修复音乐视频加载、彩色主题卡片背景，以及一键邮件反馈</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">崩溃日志</string>
+    <string name="crash_logs_empty">此设备暂无崩溃记录</string>
+    <string name="crash_logs_count">%1$d 条崩溃报告 · 点击查看</string>
+    <string name="crash_logs_clear">清除</string>
+    <string name="crash_logs_share">分享</string>
+    <string name="feedback">反馈</string>
+    <string name="feedback_subtitle">报告错误或崩溃 — 调试与崩溃日志将自动附加</string>
+    <string name="feedback_send_email">通过邮件发送反馈</string>
 </resources>

@@ -1587,4 +1587,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Trợ lý giọng nói Vio (Beta): Kích hoạt bằng \"Hey/Hi + Tên\" tránh nhận nhầm, hiệu chỉnh 5 câu, ngắt lời khi đang nói, chờ 10 giây, giọng Natural Cloud / 187+ Piper / OpenAI / Gemini và đa ngôn ngữ\n• Đồng bộ ngôn ngữ toàn diện: Đổi ngôn ngữ ứng dụng tự động dịch giao diện, nhật ký thay đổi và ngôn ngữ nghe\n• Chế độ Video &amp; Giao diện màu: Sửa lỗi tải MV, nền trong suốt ở chủ đề màu và gửi phản hồi qua email</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Nhật ký sự cố</string>
+    <string name="crash_logs_empty">Chưa ghi nhận sự cố nào trên thiết bị này</string>
+    <string name="crash_logs_count">%1$d báo cáo sự cố · Nhấn để xem</string>
+    <string name="crash_logs_clear">Xóa</string>
+    <string name="crash_logs_share">Chia sẻ</string>
+    <string name="feedback">Phản hồi</string>
+    <string name="feedback_subtitle">Báo lỗi hoặc sự cố — nhật ký gỡ lỗi và sự cố tự động đính kèm</string>
+    <string name="feedback_send_email">Gửi phản hồi qua Email</string>
 </resources>

@@ -1662,4 +1662,12 @@
     <string name="whats_new_v205_body">• Sofort-Karaoke in Echtzeit mit 4-Spur-Studio-Option</string>
     <string name="whats_new_v204_body">• Behoben: Karaoke-Hänger bei 79%% &amp; flüssigeres Liquid Glass</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Absturzprotokolle</string>
+    <string name="crash_logs_empty">Keine Abstürze auf diesem Gerät aufgezeichnet</string>
+    <string name="crash_logs_count">%1$d Absturzbericht(e) · Zum Anzeigen tippen</string>
+    <string name="crash_logs_clear">Leeren</string>
+    <string name="crash_logs_share">Teilen</string>
+    <string name="feedback">Feedback</string>
+    <string name="feedback_subtitle">Fehler oder Abstürze melden — Debug- und Absturzprotokolle werden automatisch angehängt</string>
+    <string name="feedback_send_email">Feedback per E-Mail senden</string>
 </resources>

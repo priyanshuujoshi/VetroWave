@@ -64,42 +64,57 @@ Java_com_music_bitchord_voice_assistant_VioAec3Engine_nativeProcess10ms(
         jboolean farValid) {
     auto *holder = reinterpret_cast<Aec3Holder *>(handle);
     if (holder == nullptr || !holder->control || jNearPcm == nullptr || jOutPcm == nullptr) return 0.0f;
+    if (nearOffset < 0 || outOffset < 0) return 0.0f;
+    const jsize nearLen = env->GetArrayLength(jNearPcm);
+    const jsize outLen = env->GetArrayLength(jOutPcm);
+    if (nearOffset + kFrameSamples > nearLen || outOffset + kFrameSamples > outLen) return 0.0f;
 
     int16_t nearFrame[kFrameSamples];
     int16_t farFrame[kFrameSamples];
     int16_t outFrame[kFrameSamples];
     env->GetShortArrayRegion(jNearPcm, nearOffset, kFrameSamples, nearFrame);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return 0.0f; }
 
-    if (farValid && jFarPcm != nullptr) {
-        env->GetShortArrayRegion(jFarPcm, farOffset, kFrameSamples, farFrame);
-        float *const *rCh = holder->renderBuf.channels();
-        for (int i = 0; i < kFrameSamples; ++i) {
-            rCh[0][i] = static_cast<float>(farFrame[i]);
+    try {
+        if (farValid && jFarPcm != nullptr && farOffset >= 0 && farOffset + kFrameSamples <= env->GetArrayLength(jFarPcm)) {
+            env->GetShortArrayRegion(jFarPcm, farOffset, kFrameSamples, farFrame);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            } else {
+                float *const *rCh = holder->renderBuf.channels();
+                for (int i = 0; i < kFrameSamples; ++i) {
+                    rCh[0][i] = static_cast<float>(farFrame[i]);
+                }
+                holder->control->AnalyzeRender(&holder->renderBuf);
+            }
         }
-        holder->control->AnalyzeRender(&holder->renderBuf);
-    }
 
-    float *const *cCh = holder->captureBuf.channels();
-    double inEnergy = 0.0;
-    for (int i = 0; i < kFrameSamples; ++i) {
-        float v = static_cast<float>(nearFrame[i]);
-        cCh[0][i] = v;
-        inEnergy += static_cast<double>(v) * static_cast<double>(v);
-    }
-    holder->control->AnalyzeCapture(&holder->captureBuf);
-    holder->control->ProcessCapture(&holder->captureBuf, false);
+        float *const *cCh = holder->captureBuf.channels();
+        double inEnergy = 0.0;
+        for (int i = 0; i < kFrameSamples; ++i) {
+            float v = static_cast<float>(nearFrame[i]);
+            cCh[0][i] = v;
+            inEnergy += static_cast<double>(v) * static_cast<double>(v);
+        }
+        holder->control->AnalyzeCapture(&holder->captureBuf);
+        holder->control->ProcessCapture(&holder->captureBuf, false);
 
-    double outEnergy = 0.0;
-    for (int i = 0; i < kFrameSamples; ++i) {
-        float clipped = std::max(-32768.0f, std::min(32767.0f, cCh[0][i]));
-        outFrame[i] = static_cast<int16_t>(clipped);
-        outEnergy += static_cast<double>(clipped) * static_cast<double>(clipped);
-    }
-    env->SetShortArrayRegion(jOutPcm, outOffset, kFrameSamples, outFrame);
+        double outEnergy = 0.0;
+        for (int i = 0; i < kFrameSamples; ++i) {
+            float clipped = std::max(-32768.0f, std::min(32767.0f, cCh[0][i]));
+            outFrame[i] = static_cast<int16_t>(clipped);
+            outEnergy += static_cast<double>(clipped) * static_cast<double>(clipped);
+        }
+        env->SetShortArrayRegion(jOutPcm, outOffset, kFrameSamples, outFrame);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); return 0.0f; }
 
-    if (inEnergy < 1e-6) return 0.0f;
-    double erle = 10.0 * std::log10(std::max(inEnergy, 1.0) / std::max(outEnergy, 1.0));
-    return static_cast<jfloat>(erle);
+        if (inEnergy < 1e-6) return 0.0f;
+        double erle = 10.0 * std::log10(std::max(inEnergy, 1.0) / std::max(outEnergy, 1.0));
+        return static_cast<jfloat>(erle);
+    } catch (...) {
+        AECLOGE("AEC3 nativeProcess10ms exception suppressed");
+        return 0.0f;
+    }
 }
 
 JNIEXPORT void JNICALL

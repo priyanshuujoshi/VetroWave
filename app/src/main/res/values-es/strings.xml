@@ -1668,4 +1668,12 @@
     <string name="whats_new_v205_body">• Karaoke instantáneo en tiempo real (&lt;5s) con aceleración XNNPACK\n• Calidad de estudio de 4 pistas SCNet opcional y recuperación instantánea al buscar\n• Caché persistente de pistas separadas</string>
     <string name="whats_new_v204_body">• Solución al bloqueo en 79%% del Karaoke y fuga de memoria\n• Soporte optimizado para Snapdragon 6–8 GB y animación fluida Liquid Glass</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Registros de fallos</string>
+    <string name="crash_logs_empty">No hay fallos registrados en este dispositivo</string>
+    <string name="crash_logs_count">%1$d informe(s) de fallos · Toca para ver</string>
+    <string name="crash_logs_clear">Borrar</string>
+    <string name="crash_logs_share">Compartir</string>
+    <string name="feedback">Comentarios</string>
+    <string name="feedback_subtitle">Reporta errores, cierres o canciones — los registros de depuración y fallos se adjuntan automáticamente</string>
+    <string name="feedback_send_email">Enviar comentarios por correo</string>
 </resources>

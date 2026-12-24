@@ -1407,10 +1407,17 @@ class PlaybackService : MediaLibraryService() {
      * — and this has to move with it. It is attached to exactly one player at a
      * time: the one [player] names.
      */
+    @Volatile private var vioIsPlayingSnapshot: Boolean = false
+    @Volatile private var vioCurrentSongSnapshot: Song? = null
+
     private val playbackListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             val activePlayer = this@PlaybackService.player ?: return
-            if (player === activePlayer) updateAudioEffectSession(activePlayer)
+            if (player === activePlayer) {
+                vioIsPlayingSnapshot = activePlayer.isPlaying
+                vioCurrentSongSnapshot = activePlayer.currentMediaItem?.toSong()
+                updateAudioEffectSession(activePlayer)
+            }
             if (player === activePlayer) {
                 queueUndoMutationSettled?.complete(Unit)
                 queueUndoRestoreBatch?.takeIf { it.matches(activePlayer) }?.settled?.complete(Unit)
@@ -1419,6 +1426,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            vioIsPlayingSnapshot = isPlaying
             com.music.bitchord.voice.assistant.VioPlaybackRefBuffer.setPlayerActive(isPlaying)
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
@@ -12145,7 +12153,7 @@ class PlaybackService : MediaLibraryService() {
         val bridge = AndroidAssistantBridge(
             context = applicationContext,
             controllerProvider = { activeSessionPlayer ?: player },
-            currentSongProvider = { player?.currentMediaItem?.toSong() },
+            currentSongProvider = { vioCurrentSongSnapshot ?: player?.currentMediaItem?.toSong() },
             signedInProvider = { com.music.bitchord.data.innertube.Innertube.identity != null },
             playSongsFrom = { songs, idx, src ->
                 val active = player ?: return@AndroidAssistantBridge
@@ -12167,11 +12175,11 @@ class PlaybackService : MediaLibraryService() {
             },
             openLyricsSheet = {},
             onToggleShuffle = { toggleShuffleFromSession() },
-            isPlayingProvider = { player?.isPlaying == true },
+            isPlayingProvider = { vioIsPlayingSnapshot },
             addToQueueSong = { song -> enqueueOrPlayNextFromCar(song, isNext = false) },
             playNextSong = { song -> enqueueOrPlayNextFromCar(song, isNext = true) },
             onStartRadioForSong = { song -> startStationForSongFromCar(song) },
-            extraLibrarySongsProvider = { songCache.values.take(60) },
+            extraLibrarySongsProvider = { runCatching { songCache.values.toList().take(60) }.getOrDefault(emptyList()) },
         )
         return VioController(
             context = applicationContext,

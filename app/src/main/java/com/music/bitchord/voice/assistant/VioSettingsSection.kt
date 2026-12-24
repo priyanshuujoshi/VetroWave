@@ -93,7 +93,6 @@ private enum class VioDialogKind {
     ANIMATION,
     BUTTON_STYLE,
     API_KEYS,
-    FEEDBACK,
 }
 
 @Composable
@@ -580,13 +579,6 @@ fun VioSettingsSection(
             )
             RowDivider()
             SettingsRow(
-                icon = Icons.Rounded.Email,
-                title = s("fb_row_title"),
-                subtitle = s("fb_row_sub"),
-                onClick = { activeDialog = VioDialogKind.FEEDBACK },
-            )
-            RowDivider()
-            SettingsRow(
                 icon = Icons.Rounded.BugReport,
                 title = s("copy_log"),
                 subtitle = s("copy_log_sub"),
@@ -722,12 +714,6 @@ fun VioSettingsSection(
             initialTts = ttsKey,
             initialLlm = llmFallback,
             onMutated = onSettingsMutated,
-            onDismiss = { activeDialog = VioDialogKind.NONE },
-        )
-
-        VioDialogKind.FEEDBACK -> VioFeedbackDialog(
-            wakeWord = wakeWord,
-            speechEngine = speechEngine,
             onDismiss = { activeDialog = VioDialogKind.NONE },
         )
 
@@ -1131,149 +1117,6 @@ private fun VioApiKeysDialog(
                     AssistantSettingsStore.setLlmFallbackEnabled(it)
                     onMutated()
                 })
-            }
-        }
-    }
-}
-
-@Composable
-private fun VioFeedbackDialog(
-    wakeWord: WakeWord,
-    speechEngine: AssistantSpeechEngine,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val lang = VioL10n.activeLang()
-    var songsInput by remember { mutableStateOf("") }
-    var feedbackInput by remember { mutableStateOf("") }
-    var validationError by remember { mutableStateOf<String?>(null) }
-
-    VioThemedDialog(
-        title = VioL10n.t(lang, "fb_dlg_title"),
-        subtitle = VioL10n.t(lang, "fb_dlg_sub"),
-        onDismiss = onDismiss,
-        actions = {
-            TextButton(onClick = onDismiss) { Text(VioL10n.t(lang, "cancel")) }
-            TextButton(onClick = {
-                val songsClean = songsInput.trim()
-                val notesClean = feedbackInput.trim()
-                if (songsClean.isEmpty() && notesClean.isEmpty()) {
-                    validationError = VioL10n.t(lang, "fb_empty_err")
-                    return@TextButton
-                }
-                val subject = if (songsClean.isNotEmpty()) {
-                    "VetroWave Mobile Feedback — Song Report (${songsClean.take(45)})"
-                } else {
-                    "VetroWave Mobile Feedback"
-                }
-                val redactedLog = AssistantSettingsStore.buildRedactedDebugLog()
-                val body = buildString {
-                    appendLine("=== VetroWave Mobile Feedback ===")
-                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
-                    appendLine("Vio Wake Word: Hey ${wakeWord.displayName}")
-                    appendLine("Speech Engine: ${speechEngine.label}")
-                    appendLine()
-                    if (songsClean.isNotEmpty()) {
-                        appendLine("[Songs Vio Didn't Play]")
-                        appendLine(songsClean)
-                        appendLine()
-                    }
-                    if (notesClean.isNotEmpty()) {
-                        appendLine("[Other Feedback / Issues]")
-                        appendLine(notesClean)
-                        appendLine()
-                    }
-                    appendLine("[Diagnostics]")
-                    appendLine("App Language: $lang")
-                    appendLine()
-                    appendLine(redactedLog)
-                }
-                val logUri = runCatching {
-                    val sharedDir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
-                    val logFile = java.io.File(sharedDir, "vio_debug_log.txt").apply { writeText(redactedLog) }
-                    androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        logFile,
-                    )
-                }.getOrNull()
-
-                val mailIntent = if (logUri != null) {
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
-                        putExtra(Intent.EXTRA_EMAIL, arrayOf("zeusliveff@gmail.com"))
-                        putExtra(Intent.EXTRA_SUBJECT, subject)
-                        putExtra(Intent.EXTRA_TEXT, body)
-                        putExtra(Intent.EXTRA_STREAM, logUri)
-                        clipData = ClipData.newRawUri("Vio Debug Log", logUri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                } else {
-                    val mailUri = Uri.parse(
-                        "mailto:zeusliveff@gmail.com?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}",
-                    )
-                    Intent(Intent.ACTION_SENDTO, mailUri).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                }
-                val opened = runCatching {
-                    context.startActivity(mailIntent)
-                    true
-                }.getOrDefault(false) || if (logUri != null) {
-                    val fallbackUri = Uri.parse(
-                        "mailto:zeusliveff@gmail.com?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}",
-                    )
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_SENDTO, fallbackUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        true
-                    }.getOrDefault(false)
-                } else false
-                if (!opened) {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("VetroWave Feedback", "To: zeusliveff@gmail.com\nSubject: $subject\n\n$body"))
-                    Toast.makeText(context, "Copied formatted email + debug log for zeusliveff@gmail.com", Toast.LENGTH_LONG).show()
-                }
-                onDismiss()
-            }) {
-                Text(VioL10n.t(lang, "fb_send_btn"), fontWeight = FontWeight.W600, color = MaterialTheme.colorScheme.primary)
-            }
-        },
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            OutlinedTextField(
-                value = songsInput,
-                onValueChange = { songsInput = it; validationError = null },
-                label = { Text(VioL10n.t(lang, "fb_songs_label")) },
-                placeholder = { Text(VioL10n.t(lang, "fb_songs_hint")) },
-                singleLine = false,
-                minLines = 2,
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = feedbackInput,
-                onValueChange = { feedbackInput = it; validationError = null },
-                label = { Text(VioL10n.t(lang, "fb_notes_label")) },
-                placeholder = { Text(VioL10n.t(lang, "fb_notes_hint")) },
-                singleLine = false,
-                minLines = 3,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "A redacted Vio debug log (vio_debug_log.txt) will be attached automatically.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            validationError?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
     }

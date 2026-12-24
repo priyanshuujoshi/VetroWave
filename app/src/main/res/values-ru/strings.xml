@@ -1706,4 +1706,12 @@
     <string name="whats_new_v205_body">• Мгновенное Караоке в реальном времени и студийный 4-канальный режим</string>
     <string name="whats_new_v204_body">• Исправлено зависание Караоке на 79%% и плавность Liquid Glass</string>
     <string name="vio_beta">Vio (Бета)</string>
+    <string name="crash_logs">Журналы сбоев</string>
+    <string name="crash_logs_empty">На этом устройстве сбоев не зафиксировано</string>
+    <string name="crash_logs_count">%1$d отчёт(ов) о сбоях · Нажмите для просмотра</string>
+    <string name="crash_logs_clear">Очистить</string>
+    <string name="crash_logs_share">Поделиться</string>
+    <string name="feedback">Обратная связь</string>
+    <string name="feedback_subtitle">Сообщите об ошибке или сбое — журналы отладки и сбоев прикрепляются автоматически</string>
+    <string name="feedback_send_email">Отправить отзыв на почту</string>
 </resources>

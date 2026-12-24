@@ -1735,4 +1735,12 @@
     <string name="smart_forgotten_favorites">Forgotten Favorites</string>
     <string name="smart_heavy_rotation">Heavy Rotation</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Crash logs</string>
+    <string name="crash_logs_empty">No crashes recorded on this device</string>
+    <string name="crash_logs_count">%1$d crash report(s) · Tap to view</string>
+    <string name="crash_logs_clear">Clear</string>
+    <string name="crash_logs_share">Share</string>
+    <string name="feedback">Feedback</string>
+    <string name="feedback_subtitle">Report bugs, crashes, or song matching issues — debug &amp; crash logs attach automatically</string>
+    <string name="feedback_send_email">Send Feedback via Email</string>
 </resources>

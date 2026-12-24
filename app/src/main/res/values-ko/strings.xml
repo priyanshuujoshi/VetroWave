@@ -1626,4 +1626,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Vio (베타) 음성 비서: \'Hey/Hi + 이름\' 호출 전용으로 오작동 차단, 5문장 보정, 말할 때 끼어들기, 10초 대기, Natural Cloud / 187+ Piper / OpenAI / Gemini 음성 및 다국어 응답\n• 언어 및 음성 인식 동기화: 앱 언어 변경 시 UI, 변경 내역, 음성 인식 언어가 자동 동기화\n• 비디오 모드 및 테마 수정: 뮤직비디오 스트림 폴백, 컬러 테마 배경 수정 및 이메일 피드백 추가</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">충돌 로그</string>
+    <string name="crash_logs_empty">이 기기에 기록된 충돌이 없습니다</string>
+    <string name="crash_logs_count">충돌 보고서 %1$d건 · 탭하여 보기</string>
+    <string name="crash_logs_clear">지우기</string>
+    <string name="crash_logs_share">공유</string>
+    <string name="feedback">피드백</string>
+    <string name="feedback_subtitle">버그나 충돌 신고 — 디버그 및 충돌 로그가 자동으로 첨부됩니다</string>
+    <string name="feedback_send_email">이메일로 피드백 보내기</string>
 </resources>

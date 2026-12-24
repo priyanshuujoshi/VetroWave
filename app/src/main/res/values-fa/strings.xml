@@ -1614,4 +1614,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• دستیار صوتی Vio (بتا): فعال‌سازی با «Hey/Hi + نام» بدون خطای گفتگوی عادی، کالیبراسیون ۵ عبارتی، امکان قطع صحبت هنگام پاسخ، انتظار ۱۰ ثانیه‌ای، صداهای Natural Cloud / 187+ Piper / OpenAI / Gemini و پاسخگویی چندزبانه\n• همگام‌سازی کامل زبان: تغییر زبان برنامه کل رابط، تغییرات نسخه و زبان شنیدن ویو را هماهنگ می‌کند\n• حالت ویدیو و تم‌های رنگی: رفع مشکل بارگذاری ویدیوهای موسیقی، پس‌زمینه شفاف و ارسال بازخورد با ایمیل</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">گزارش‌های خرابی</string>
+    <string name="crash_logs_empty">هیچ خرابی در این دستگاه ثبت نشده است</string>
+    <string name="crash_logs_count">%1$d گزارش خرابی · برای مشاهده ضربه بزنید</string>
+    <string name="crash_logs_clear">پاک کردن</string>
+    <string name="crash_logs_share">اشتراک‌گذاری</string>
+    <string name="feedback">بازخورد</string>
+    <string name="feedback_subtitle">گزارش اشکال یا خرابی — گزارش‌های اشکال‌زدایی و خرابی به‌صورت خودکار پیوست می‌شوند</string>
+    <string name="feedback_send_email">ارسال بازخورد با ایمیل</string>
 </resources>

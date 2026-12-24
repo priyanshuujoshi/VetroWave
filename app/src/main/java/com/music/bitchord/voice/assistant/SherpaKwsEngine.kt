@@ -64,8 +64,13 @@ object SherpaKwsEngine {
     private const val SAMPLE_RATE = 16_000
     private val kwsLock = Any()
 
+    internal class SpotterHolder(val spotter: KeywordSpotter) {
+        var activeStreams: Int = 0
+        var retired: Boolean = false
+    }
+
     @Volatile
-    private var spotter: KeywordSpotter? = null
+    private var activeHolder: SpotterHolder? = null
     @Volatile
     private var activeSignature: String = ""
 
@@ -285,13 +290,14 @@ object SherpaKwsEngine {
     }
 
     class KwsSession internal constructor(
+        private val holder: SpotterHolder,
         private val stream: OnlineStream,
         private val wakeWord: WakeWord,
     ) : AutoCloseable {
         private val floatBuf = FloatArray(1024)
+        private var closed = false
 
         fun feed(pcm: ShortArray, count: Int = pcm.size): String? {
-            val active = synchronized(kwsLock) { spotter } ?: return null
             if (count <= 0) return null
             val floats = if (count <= floatBuf.size) floatBuf else FloatArray(count)
             for (i in 0 until count) {
@@ -299,7 +305,8 @@ object SherpaKwsEngine {
             }
             val slice = if (floats.size == count) floats else floats.copyOf(count)
             return synchronized(kwsLock) {
-                val cur = spotter ?: return@synchronized null
+                if (closed || holder.retired) return@synchronized null
+                val cur = holder.spotter
                 stream.acceptWaveform(slice, SAMPLE_RATE)
                 var detected: String? = null
                 while (cur.isReady(stream)) {
@@ -317,14 +324,31 @@ object SherpaKwsEngine {
 
         fun reset() {
             synchronized(kwsLock) {
-                runCatching { spotter?.reset(stream) }
+                if (!closed && !holder.retired) {
+                    runCatching { holder.spotter.reset(stream) }
+                }
             }
         }
 
         override fun close() {
             synchronized(kwsLock) {
+                if (closed) return
+                closed = true
                 runCatching { stream.release() }
+                holder.activeStreams = (holder.activeStreams - 1).coerceAtLeast(0)
+                if (holder.retired && holder.activeStreams == 0) {
+                    runCatching { holder.spotter.release() }
+                }
             }
+        }
+    }
+
+    private fun retireCurrentHolderLocked() {
+        val prev = activeHolder ?: return
+        prev.retired = true
+        activeHolder = null
+        if (prev.activeStreams <= 0) {
+            runCatching { prev.spotter.release() }
         }
     }
 
@@ -343,9 +367,8 @@ object SherpaKwsEngine {
         val kwContent = buildKeywordsFileContent(wakeWord, strictMusicMode, calibratedRmsFloor, userBoost, userThresh)
         val kwFile = File(kd, "active_keywords.txt")
         val sig = "${wakeWord.name}:$strictMusicMode:$userBoost:$userThresh:$kwContent"
-        if (spotter == null || activeSignature != sig) {
-            runCatching { spotter?.release() }
-            spotter = null
+        if (activeHolder == null || activeSignature != sig) {
+            retireCurrentHolderLocked()
             val wrote = runCatching {
                 kwFile.writeText(kwContent, Charsets.UTF_8)
                 true
@@ -371,23 +394,26 @@ object SherpaKwsEngine {
                 keywordsThreshold = (userThresh + if (strictMusicMode) -0.025f else 0f).coerceIn(0.035f, 0.35f),
                 numTrailingBlanks = 1,
             )
-            spotter = runCatching {
+            val created = runCatching {
                 KeywordSpotter(assetManager = null, config = config)
             }.onFailure {
                 AssistantSettingsStore.log("sherpa-onnx KWS init warning: ${it.message}")
-            }.getOrNull()
+            }.getOrNull() ?: return null
+            activeHolder = SpotterHolder(created)
             activeSignature = sig
         }
-        val active = spotter ?: return null
-        val stream = runCatching { active.createStream() }.getOrNull() ?: return null
-        KwsSession(stream, wakeWord)
+        val active = activeHolder ?: return null
+        val stream = runCatching { active.spotter.createStream() }.getOrNull() ?: return null
+        active.activeStreams++
+        KwsSession(active, stream, wakeWord)
     }
 
     /** Opens an additional lightweight [KwsSession] stream sharing the active [KeywordSpotter] model (0 MB extra RAM). */
     fun openExtraStream(wakeWord: WakeWord): KwsSession? = synchronized(kwsLock) {
-        val active = spotter ?: return null
-        val stream = runCatching { active.createStream() }.getOrNull() ?: return null
-        KwsSession(stream, wakeWord)
+        val active = activeHolder?.takeIf { !it.retired } ?: return null
+        val stream = runCatching { active.spotter.createStream() }.getOrNull() ?: return null
+        active.activeStreams++
+        KwsSession(active, stream, wakeWord)
     }
 
     /**
@@ -427,8 +453,7 @@ object SherpaKwsEngine {
     }
 
     fun release() = synchronized(kwsLock) {
-        runCatching { spotter?.release() }
-        spotter = null
+        retireCurrentHolderLocked()
         activeSignature = ""
     }
 }

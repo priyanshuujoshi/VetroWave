@@ -15,14 +15,14 @@
     <a href="https://bitchord-listen-together.onrender.com/api/stats/live"><img src="https://bitchord-listen-together.onrender.com/api/stats/live/badge.svg" alt="Listening now" /></a>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.8-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.8" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.9-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.9" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v208"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v209"><strong>What's New</strong></a> &nbsp;·&nbsp;
     <a href="#vio-assistant-setup--groq-api-key"><strong>Vio &amp; Groq Setup</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto--built-in-vio-assistant"><strong>Android Auto</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
@@ -127,6 +127,19 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 </p>
 
 ---
+
+## What's New in v2.0.9 (Stability Hotfix)
+
+- **Low-Battery, Charging & Native Wake Stability Fixes:**
+  - Reference-counted `sherpa-onnx` KWS spotter handles and asynchronous IO shutdown prevent native use-after-free crashes when switching modes or recreating Activities on power/charging transitions.
+  - Replaced nested Liquid Glass shader backdrop rendering on the Battery Saver alert with a safe single-host translucent card and moved battery polling off the main thread (and skips false pauses while actively charging).
+  - Eliminated ExoPlayer/Media3 wrong-thread access and `songCache` concurrent iteration in Android Auto's car Vio bridge, added JNI array-bounds + exception guards in WebRTC AEC3, null-guarded display refresh-rate updates, and routed `"shayari sunao"` / `"story sunao"` prompts to AI Q&A instead of song search.
+- **Persistent Crash Logs (`Settings → Miscellaneous → Crash logs`):**
+  - Records uncaught Kotlin/JVM exceptions and Android 11+ system/native crash & ANR exit traces on disk with Copy, Share, and Clear actions.
+- **Standalone Feedback Section (`Settings → Feedback`):**
+  - Separated Feedback from Vio (Beta) into its own dedicated Settings category and automatically attaches **both** logs (`vio_debug_log.txt` + `vetrowave_crash_logs.txt`) to feedback emails.
+- **Complete VetroWave Branding:**
+  - Updated remaining legacy icons (`wearos` launcher icon & repository `Banner.png`) to VetroWave artwork.
 
 ## What's New in v2.0.8
 
@@ -281,17 +294,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.8%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.9%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.8 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.0.9 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.8_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.8.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.8_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.8_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.0.9_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.9.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.9_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.9_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---

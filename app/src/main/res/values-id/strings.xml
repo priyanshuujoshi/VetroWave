@@ -1588,4 +1588,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Asisten Suara Vio (Beta): Aktivasi \"Hey/Hi + Nama\" tanpa salah pemicu, kalibrasi 5 frasa, potong pembicaraan saat Vio berbicara, jeda 10 detik, suara Natural Cloud / 187+ Piper / OpenAI / Gemini, dan multibahasa\n• Sinkronisasi Bahasa Penuh: Mengubah bahasa aplikasi menerjemahkan UI, changelog, dan bahasa pendengaran\n• Mode Video &amp; Tema Warna: Perbaikan pemutar video musik, latar tema warna bersih, dan laporan email</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Log crash</string>
+    <string name="crash_logs_empty">Tidak ada crash yang tercatat di perangkat ini</string>
+    <string name="crash_logs_count">%1$d laporan crash · Ketuk untuk melihat</string>
+    <string name="crash_logs_clear">Hapus</string>
+    <string name="crash_logs_share">Bagikan</string>
+    <string name="feedback">Masukan</string>
+    <string name="feedback_subtitle">Laporkan bug atau crash — log debug &amp; crash dilampirkan otomatis</string>
+    <string name="feedback_send_email">Kirim Masukan via Email</string>
 </resources>

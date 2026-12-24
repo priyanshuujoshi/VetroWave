@@ -447,44 +447,52 @@ fun VioBottomOverlay(
     if (!state.betaEnabled) return
 
     val batteryMsg = state.batterySaverPopupMessage
-    if (batteryMsg != null) {
-        val isDarkPopup = inPlayerSheet || MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    if (batteryMsg != null && !inPlayerSheet) {
+        val isDarkPopup = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val popupShape = RoundedCornerShape(24.dp)
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            Column(
+            Surface(
+                shape = popupShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 380.dp)
-                    .vioMatchedGlassSurface(shape = popupShape, hazeState = hazeState, reduceBlur = reduceBlur, inPlayerSheet = inPlayerSheet)
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkPopup) 0.16f else 0.10f), popupShape)
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkPopup) 0.16f else 0.10f), popupShape),
             ) {
-                Text(
-                    text = "Battery Saver Active",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = batteryMsg,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                 ) {
-                    Button(
-                        onClick = onDismissBatterySaverPopup,
-                        shape = RoundedCornerShape(14.dp),
+                    Text(
+                        text = "Battery Saver Active",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = batteryMsg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Got it", fontWeight = FontWeight.SemiBold)
+                        Button(
+                            onClick = onDismissBatterySaverPopup,
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Text("Got it", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

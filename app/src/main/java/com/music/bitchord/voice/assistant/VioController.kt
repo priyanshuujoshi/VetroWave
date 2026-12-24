@@ -111,24 +111,42 @@ class VioController(
         _state.update { it.copy(batterySaverPopupMessage = null) }
     }
 
-    private fun readBatteryPercent(): Int {
+    companion object {
+        private val activeControllerCount = java.util.concurrent.atomic.AtomicInteger(0)
+    }
+
+    private data class BatteryStatus(
+        val pct: Int,
+        val isCharging: Boolean,
+        val batterySaverOn: Boolean,
+    ) {
+        val pausedByBattery: Boolean get() = batterySaverOn || (pct in 1..20 && !isCharging)
+    }
+
+    private fun readBatteryStatus(): BatteryStatus {
+        val powerMgr = runCatching { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
+        val batterySaver = powerMgr?.isPowerSaveMode == true
+        var isCharging = false
         val intentPct = runCatching {
             val st = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = st?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = st?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val status = st?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val plugged = st?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            isCharging = plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
             if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else -1
         }.getOrDefault(-1)
-        if (intentPct in 0..100) return intentPct
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val cap = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-        return if (cap in 0..100) cap else -1
+        if (intentPct in 0..100) return BatteryStatus(intentPct, isCharging, batterySaver)
+        val bm = runCatching { context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager }.getOrNull()
+        val cap = runCatching { bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1 }.getOrDefault(-1)
+        val pct = if (cap in 0..100) cap else -1
+        return BatteryStatus(pct, isCharging, batterySaver)
     }
 
-    private fun checkAndNotifyBatterySaverState(batterySaverOn: Boolean) {
+    private fun checkAndNotifyBatterySaverState(bat: BatteryStatus) {
         val st = _state.value
-        val pct = readBatteryPercent()
-        val lowBattery = pct in 1..20
-        val pausedByBattery = batterySaverOn || lowBattery
+        if (!isPhoneUiHost) return
+        val pausedByBattery = bat.pausedByBattery
         if (!st.betaEnabled || !st.handsFreeEnabled || st.micMuted || !st.foregroundAllowed) {
             if (!pausedByBattery) shownBatterySaverPopupForSession = false
             return
@@ -136,14 +154,14 @@ class VioController(
         if (pausedByBattery) {
             if (!shownBatterySaverPopupForSession) {
                 shownBatterySaverPopupForSession = true
-                val msg = if (lowBattery || batterySaverOn && pct in 1..20) {
+                val msg = if ((bat.pct in 1..20 && !bat.isCharging) || (bat.batterySaverOn && bat.pct in 1..20)) {
                     "Now hands-free feature will not work, your battery percentage is below 20%"
-                } else if (pct in 21..100) {
-                    "Now hands-free feature will not work, your battery percentage is below 20% or Battery Saver is on (currently $pct%)."
+                } else if (bat.pct in 21..100) {
+                    "Now hands-free feature will not work, your battery percentage is below 20% or Battery Saver is on (currently ${bat.pct}%)."
                 } else {
                     "Now hands-free feature will not work, your battery percentage is below 20%"
                 }
-                AssistantSettingsStore.log("BATTERY_SAVER_PAUSE batterySaver=$batterySaverOn pct=$pct")
+                AssistantSettingsStore.log("BATTERY_SAVER_PAUSE batterySaver=${bat.batterySaverOn} pct=${bat.pct} charging=${bat.isCharging}")
                 _state.update { it.copy(batterySaverPopupMessage = msg) }
             }
         } else {
@@ -157,6 +175,7 @@ class VioController(
     private val sessionHistory = ArrayDeque<Pair<String, String>>()
 
     init {
+        activeControllerCount.incrementAndGet()
         refreshPermission()
         syncFromSettings()
         scope.launch(Dispatchers.IO) {
@@ -181,7 +200,7 @@ class VioController(
                 }
             }
         }
-        // Smart 3-minute paused auto-sleep & Battery Saver monitor
+        // Smart 3-minute paused auto-sleep & Battery Saver monitor (battery IPC off Main thread)
         idleSleepJob = scope.launch {
             var lastSleepCheckPlaying: Boolean? = null
             var lastSleepCheckTrack: String? = null
@@ -195,19 +214,15 @@ class VioController(
                     if (st.wakeAsleep) _state.update { it.copy(wakeAsleep = false) }
                     continue
                 }
-                val powerMgr = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                val batterySaver = powerMgr?.isPowerSaveMode == true
-                val pct = readBatteryPercent()
-                if (batterySaver || pct in 1..20) {
-                    checkAndNotifyBatterySaverState(batterySaver)
+                val bat = withContext(Dispatchers.IO) { readBatteryStatus() }
+                checkAndNotifyBatterySaverState(bat)
+                if (bat.pausedByBattery) {
                     if (stage1Job?.isActive == true) {
                         stage1Job?.cancel()
                         stage1Job = null
                         _state.update { it.copy(phase = AssistantPhase.IDLE, audioLevel = 0f) }
                     }
                     continue
-                } else {
-                    checkAndNotifyBatterySaverState(false)
                 }
                 val autoSleepOn = AssistantSettingsStore.autoSleepEnabled.value
                 val playingNow = bridge.isPlaying()
@@ -561,12 +576,10 @@ class VioController(
     private fun evaluateStage1Loop() {
         val st = _state.value
         val allowed = st.foregroundAllowed || st.keepListeningMinimized || AssistantSettingsStore.carConnected.value
-        val powerMgr = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val batterySaver = powerMgr?.isPowerSaveMode == true
-        val pct = readBatteryPercent()
-        val blockedByBattery = batterySaver || pct in 1..20
+        val bat = readBatteryStatus()
+        val blockedByBattery = bat.pausedByBattery
         if (st.betaEnabled && st.handsFreeEnabled && !st.micMuted && st.foregroundAllowed) {
-            checkAndNotifyBatterySaverState(batterySaver)
+            checkAndNotifyBatterySaverState(bat)
         }
         val hasKws = SherpaKwsEngine.isModelAvailable(context)
         val shouldRun = st.betaEnabled && !st.micMuted && !AssistantSettingsStore.calibrationActive.value &&
@@ -1922,17 +1935,36 @@ class VioController(
     }
 
     fun shutdown() {
+        val s1 = stage1Job
+        val s2 = stage2Job
         idleSleepJob?.cancel()
-        stage1Job?.cancel()
-        stage2Job?.cancel()
+        previewJob?.cancel()
+        stage1DelayedRestartJob?.cancel()
+        s1?.cancel()
+        s2?.cancel()
         dismissJob?.cancel()
-        runCatching { kotlinx.coroutines.runBlocking { carScoManager.releaseAfterCommand() } }
+        stage1Job = null
+        stage2Job = null
+        pendingWakeHandoff?.close()
+        pendingWakeHandoff = null
         SpeculativeTrackPrefetcher.clear()
-        VioBackgroundService.stop(context)
-        SherpaKwsEngine.release()
-        SileroVadEngine.release()
-        WhisperNativeBridge.release()
-        ttsEngine.shutdown()
         audioGuard.releaseDuck()
+        if (!AssistantSettingsStore.keepListeningMinimized.value && !AssistantSettingsStore.carConnected.value) {
+            VioBackgroundService.stop(context)
+        }
+        val remaining = activeControllerCount.decrementAndGet().coerceAtLeast(0)
+        // Always release SCO / native singletons asynchronously after active IO jobs finish unwinding
+        // so Main thread never ANRs on runBlocking and native streams are never freed mid-frame.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { s1?.join() }
+            runCatching { s2?.join() }
+            runCatching { carScoManager.releaseAfterCommand() }
+            runCatching { ttsEngine.shutdown() }
+            if (remaining <= 0) {
+                SherpaKwsEngine.release()
+                SileroVadEngine.release()
+                WhisperNativeBridge.release()
+            }
+        }
     }
 }

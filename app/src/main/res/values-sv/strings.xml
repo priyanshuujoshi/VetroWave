@@ -1643,4 +1643,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Röstassistenten Vio (Beta): Aktivering med \"Hey/Hi + Namn\" utan falsktrigg, kalibrering med 5 fraser, avbryt medan Vio pratar, 10s väntetid, röster från Natural Cloud / 187+ Piper / OpenAI / Gemini och flerspråkighet\n• Full språksynk: Byte av appspråk översätter gränssnitt, ändringslogg och lyssningsspråk\n• Videoläge &amp; färgteman: Fixad uppspelning av musikvideor, rena kort i färgteman och e-postfeedback</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Kraschloggar</string>
+    <string name="crash_logs_empty">Inga krascher registrerade på den här enheten</string>
+    <string name="crash_logs_count">%1$d kraschrapport(er) · Tryck för att visa</string>
+    <string name="crash_logs_clear">Rensa</string>
+    <string name="crash_logs_share">Dela</string>
+    <string name="feedback">Feedback</string>
+    <string name="feedback_subtitle">Rapportera buggar eller krascher — felsöknings- och kraschloggar bifogas automatiskt</string>
+    <string name="feedback_send_email">Skicka feedback via e-post</string>
 </resources>

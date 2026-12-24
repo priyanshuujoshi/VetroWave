@@ -1668,4 +1668,12 @@
     <string name="whats_new_v205_body">• Karaoké temps réel instantané (&lt;5s) avec cache de pistes</string>
     <string name="whats_new_v204_body">• Correction du blocage à 79%% et fluidité Liquid Glass améliorée</string>
     <string name="vio_beta">Vio (Bêta)</string>
+    <string name="crash_logs">Journaux de plantage</string>
+    <string name="crash_logs_empty">Aucun plantage enregistré sur cet appareil</string>
+    <string name="crash_logs_count">%1$d rapport(s) de plantage · Appuyer pour voir</string>
+    <string name="crash_logs_clear">Effacer</string>
+    <string name="crash_logs_share">Partager</string>
+    <string name="feedback">Commentaires</string>
+    <string name="feedback_subtitle">Signalez un bug ou un plantage — les journaux de débogage et de plantage sont joints automatiquement</string>
+    <string name="feedback_send_email">Envoyer par e-mail</string>
 </resources>

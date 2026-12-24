@@ -72,6 +72,7 @@ object IntentResolver {
         "games", "a game", "game", "around", "along", "fair", "safe", "it safe",
         "it cool", "dumb", "dead", "hard to get", "with me", "with fire", "hooky",
         "by ear", "the fool", "a role", "a part", "sports", "football", "cricket",
+        "shayari", "shairi", "sher", "kavita", "poem", "story", "kahani", "joke", "chutkula", "kissa",
     )
 
     private val blockedBareSongQueries = setOf(
@@ -563,19 +564,25 @@ object IntentResolver {
         ).find(cleaned)
         if (hindiSuffixMatch != null) {
             val rawTarget = hindiSuffixMatch.groupValues[1].trim()
-            val kind = when {
-                rawTarget.endsWith(" playlist", ignoreCase = true) -> "playlist"
-                rawTarget.endsWith(" album", ignoreCase = true) -> "album"
-                else -> "song"
+            val normSuffixIdiom = rawTarget.lowercase()
+            val isNonMusicSuffixIdiom = nonMusicPlayIdioms.any { idiom ->
+                normSuffixIdiom == idiom || normSuffixIdiom.startsWith("$idiom ") || normSuffixIdiom.endsWith(" $idiom")
             }
-            val target = rawTarget
-                .replace(Regex("\\s+(?:playlist|album|song|gaana|gana|गाना)$", RegexOption.IGNORE_CASE), "")
-                .trim()
-            if (target.isNotEmpty()) {
-                if (target.lowercase() in setOf("mere pasandida gane", "pasandida gane", "मेरे पसंदीदा गाने", "पसंदीदा गाने", "liked songs", "my liked songs")) {
-                    return AssistantIntent.PlayLikedSongs
+            if (!isNonMusicSuffixIdiom) {
+                val kind = when {
+                    rawTarget.endsWith(" playlist", ignoreCase = true) -> "playlist"
+                    rawTarget.endsWith(" album", ignoreCase = true) -> "album"
+                    else -> "song"
                 }
-                return AssistantIntent.PlayQuery(target, kind)
+                val target = rawTarget
+                    .replace(Regex("\\s+(?:playlist|album|song|gaana|gana|गाना)$", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                if (target.isNotEmpty()) {
+                    if (target.lowercase() in setOf("mere pasandida gane", "pasandida gane", "मेरे पसंदीदा गाने", "पसंदीदा गाने", "liked songs", "my liked songs")) {
+                        return AssistantIntent.PlayLikedSongs
+                    }
+                    return AssistantIntent.PlayQuery(target, kind)
+                }
             }
         }
         return AssistantIntent.Unknown

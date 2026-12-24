@@ -608,16 +608,19 @@ class MainActivity : AppCompatActivity() {
      * hardware limits, which is why Settings describes this as a preference.
      */
     private fun applyPerformanceMode(enabled: Boolean, refreshRate: Int, composeView: View) {
-        val supportedRefreshRate = composeView.display.resolvePerformanceRefreshRate(refreshRate)
-        window.attributes = window.attributes.apply {
-            preferredRefreshRate = if (enabled) supportedRefreshRate.toFloat() else 0f
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            window.setFrameRatePowerSavingsBalanced(!enabled)
-            composeView.requestedFrameRate = if (enabled) {
-                supportedRefreshRate.toFloat()
-            } else {
-                View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+        val targetDisplay = composeView.display ?: window.decorView.display ?: return
+        runCatching {
+            val supportedRefreshRate = targetDisplay.resolvePerformanceRefreshRate(refreshRate)
+            window.attributes = window.attributes.apply {
+                preferredRefreshRate = if (enabled) supportedRefreshRate.toFloat() else 0f
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                window.setFrameRatePowerSavingsBalanced(!enabled)
+                composeView.requestedFrameRate = if (enabled) {
+                    supportedRefreshRate.toFloat()
+                } else {
+                    View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+                }
             }
         }
     }

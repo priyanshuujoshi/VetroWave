@@ -1588,4 +1588,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• ผู้ช่วยเสียง Vio (เบต้า): เรียกใช้งานด้วย \"Hey/Hi + ชื่อ\" ลดการลั่น, ปรับเสียง 5 ประโยค, พูดแทรกระหว่างตอบได้, รอ 10 วินาที, เสียง Natural Cloud / 187+ Piper / OpenAI / Gemini และรองรับหลายภาษา\n• ซิงก์ภาษาทั้งแอป: เปลี่ยนภาษาแล้วแปล UI, บันทึกการเปลี่ยนแปลง และภาษาการฟังอัตโนมัติ\n• โหมดวิดีโอและธีมสี: แก้ไขการโหลดวิดีโอเพลง, แถวธีมสีสะอาดตา และส่งฟีดแบ็กทางอีเมล</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">บันทึกการขัดข้อง</string>
+    <string name="crash_logs_empty">ไม่มีบันทึกการขัดข้องบนอุปกรณ์นี้</string>
+    <string name="crash_logs_count">รายงานข้อขัดข้อง %1$d รายการ · แตะเพื่อดู</string>
+    <string name="crash_logs_clear">ล้าง</string>
+    <string name="crash_logs_share">แชร์</string>
+    <string name="feedback">ข้อเสนอแนะ</string>
+    <string name="feedback_subtitle">รายงานบั๊กหรือการขัดข้อง — แนบบันทึกดีบักและบันทึกการขัดข้องอัตโนมัติ</string>
+    <string name="feedback_send_email">ส่งข้อเสนอแนะทางอีเมล</string>
 </resources>

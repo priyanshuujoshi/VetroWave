@@ -1666,4 +1666,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Asystent głosowy Vio (Beta): Aktywacja „Hey/Hi + Imię” bez fałszywych wybudzeń, kalibracja 5 fraz, przerywanie w trakcie mówienia, czekanie 10 s, głosy Natural Cloud / 187+ Piper / OpenAI / Gemini i pełna wielojęzyczność\n• Pełna synchronizacja języka: Zmiana języka aplikacji tłumaczy interfejs, listę zmian i język nasłuchiwania\n• Tryb wideo i motywy: Naprawione ładowanie teledysków, czyste tło motywów kolorowych i zgłoszenia e-mail</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Dzienniki awarii</string>
+    <string name="crash_logs_empty">Brak zarejestrowanych awarii na tym urządzeniu</string>
+    <string name="crash_logs_count">%1$d raport(y) awarii · Dotknij, aby wyświetlić</string>
+    <string name="crash_logs_clear">Wyczyść</string>
+    <string name="crash_logs_share">Udostępnij</string>
+    <string name="feedback">Opinia</string>
+    <string name="feedback_subtitle">Zgłoś błędy lub awarie — dzienniki debugowania i awarii są dołączane automatycznie</string>
+    <string name="feedback_send_email">Wyślij opinię e-mailem</string>
 </resources>

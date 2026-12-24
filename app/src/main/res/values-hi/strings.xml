@@ -1666,4 +1666,12 @@
     <string name="whats_new_v205_body">• तुरंत रीयल-टाइम कराओके और 4-स्टेम स्टूडियो मोड</string>
     <string name="whats_new_v204_body">• कराओके 79%% अटकने का समाधान और लिक्विड ग्लास स्मूथनेस</string>
     <string name="vio_beta">वियो (बीटा)</string>
+    <string name="crash_logs">क्रैश लॉग्स</string>
+    <string name="crash_logs_empty">इस डिवाइस पर कोई क्रैश दर्ज नहीं है</string>
+    <string name="crash_logs_count">%1$d क्रैश रिपोर्ट · देखने के लिए टैप करें</string>
+    <string name="crash_logs_clear">साफ़ करें</string>
+    <string name="crash_logs_share">शेयर करें</string>
+    <string name="feedback">फ़ीडबैक</string>
+    <string name="feedback_subtitle">बग, क्रैश या गाने की समस्या रिपोर्ट करें — डिबग और क्रैश लॉग अपने आप जुड़ जाएंगे</string>
+    <string name="feedback_send_email">ईमेल से फ़ीडबैक भेजें</string>
 </resources>

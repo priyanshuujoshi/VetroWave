@@ -1617,4 +1617,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Vio (Beta) Sesli Asistan: Yanlış tetiklemeyi önleyen \"Hey/Hi + İsim\" aktivasyonu, 5 cümle kalibrasyonu, konuşurken araya girme, 10 sn bekleme, Natural Cloud / 187+ Piper / OpenAI / Gemini sesleri ve çok dilli yanıtlar\n• Tam Dil ve Dinleme Eşitlemesi: Uygulama dilini değiştirmek arayüzü, değişiklik günlüğünü ve sesli dinleme dilini otomatik ayarlar\n• Video Modu ve Temalar: Müzik videosu yükleme düzeltmesi, renkli temalarda şeffaf satırlar ve e-posta geri bildirimi</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Çökme günlükleri</string>
+    <string name="crash_logs_empty">Bu cihazda kaydedilmiş çökme yok</string>
+    <string name="crash_logs_count">%1$d çökme raporu · Görüntülemek için dokunun</string>
+    <string name="crash_logs_clear">Temizle</string>
+    <string name="crash_logs_share">Paylaş</string>
+    <string name="feedback">Geri Bildirim</string>
+    <string name="feedback_subtitle">Hata veya çökmeleri bildirin — hata ayıklama ve çökme günlükleri otomatik eklenir</string>
+    <string name="feedback_send_email">E-posta ile Geri Bildirim Gönder</string>
 </resources>

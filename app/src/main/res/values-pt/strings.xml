@@ -1671,4 +1671,12 @@
     <string name="whats_new_v205_body">• Karaokê em tempo real instantâneo (&lt;5s) com cache local de pistas</string>
     <string name="whats_new_v204_body">• Correção do travamento aos 79%% no Karaokê e melhorias no Liquid Glass</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">Registros de falhas</string>
+    <string name="crash_logs_empty">Nenhuma falha registrada neste dispositivo</string>
+    <string name="crash_logs_count">%1$d relatório(s) de falha · Toque para ver</string>
+    <string name="crash_logs_clear">Limpar</string>
+    <string name="crash_logs_share">Compartilhar</string>
+    <string name="feedback">Feedback</string>
+    <string name="feedback_subtitle">Relate bugs ou falhas — logs de depuração e falha são anexados automaticamente</string>
+    <string name="feedback_send_email">Enviar feedback por e-mail</string>
 </resources>

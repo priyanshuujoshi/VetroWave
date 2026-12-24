@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.MotionPhotosOff
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Person
@@ -96,8 +97,16 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import com.music.bitchord.data.CrashLogStore
+import com.music.bitchord.voice.assistant.AssistantSettingsStore
+import com.music.bitchord.voice.assistant.VioL10n
 import com.music.bitchord.data.lyrics.translationLanguageName
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -417,6 +426,9 @@ fun SettingsScreen(
     var confirmDeleteAutomixModel by remember { mutableStateOf(false) }
     var showPerformanceWarning by remember { mutableStateOf(false) }
     var showPerformanceConfirmation by remember { mutableStateOf(false) }
+    var showCrashLogsDialog by remember { mutableStateOf(false) }
+    val crashLogs by CrashLogStore.entries.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
     val backupScope = rememberCoroutineScope()
 
     val batterySettingsLauncher = rememberLauncherForActivityResult(
@@ -2433,6 +2445,20 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowNerdStats(!nerdStats) },
                 )
             }
+            val crashLogsTitle = stringResource(R.string.crash_logs)
+            row(crashLogsTitle, "crash", "logs", "bug", "error", "stacktrace", "native", "debug") {
+                SettingsRow(
+                    icon = SfIcons.Bug,
+                    title = crashLogsTitle,
+                    subtitle = if (crashLogs.isEmpty()) {
+                        stringResource(R.string.crash_logs_empty)
+                    } else {
+                        stringResource(R.string.crash_logs_count, crashLogs.size)
+                    },
+                    value = if (crashLogs.isEmpty()) null else "${crashLogs.size}",
+                    onClick = { showCrashLogsDialog = true },
+                )
+            }
         }
 
         if (shows(SettingsCategory.UPDATES)) SearchableSettingsGroup(search, header = stringResource(R.string.updates)) {
@@ -2626,6 +2652,13 @@ fun SettingsScreen(
                 onPreviewWakeWordAck = onPreviewVioWakeAck,
                 onPreviewVoice = onPreviewVioVoice,
             )
+        }
+
+        if (shows(SettingsCategory.FEEDBACK)) SearchableSettingsGroup(search, header = stringResource(R.string.feedback)) {
+            val feedbackTitle = stringResource(R.string.feedback)
+            row(feedbackTitle, "feedback", "report", "bug", "email", "logs", "crash", "support") {
+                FeedbackSettingsCard(crashLogCount = crashLogs.size)
+            }
         }
 
         // Read after every group above has had its turn at the query, which is
@@ -2839,6 +2872,242 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+
+    if (showCrashLogsDialog) {
+        val formattedAll = remember(crashLogs) { CrashLogStore.formatAllForExport() }
+        AlertDialog(
+            onDismissRequest = { showCrashLogsDialog = false },
+            title = { Text(stringResource(R.string.crash_logs)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (crashLogs.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.crash_logs_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        SelectionContainer {
+                            Text(
+                                text = formattedAll,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (crashLogs.isNotEmpty()) {
+                        TextButton(onClick = {
+                            clipboard.setText(AnnotatedString(formattedAll))
+                            Toast.makeText(context, "Crash log copied", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Text(stringResource(android.R.string.copy))
+                        }
+                        TextButton(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "VetroWave Crash Log")
+                                putExtra(Intent.EXTRA_TEXT, formattedAll)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(send, "Share crash log"))
+                            }
+                        }) {
+                            Text(stringResource(R.string.crash_logs_share))
+                        }
+                        TextButton(onClick = {
+                            CrashLogStore.clear()
+                            Toast.makeText(context, "Crash logs cleared", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Text(stringResource(R.string.crash_logs_clear))
+                        }
+                    }
+                    TextButton(onClick = { showCrashLogsDialog = false }) {
+                        Text(stringResource(R.string.close))
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FeedbackSettingsCard(crashLogCount: Int) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val lang = VioL10n.activeLang()
+    var songsInput by rememberSaveable { mutableStateOf("") }
+    var feedbackInput by rememberSaveable { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ROW_INSET, vertical = 12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.feedback_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = songsInput,
+            onValueChange = { songsInput = it; validationError = null },
+            label = { Text(VioL10n.t(lang, "fb_songs_label")) },
+            placeholder = { Text(VioL10n.t(lang, "fb_songs_hint")) },
+            singleLine = false,
+            minLines = 2,
+            maxLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = feedbackInput,
+            onValueChange = { feedbackInput = it; validationError = null },
+            label = { Text(VioL10n.t(lang, "fb_notes_label")) },
+            placeholder = { Text(VioL10n.t(lang, "fb_notes_hint")) },
+            singleLine = false,
+            minLines = 3,
+            maxLines = 5,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = "Both logs auto-attached: vio_debug_log.txt + vetrowave_crash_logs.txt ($crashLogCount crash report(s))",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        validationError?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(onClick = {
+                val songsClean = songsInput.trim()
+                val notesClean = feedbackInput.trim()
+                if (songsClean.isEmpty() && notesClean.isEmpty()) {
+                    validationError = VioL10n.t(lang, "fb_empty_err")
+                    return@TextButton
+                }
+                val wakeWord = AssistantSettingsStore.wakeWord.value
+                val speechEngine = AssistantSettingsStore.speechEngine.value
+                val subject = if (songsClean.isNotEmpty()) {
+                    "VetroWave Mobile v${BuildConfig.VERSION_NAME} Feedback — Song Report (${songsClean.take(40)})"
+                } else {
+                    "VetroWave Mobile v${BuildConfig.VERSION_NAME} Feedback"
+                }
+                val debugLog = AssistantSettingsStore.buildRedactedDebugLog()
+                val crashLog = CrashLogStore.formatAllForExport()
+                val body = buildString {
+                    appendLine("=== VetroWave Mobile Feedback ===")
+                    appendLine("App Version: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+                    appendLine("Vio Wake Word: Hey ${wakeWord.displayName}")
+                    appendLine("Speech Engine: ${speechEngine.label}")
+                    appendLine("App Language: $lang")
+                    appendLine()
+                    if (songsClean.isNotEmpty()) {
+                        appendLine("[Songs Vio Didn't Play]")
+                        appendLine(songsClean)
+                        appendLine()
+                    }
+                    if (notesClean.isNotEmpty()) {
+                        appendLine("[Feedback / Issues]")
+                        appendLine(notesClean)
+                        appendLine()
+                    }
+                    appendLine(debugLog)
+                    appendLine()
+                    appendLine(crashLog)
+                }
+
+                val attachmentUris = ArrayList<Uri>()
+                runCatching {
+                    val sharedDir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+                    val debugFile = java.io.File(sharedDir, "vio_debug_log.txt").apply { writeText(debugLog, Charsets.UTF_8) }
+                    val crashFile = java.io.File(sharedDir, "vetrowave_crash_logs.txt").apply { writeText(crashLog, Charsets.UTF_8) }
+                    val authority = "${context.packageName}.fileprovider"
+                    attachmentUris += androidx.core.content.FileProvider.getUriForFile(context, authority, debugFile)
+                    attachmentUris += androidx.core.content.FileProvider.getUriForFile(context, authority, crashFile)
+                }
+
+                val sendMultiIntent = if (attachmentUris.isNotEmpty()) {
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf("zeusliveff@gmail.com"))
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, body)
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, attachmentUris)
+                        val cd = android.content.ClipData.newRawUri("VetroWave Debug Log", attachmentUris.first())
+                        for (i in 1 until attachmentUris.size) {
+                            cd.addItem(android.content.ClipData.Item(attachmentUris[i]))
+                        }
+                        clipData = cd
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                } else null
+
+                val combinedUri = runCatching {
+                    val sharedDir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+                    val merged = java.io.File(sharedDir, "vetrowave_logs_bundle.txt").apply {
+                        writeText("$debugLog\n\n$crashLog", Charsets.UTF_8)
+                    }
+                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", merged)
+                }.getOrNull()
+
+                val sendSingleIntent = combinedUri?.let { uri ->
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf("zeusliveff@gmail.com"))
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, body)
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = android.content.ClipData.newRawUri("VetroWave Logs", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+
+                val mailtoFallback = Intent(
+                    Intent.ACTION_SENDTO,
+                    Uri.parse("mailto:zeusliveff@gmail.com?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+                val opened = (sendMultiIntent != null && runCatching {
+                    context.startActivity(Intent.createChooser(sendMultiIntent, "Send Feedback"))
+                    true
+                }.getOrDefault(false)) || (sendSingleIntent != null && runCatching {
+                    context.startActivity(sendSingleIntent)
+                    true
+                }.getOrDefault(false)) || runCatching {
+                    context.startActivity(mailtoFallback)
+                    true
+                }.getOrDefault(false)
+
+                if (!opened) {
+                    clipboard.setText(AnnotatedString("To: zeusliveff@gmail.com\nSubject: $subject\n\n$body"))
+                    Toast.makeText(context, "Copied feedback + both logs for zeusliveff@gmail.com", Toast.LENGTH_LONG).show()
+                }
+            }) {
+                Text(stringResource(R.string.feedback_send_email), fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -3663,6 +3932,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
     VIO_BETA(R.string.vio_beta),
+    FEEDBACK(R.string.feedback),
     UPDATES(R.string.updates),
     LANGUAGE(R.string.language),
     ;
@@ -3680,6 +3950,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
             VIO_BETA -> Icons.Rounded.AutoAwesome
+            FEEDBACK -> Icons.Rounded.Email
             UPDATES -> SfIcons.Download
             LANGUAGE -> SfIcons.Language
         }

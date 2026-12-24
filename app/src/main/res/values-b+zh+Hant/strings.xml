@@ -1588,4 +1588,12 @@
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
     <string name="whats_new_v207_body">• Vio (Beta) 語音助理：支援「Hey/Hi + 名稱」防誤觸喚醒、5 句語音校準、說話時即時打斷、10 秒靜默等待、Natural Cloud / 187+ Piper / OpenAI / Gemini 語音及多語言問答\n• 全介面與語音辨識同步：切換應用程式語言即可翻譯介面、更新日誌並同步聆聽語言\n• 影片模式與主題修正：修復音樂影片載入、彩色主題背景及電子郵件意見回饋</string>
     <string name="vio_beta">Vio (Beta)</string>
+    <string name="crash_logs">當機記錄</string>
+    <string name="crash_logs_empty">此裝置尚無當機記錄</string>
+    <string name="crash_logs_count">%1$d 筆當機報告 · 點選查看</string>
+    <string name="crash_logs_clear">清除</string>
+    <string name="crash_logs_share">分享</string>
+    <string name="feedback">意見回饋</string>
+    <string name="feedback_subtitle">回報錯誤或當機問題 — 將自動附加偵錯與當機記錄</string>
+    <string name="feedback_send_email">透過電子郵件傳送回饋</string>
 </resources>
