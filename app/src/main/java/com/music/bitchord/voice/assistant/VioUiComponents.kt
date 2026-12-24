@@ -168,8 +168,8 @@ half4 main(float2 fragCoord) {
 """
 
 /**
- * Ported from MIT `rit3zh/expo-siri-ai-animations` (`Dots.h`):
- * SDF smooth-minimum (`smin`) liquid metaball orbs orbiting with chromatic dispersion.
+ * Ported & adapted from MIT `rit3zh/expo-siri-ai-animations` (`Dots.h`) & MIT `WillSuo-Github/Siri27SiriAnimation`:
+ * SDF smooth-minimum (`smin`) liquid metaball orbs orbiting across the full capsule with chromatic dispersion & rim glow.
  */
 private const val SIRI_27_DOTS_AGSL = """
 uniform float2 iResolution;
@@ -187,37 +187,50 @@ float3 hue2rgb(float h) {
 }
 
 half4 main(float2 fragCoord) {
-    float2 uv = (fragCoord - 0.5 * iResolution) / min(iResolution.x, iResolution.y);
+    float2 res = max(iResolution, float2(1.0));
+    float2 uv01 = fragCoord / res;
+    float aspect = res.x / res.y;
+    float2 uv = float2((uv01.x - 0.5) * aspect, uv01.y - 0.56);
+
     float3 total3 = float3(100.0);
     float3 colAcc = float3(0.0);
     float wAcc = 0.0001;
-    float t = iTime * 1.15;
-    float spread = 0.26 * (0.72 + 0.38 * iAmp);
+    float t = iTime * 1.45;
+    float spreadX = (0.48 * aspect) * (0.76 + 0.28 * iAmp);
+    float spreadY = 0.30 * (0.78 + 0.28 * iAmp);
 
     for (int i = 0; i < 6; i++) {
         float fi = float(i);
-        float ang = fi / 6.0 * 6.28318 + t * (0.75 + 0.1 * sin(fi));
-        float pulse = spread * (0.72 + 0.28 * sin(t * 1.6 + fi * 1.3));
-        float2 pos = float2(cos(ang), sin(ang) * 0.65) * pulse;
+        float ang = fi / 6.0 * 6.28318 + t * (0.85 + 0.14 * sin(fi * 1.7));
+        float px = cos(ang) * spreadX * (0.72 + 0.28 * sin(t * 1.2 + fi * 1.9));
+        float py = sin(ang * 1.3 + t * 0.45) * spreadY;
+        float2 pos = float2(px, py);
         float2 dir = normalize(pos + float2(0.0001));
-        float r = 0.085 + 0.025 * iAmp * sin(t * 2.1 + fi);
+        float r = 0.16 + 0.05 * iAmp * sin(t * 2.1 + fi);
 
-        float dR = length(uv - 0.008 * dir - pos) - r;
+        float dR = length(uv - 0.016 * dir - pos) - r;
         float dG = length(uv - pos) - r;
-        float dB = length(uv + 0.008 * dir - pos) - r;
-        total3 = float3(smin(total3.r, dR, 0.11), smin(total3.g, dG, 0.11), smin(total3.b, dB, 0.11));
+        float dB = length(uv + 0.016 * dir - pos) - r;
+        total3 = float3(smin(total3.r, dR, 0.18), smin(total3.g, dG, 0.18), smin(total3.b, dB, 0.18));
 
-        float3 hue = mix(float3(1.0, 0.45, 0.85), hue2rgb(fract(fi / 6.0 + t * 0.08)), 0.72);
-        float w = exp(-max(dG, 0.0) * 14.0);
+        float3 hue = mix(float3(0.95, 0.32, 0.85), hue2rgb(fract(fi / 6.0 + t * 0.09)), 0.78);
+        float w = exp(-max(dG, -0.05) * 6.5);
         colAcc += w * hue;
         wAcc += w;
     }
 
-    float3 orbGlow = 0.012 / max(abs(total3) + 0.028, float3(0.01));
-    float core = smoothstep(0.02, -0.02, total3.g);
-    float3 rgb = mix(colAcc / wAcc, float3(1.0), core * 0.45) * orbGlow;
+    float3 field = 0.036 / max(abs(total3) + 0.026, float3(0.012));
+    float3 softHalo = exp(-max(total3, float3(0.0)) * 5.2) * 0.55;
+    float core = smoothstep(0.05, -0.04, total3.g);
+    float3 rgb = mix(colAcc / wAcc, float3(1.0), core * 0.32) * (field + softHalo);
+
+    // Subtle bottom fluid wave sheen (Siri27 Wave + Fluid Dots)
+    float wave = 0.5 + 0.5 * sin(uv.x * 3.4 - t * 2.2);
+    float rim = exp(-abs(1.0 - uv01.y) * 14.0) * (0.45 + 0.55 * wave) * iAmp;
+    rgb += float3(0.45, 0.72, 1.0) * rim * 0.65;
+
     rgb = clamp(rgb, 0.0, 1.0);
-    float alpha = clamp(max(max(rgb.r, rgb.g), rgb.b) * 0.9, 0.0, 0.92);
+    float alpha = clamp(max(max(rgb.r, rgb.g), rgb.b) * 0.92, 0.0, 0.86);
     return half4(half3(rgb * alpha), half(alpha));
 }
 """
@@ -735,25 +748,33 @@ internal fun DrawScope.drawExpoBottomGlassFill(
 internal fun DrawScope.drawIos9AttenuatedWave(timeRad: Float, energy: Float, isDark: Boolean) {
     val w = size.width
     val h = size.height
-    val midY = h * 0.56f
+    val midY = h * 0.70f
     val colors = listOf(SiriCyan, SiriPink, SiriViolet, SiriRose)
-    val steps = 80
+    val steps = 96
     colors.forEachIndexed { idx, col ->
         val path = Path()
-        val amp = h * 0.28f * energy * (0.75f + 0.25f * sin(timeRad * 1.1f + idx))
-        val freqShift = idx * 0.85f
+        val amp = h * 0.22f * energy.coerceIn(0.45f, 1.35f) * (0.76f + 0.24f * sin(timeRad * 1.25f + idx * 0.9f))
+        val freqShift = idx * 1.05f
+        val dirSign = if (idx % 2 == 0) 1f else -1f
         for (s in 0..steps) {
             val u = s.toFloat() / steps
-            val x = (u * 2f - 1f) * 3.0f
-            val att = (4f / (4f + x * x)).pow(4f)
-            val y = midY - abs(sin(x * 1.9f + timeRad * (1.8f + idx * 0.25f) + freqShift) * amp * att) *
-                (if (idx % 2 == 0) 1f else -1f)
+            val xNorm = (u * 2f - 1f) * 2.6f
+            val bell = (4f / (4f + xNorm * xNorm)).pow(3.4f)
+            val edgeTaper = sin(u * PI).toFloat().pow(1.4f)
+            val att = bell * edgeTaper
+            val wave = sin(xNorm * 2.15f + timeRad * (2.2f + idx * 0.30f) + freqShift)
+            val y = midY + dirSign * wave * amp * att
             if (s == 0) path.moveTo(u * w, y) else path.lineTo(u * w, y)
         }
         drawPath(
             path = path,
-            color = col.copy(alpha = if (isDark) 0.70f else 0.76f),
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+            color = col.copy(alpha = (if (isDark) 0.28f else 0.24f)),
+            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = path,
+            color = col.copy(alpha = if (isDark) 0.86f else 0.82f),
+            style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round),
         )
     }
 }

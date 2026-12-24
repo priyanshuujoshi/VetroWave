@@ -6,7 +6,7 @@
     <strong>YouTube Music &amp; Hi-Res Local Playback for Android — Crafted in Clear Liquid Glass</strong>
   </p>
   <p>
-    <sub>Clear &amp; Frosted Liquid Glass &nbsp;·&nbsp; 27 Dynamic Aura &amp; Pastel Themes &nbsp;·&nbsp; Vinyl &amp; Waveform Player &nbsp;·&nbsp; Word-Synced Motion Lyrics</sub>
+    <sub>Clear &amp; Frosted Liquid Glass &nbsp;·&nbsp; 27 Dynamic Aura &amp; Pastel Themes &nbsp;·&nbsp; Vinyl &amp; Waveform Player &nbsp;·&nbsp; Built-In Vio Voice Assistant (Phone &amp; Android Auto)</sub>
   </p>
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/github/v/release/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="Latest Release" /></a>
@@ -15,34 +15,35 @@
     <a href="https://bitchord-listen-together.onrender.com/api/stats/live"><img src="https://bitchord-listen-together.onrender.com/api/stats/live/badge.svg" alt="Listening now" /></a>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.7-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.7" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.8-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.8" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v207"><strong>What's New</strong></a> &nbsp;·&nbsp;
-    <a href="#feature-comparison-v206--v207"><strong>v2.0.6 vs v2.0.7</strong></a> &nbsp;·&nbsp;
-    <a href="#android-auto-and-gemini-support"><strong>Android Auto &amp; Gemini</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v208"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#vio-assistant-setup--groq-api-key"><strong>Vio &amp; Groq Setup</strong></a> &nbsp;·&nbsp;
+    <a href="#android-auto--built-in-vio-assistant"><strong>Android Auto</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
     <a href="#support--sponsorship"><strong>Support</strong></a> &nbsp;·&nbsp;
-    <a href="#contact"><strong>Contact</strong></a> &nbsp;·&nbsp;
-    <a href="#license--upstream-attribution"><strong>License</strong></a>
+    <a href="#credits-upstream-attribution--license"><strong>Credits &amp; License</strong></a>
   </p>
 </div>
 
 <br />
 
 > [!NOTE]
-> **Free Software & Attribution:** **VetroWave Mobile** is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Built on the open-source playback core of [**BitChord**](https://github.com/kushagrasinghx/BitChord) (`GPL-3.0`) with VetroWave's own Liquid Glass skin, 27 dynamic & pastel themes, custom palette builder, onboarding flow, and player visual studio.
+> **Free Software & Attribution:** **VetroWave Mobile** is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Built with VetroWave's Liquid Glass skin, 27 dynamic & pastel themes, spinning Vinyl studio, Karaoke stem separation, and **Vio Voice Assistant** (with built-in Android Auto support).
 
 ---
 
 ## Update Highlights
 
 <div align="center">
-  <img src="assets/release-highlights.png" alt="VetroWave Mobile v2.0.5 Feature Highlights" width="100%" />
+  <img src="assets/v2.0.8-release-poster.png" alt="VetroWave Mobile v2.0.8 Release Poster" width="100%" />
+  <br /><br />
+  <img src="assets/v2.0.8-assistant-showcase.gif" alt="Vio Voice Assistant 3 Live Animations Showcase" width="100%" />
 </div>
 
 ---
@@ -127,7 +128,29 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## What's New in v2.0.7
+## What's New in v2.0.8
+
+**The Biggest VetroWave Mobile Update Yet** — bringing a built-in car assistant to **Android Auto**, reliable local detection for **all 8 wake words**, **instant pre-cached spoken replies**, **hardware/software Acoustic Echo Cancellation (WebRTC AEC3)** over music, and pause-respecting audio focus.
+
+- **Android Auto Built-In Vio Assistant:**
+  - **1-Tap Car Mic Button on Now Playing:** Custom Android Auto session action (`ACTION_VIO_ASK`) triggers Vio right from your car dashboard without saying a wake word.
+  - **Screen-Off Hands-Free Drive Wake:** When Android Auto connects and **Hands-Free Wake** is enabled, all `"Hey <WakeWord>"` triggers work even with the phone screen turned off.
+  - **Stage-2 Only Bluetooth SCO Protection:** Adds **Car Microphone (`Auto` / `Phone mic` / `Car Bluetooth mic`)** — keeps full stereo A2DP music playback intact, opens Bluetooth HFP SCO only during command capture (with automatic phone-mic fallback), and closes SCO immediately afterward.
+  - **Android 14+ Background Safeguard & 2-Choice Spoken Selection:** Never crashes or fails silently when connecting locked; posts a `"Tap to enable Vio for this drive"` notification if needed, and reads up to 2 spoken choices (`"first"` / `"second"`) for unclear matches without requiring phone interaction.
+- **All 8 Wake Words Reliable (`Hey Luna`, `Hey Vio`, `Hey Vira`, `Hey Nova`, `Hey Luca`, `Hey Rio`, `Hey Kai`, `Hey Nico`):**
+  - Expanded transducer BPE subword decoding and Silero VAD gating so ambient room noise never locks the KWS window or drops real wake calls.
+- **Faster Beep-Free Speech Recognition & Full Alternatives (`rawAlts`):**
+  - Preserves complete alternative candidates (`rawAlts`) and cuts post-`speech_end` lag while giving slow/multi-word phrases generous settling time (`Play`, `... by <Artist>`), keeping all ringer modes and ring/notification volumes untouched.
+- **Instant Pre-Cached Voice Replies & Zero Music Delay:**
+  - Pre-caches common responses (`"Resuming"`, `"Resumed playback"`, `"Paused"`, `"Skipped to next"`, `"Playing previous"`, `"Restarting song"`, `"Opening the lyrics"`, `"Playing"`, `"Playing your liked songs"`, `"Shuffle on"`, `"Shuffle off"`) across `en` / `en-in` and executes playback concurrently with speech.
+- **KWS-Safe Interrupt While Speaking + Echo-Canceling Diagnostics:**
+  - Upgraded **Interrupt While Speaking** from raw VAD thresholding to `"Hey <WakeWord>"` KWS + WebRTC AEC3 gating with startup grace window so Vio never interrupts itself during long replies or music.
+- **Strict Title/Artist Matching, Expanded Commands & Manual-Pause Fix:**
+  - Accurately splits `"<Song> by <Artist>"` (ignoring accents and leading `"The"`), adds relative seek (`"Skip 10 seconds"`), `"Open the lyrics"`, English track announcements (`"Playing <Title> by <Artist>"`), and prevents external apps/Reels from resuming VetroWave after a manual pause.
+- **Siri Animation Studio Fixes (`Expo Siri AI`, `Siri 27 Fluid & Wave`, `iOS 9 Multi-Wave`):**
+  - Tuned `Siri 27 Fluid & Wave` orbital metaball bloom across the full pill width and smoothed `iOS 9 Multi-Wave` attenuation curves below the title text with edge tapering.
+
+### Previous (`v2.0.7`)
 
 - **Album & Playlist Background Gradient Toggle (`Settings → Appearance`):** Added an on-by-default toggle switch allowing users—especially in **Light Mode**—to disable the cover-art sampled tint/gradient on album and playlist detail pages and keep crisp theme surfaces cleanly intact.
 
@@ -152,7 +175,16 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## Feature Comparison (`v2.0.6 → v2.0.7`)
+## Feature Comparison (`v2.0.7 → v2.0.8`)
+
+| Feature Area | Previous (`v2.0.7`) | New (`v2.0.8`) |
+| :--- | :--- | :--- |
+| **Android Auto Voice Control** | Standard platform `MEDIA_PLAY_FROM_SEARCH` browsing only | Built-in **Vio Car Assistant**: 1-tap **Vio Mic** button, screen-off wake, Stage-2 BT SCO & 2-choice spoken replies |
+| **Wake Word Reliability** | Single-phrase preference (`Hey Luna` strongest; quiet noise resets) | All **8 wake words** reliable + Silero VAD ambient noise gating + accurate `music=` AEC3 telemetry |
+| **ASR Speed & Interrupts** | `rawAlts` dropped at `1.4–1.9s`; TTS lag & self-interrupts during long answers | Full `rawAlts` + fast settle, pre-cached instant replies & KWS-gated self-interrupt protection |
+| **Playback Focus Behavior** | Other apps/Reels pausing could auto-resume manually paused VetroWave | Strict manual-pause lock; external audio focus never auto-resumes a user-paused track |
+
+### Previous (`v2.0.6 → v2.0.7`)
 
 | Feature Area | Previous (`v2.0.6`) | New (`v2.0.7`) |
 | :--- | :--- | :--- |
@@ -172,38 +204,63 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 
 ---
 
-## Android Auto and Gemini Support
+## Vio Assistant Setup & Groq API Key
 
-VetroWave Mobile implements a full Jetpack Media3 `MediaLibraryService` and standard Android `MEDIA_PLAY_FROM_SEARCH` voice routing for cars and hands-free listening.
+Vio works out of the box with **zero API keys required**:
+- Choose **Automatic** (uses your optional API key if configured, otherwise beep-free system speech recognition with automatic offline fallback) or **Offline only** (100% local `sherpa-onnx` + `Silero VAD` + optional downloaded `whisper.cpp`).
+- Pick any of **8 local wake words** (`Hey Luna`, `Hey Vio`, `Hey Vira`, `Hey Nova`, `Hey Luca`, `Hey Rio`, `Hey Kai`, `Hey Nico`) and **3 live Liquid Glass animations** (`Expo Siri AI`, `Siri 27 Fluid & Wave`, `iOS 9 Multi-Wave`) under **Settings → Vio (Beta)**.
 
-### How to Enable VetroWave in Android Auto (Sideloaded / GitHub Builds)
+### How to Set Up a Free Groq API Key (Optional — Takes 30 Seconds)
 
-Android Auto hides non-Play-Store APKs by default. Enable Developer Mode once on your phone:
+Adding a free **Groq** key unlocks ultra-fast multilingual cloud Whisper transcription (`whisper-large-v3-turbo`) and Smart Q&A responses while keeping your key **AES-256 encrypted locally on device**:
 
-1. Open **Settings → Connected devices → Android Auto** (or **Apps → Android Auto → Configure in Android Auto**).
-2. Scroll to the bottom, tap **Version** **10 times**, and accept the Developer mode prompt.
-3. Tap the **`⋮`** menu (top right) → **Developer settings**.
-4. Turn **ON** **Unknown sources** and restart Android Auto.
-
-### Android Auto Features & Playlist End Behaviour
-
-- **4 Car Browse Tabs:** **Quick picks**, **Recents**, **Liked** (includes Shuffle), and **Library** (**Playlists**, **Explore**, **Downloads**, **Local Music**, and **Listen Together** when active).
-- **Car Controls:** **Like / Unlike**, **Shuffle**, **Start Radio**, **Playback Resumption**, and one-tap auto-play from queue rows.
-- **Skipping the Last Song in a Playlist:**
-  - **AutoPlay ON (default):** Automatically queues related radio tracks so pressing **Next** on the last song continues seamlessly into radio playback.
-  - **Repeat All ON:** Stashes AutoPlay and wraps **Next** back cleanly to track 1.
-  - **Both OFF (or offline):** Stops cleanly on the last track without advancing past the end.
-
-### Gemini & Google Assistant Voice Support (What Works vs. Platform Limits)
-
-| Scenario | Behaviour | Why |
-| :--- | :--- | :--- |
-| **Android Auto (VetroWave active):** *"Hey Google, play \<song / playlist\>"* | **Supported** | Android Auto routes voice queries (`searchQuery` / `ACTION_PLAY_FROM_SEARCH`) straight to VetroWave's active `MediaLibraryService`. |
-| **Classic Google Assistant on phone:** *"Play \<song\> on VetroWave"* | **Supported** | Classic Assistant routes `MEDIA_PLAY_FROM_SEARCH` intents to installed music apps. |
-| **Gemini on phone:** *"Play \<song\> on VetroWave"* | **Blocked by Gemini** | Gemini only launches officially partnered Connected Apps (e.g. YouTube Music, Spotify) by name and asks you to open third-party apps manually. |
+1. Open **[`console.groq.com/keys`](https://console.groq.com/keys)** and sign in free (no credit card needed).
+2. Click **`+ Create API Key`**, name it **`VetroWave`**, and click **Submit**.
+3. Tap **Copy** on the generated **`gsk_...`** key.
+4. Open **VetroWave → Settings → Vio (Beta) → API Keys & Smart Q&A**, paste your key, and tap **Test Key** (`Verified ✓`).
 
 > [!TIP]
-> **Phone Voice Workaround:** Open **Gemini → Profile → Settings → Digital assistants from Google** and switch back to **Google Assistant** if you want *"Play \<song\> on VetroWave"* hands-free on your phone.
+> **Step-by-Step Setup Video Guide:** Watch [`assets/groq-api-key-guide.mp4`](assets/groq-api-key-guide.mp4) for a quick 4-step walkthrough of creating and verifying your free Groq key inside VetroWave.
+
+<div align="center">
+  <video src="assets/groq-api-key-guide.mp4" controls width="92%"></video>
+</div>
+
+---
+
+## Android Auto & Built-In Vio Assistant
+
+**Android Auto now has its own built-in Vio Voice Assistant in VetroWave** alongside full Jetpack Media3 `MediaLibraryService` browsing — giving you a dedicated hands-free in-car experience without depending on Gemini or `"Hey Google"` third-party app restrictions.
+
+<div align="center">
+  <video src="assets/android-auto-vio-guide.mp4" controls width="92%"></video>
+  <br />
+  <sub><strong>Watch the walkthrough:</strong> <a href="assets/android-auto-vio-guide.mp4">Android Auto Built-In Vio Setup &amp; Showcase Video</a></sub>
+</div>
+
+### How to Make It Work (2-Minute Setup)
+
+1. **Enable Sideloaded Builds Once in Android Auto:**
+   - Open phone **Settings → Connected devices → Android Auto** (or **Apps → Android Auto → Configure in Android Auto**).
+   - Scroll down, tap **Version** **10 times**, and accept **Developer mode**.
+   - Tap **`⋮` → Developer settings**, turn **ON** **Unknown sources**, and restart Android Auto.
+2. **Configure Vio for Your Car (`Settings → Vio (Beta)`):**
+   - Enable **Hands-Free Wake** so `"Hey Luna"` (or any of the 8 wake words) stays ready in **Car Mode** even with the phone screen off.
+   - Choose **Car Microphone**: **`Auto` (Recommended)**, **`Phone mic`**, or **`Car Bluetooth mic`**.
+   - On **Android 14+**, if Android Auto connects while the app is minimized, tap the **`"Tap to enable Vio for this drive"`** phone notification once to arm the microphone.
+
+### How Built-In Vio Works While Driving
+
+- **1-Tap Vio Car Mic Button:** Tap the dedicated **Vio** mic icon directly on Android Auto's **Now Playing** screen to issue any command immediately with zero wake word.
+- **Stage-2 Only Bluetooth SCO Audio:** Music streams in full-quality A2DP stereo until you wake Vio or tap the Car Mic. Bluetooth HFP SCO opens **only** during command capture (falling back to the phone mic automatically if SCO fails) and closes right afterward so full music quality returns immediately.
+- **Zero-Touch Driving Safety:** Unclear song matches speak at most **2 choices** through your car speakers and accept **`"first"`** or **`"second"`** by voice — no reaching for your phone screen.
+- **Complete Voice Command Control:** Works with **play song / artist / playlist**, **liked songs / downloads**, **add to queue**, **pause / play**, **next / previous**, **restart**, **skip/back 10s**, **repeat**, **volume %**, **open lyrics**, and **sleep timers**.
+
+### Car Browse Tabs & End-of-Playlist Behaviour
+
+- **4 Car Browse Tabs:** **Quick picks**, **Recents**, **Liked** (includes Shuffle), and **Library** (**Playlists**, **Explore**, **Downloads**, **Local Music**, and **Listen Together** when active).
+- **Skipping the Last Song:** **AutoPlay ON (default)** queues related radio tracks; **Repeat All ON** wraps cleanly back to track 1; **Both OFF** stops cleanly at the end of the queue.
+- **Platform Note (`"Hey Google"` vs. Built-In Vio):** Standard Android Auto voice queries still route via `MEDIA_PLAY_FROM_SEARCH` when VetroWave is active, while Gemini on the phone restricts third-party `"on VetroWave"` app routing — VetroWave's **built-in Vio Car Mic & Car Mode wake** bypass those limitations directly.
 
 ### Testing Without a Car (Desktop Head Unit / DHU)
 
@@ -224,17 +281,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.7%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.8%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.7 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.0.8 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.7_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.7.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.7_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.7_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.0.8_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.0.8.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.0.8_armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.0.8_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---
@@ -298,4 +355,14 @@ VetroWave Mobile is open-source free software licensed under the **GNU General P
   - **[`boidushya/better-lyrics`](https://github.com/boidushya/better-lyrics)** (**BetterLyrics** by **Boidushya**) — Keyless Apple Music TTML word timings, Unison & Portato karaoke timings.
   - **[`lrc.red`](https://lrc.red)** — ISRC-indexed Apple Music syllable-synced TTML catalogue.
   - **LyricsPlus**, **LRCLIB**, **KuGou**, **YouTube Music / Captions**, and **Genius** — Community synced lyrics and multi-provider fallbacks.
+- **Vio Siri Animations & Fluid Glass Shaders:**
+  - **[`rit3zh/expo-siri-ai-animations`](https://github.com/rit3zh/expo-siri-ai-animations)** (**`MIT`**) — Volumetric spectral wave ribbons, bottom luminosity glow (`Waves.h` / `Glow.h` / `Island.metal`), and smooth-minimum (`smin`) metaballs (`Dots.h`) adapted into Android AGSL for **Expo Siri AI** & **Siri 27**.
+  - **[`WillSuo-Github/Siri27SiriAnimation`](https://github.com/WillSuo-Github/Siri27SiriAnimation)** (**`MIT`**) — Dual **Wave** + 6-metaball **Fluid Dots** orbital behavior inspiration.
+  - **[`neeldedkawala/ios-siri-animation`](https://github.com/neeldedkawala/ios-siri-animation)** (**`MIT`**) — Liquid glass capsule-to-squircle morphing & specular rim dispersion concepts.
+- **Vio Voice Assistant Speech, Wake Word & Audio Processing:**
+  - **[`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx)** (**`Apache-2.0`**) — Local streaming Zipformer Keyword Spotting (`KeywordSpotter` for all 8 wake phrases) and optional offline TTS runtime.
+  - **[`snakers4/silero-vad`](https://github.com/snakers4/silero-vad)** (**`MIT`**) — Ultra-light Silero VAD v5 voice activity gate (`silero_vad.onnx`).
+  - **[`Enaium/webrtc-aec3`](https://github.com/Enaium/webrtc-aec3)** (**`BSD-3-Clause`**, WebRTC project authors) — Acoustic Echo Cancellation 3 (`libvio_aec3_jni.so`) subtracting live speaker playback frames during hands-free listening.
+  - **[`ggerganov/whisper.cpp`](https://github.com/ggerganov/whisper.cpp)** (**`MIT`**) — Optional user-downloaded local multilingual Whisper fallback.
+  - **[`espeak-ng/espeak-ng`](https://github.com/espeak-ng/espeak-ng)** (**`GPL-3.0`**) & **Kokoro-82M / Piper** — Optional downloadable offline synthesis engines.
 - **Liquid Glass & UI Optics:** Built on **Echo-Music** (`EchoMusicApp/Echo-Music`, `GPL-3.0`) and Compose backdrop shaders, extended with **VetroWave's** Clear Glass specular pill rims, 27-theme engine, full-spectrum Custom Color Palette, and spinning Vinyl studio.
