@@ -12,7 +12,7 @@
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/github/v/release/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="License GPL-3.0" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases"><img src="https://img.shields.io/github/downloads/priyanshuujoshi/VetroWave/total?style=for-the-badge&labelColor=0d1117" alt="Downloads" /></a>
-    <a href="https://bitchord-listen-together.onrender.com/api/stats/live"><img src="https://bitchord-listen-together.onrender.com/api/stats/live/badge.svg" alt="Listening now" /></a>
+    <a href="https://vetrowave-presence.pages.dev/api/stats/live"><img src="https://vetrowave-presence.pages.dev/api/stats/live/badge.svg" alt="Listening now" /></a>
   </p>
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.9-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.9" /></a>
