@@ -228,6 +228,60 @@ target_compile_options(vio_piper PRIVATE -O3 -fvisibility=hidden)
 target_link_libraries(vio_piper PRIVATE vio_espeak ${log-lib})
 target_link_options(vio_piper PRIVATE "-Wl,-z,max-page-size=16384")
 
+# Software Acoustic Echo Cancellation (WebRTC AEC3, BSD-3-Clause) using speaker reference frames.
+FetchContent_Declare(webrtc_aec3
+    URL https://github.com/Enaium/webrtc-aec3/archive/4252234fc2101396d30820ada8c9fc28050cc697.tar.gz)
+FetchContent_Populate(webrtc_aec3)
+
+file(GLOB_RECURSE VIO_AEC3_SRC
+    "${webrtc_aec3_SOURCE_DIR}/src/*.cc"
+    "${webrtc_aec3_SOURCE_DIR}/src/*.c"
+    "${webrtc_aec3_SOURCE_DIR}/src/*.cpp"
+)
+if(NOT (ANDROID_ABI STREQUAL "x86" OR ANDROID_ABI STREQUAL "x86_64"))
+    list(FILTER VIO_AEC3_SRC EXCLUDE REGEX ".*_(avx2|sse2|sse)\\.cc$")
+else()
+    foreach(_vio_src ${VIO_AEC3_SRC})
+        if(_vio_src MATCHES ".*_avx2\\.cc$")
+            set_source_files_properties(${_vio_src} PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+        elseif(_vio_src MATCHES ".*_(sse2|sse)\\.cc$")
+            set_source_files_properties(${_vio_src} PROPERTIES COMPILE_OPTIONS "-msse2")
+        endif()
+    endforeach()
+endif()
+if(NOT (ANDROID_ABI STREQUAL "arm64-v8a"))
+    list(FILTER VIO_AEC3_SRC EXCLUDE REGEX ".*_neon\\.cc$")
+endif()
+
+add_library(vio_aec3 STATIC ${VIO_AEC3_SRC})
+set_target_properties(vio_aec3 PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_compile_definitions(vio_aec3 PUBLIC WEBRTC_POSIX=1 WEBRTC_LINUX=1)
+target_compile_options(vio_aec3 PRIVATE -O3 -fvisibility=hidden -Wno-deprecated -w)
+target_include_directories(vio_aec3 PUBLIC
+    ${webrtc_aec3_SOURCE_DIR}/src
+    ${webrtc_aec3_SOURCE_DIR}/src/api
+    ${webrtc_aec3_SOURCE_DIR}/src/base/rtc_base
+    ${webrtc_aec3_SOURCE_DIR}/src/base
+    ${webrtc_aec3_SOURCE_DIR}/src/base/system_wrappers/include
+    ${webrtc_aec3_SOURCE_DIR}/src/audio_processing
+    ${webrtc_aec3_SOURCE_DIR}/src/absl
+    ${webrtc_aec3_SOURCE_DIR}/src/base/jsoncpp/include
+    ${webrtc_aec3_SOURCE_DIR}/src/audio_processing/aec3
+    ${webrtc_aec3_SOURCE_DIR}/src/audio_processing/resampler
+    ${webrtc_aec3_SOURCE_DIR}/src/audio_processing/logging
+    ${webrtc_aec3_SOURCE_DIR}/src/audio_processing/include
+    ${webrtc_aec3_SOURCE_DIR}/src/audio_processing/utility
+    ${webrtc_aec3_SOURCE_DIR}/src/rtc_base/experiments
+    ${webrtc_aec3_SOURCE_DIR}/src/common_audio
+    ${webrtc_aec3_SOURCE_DIR}/src/common_audio/third_party/ooura/fft_size_128
+)
+
+add_library(vio_aec3_jni SHARED vio/vio_aec3_jni.cpp)
+set_target_properties(vio_aec3_jni PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_compile_options(vio_aec3_jni PRIVATE -O3 -fvisibility=hidden -w)
+target_link_libraries(vio_aec3_jni PRIVATE vio_aec3 ${log-lib})
+target_link_options(vio_aec3_jni PRIVATE "-Wl,-z,max-page-size=16384")
+
 # Host/emulator native tests are opt-in so ordinary app builds do not grow a
 # second test executable. The policy header has no libusb dependency.
 option(BCHORD_BUILD_NATIVE_TESTS "Build BitChord native regression tests" OFF)

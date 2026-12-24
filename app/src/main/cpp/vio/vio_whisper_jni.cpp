@@ -72,13 +72,15 @@ Java_com_music_bitchord_voice_assistant_WhisperNativeBridge_nativeTranscribe(
     if (!prompt.empty()) {
         params.initial_prompt = prompt.c_str();
     }
-    params.detect_language = false;
+    params.detect_language = false; // NOTE: "auto" in params.language auto-detects AND decodes; detect_language=true aborts before decoding!
     params.no_context = true;
     params.no_timestamps = true;
     params.single_segment = true;
-    params.max_tokens = 64;
+    params.max_tokens = 28;
     params.suppress_blank = true;
     params.suppress_nst = true;
+    params.no_speech_thold = 0.65f;
+    params.logprob_thold = -1.5f;
     params.print_realtime = false;
     params.print_progress = false;
     params.print_timestamps = false;
@@ -90,7 +92,7 @@ Java_com_music_bitchord_voice_assistant_WhisperNativeBridge_nativeTranscribe(
     if (secs <= 12.0) {
         int ctxFrames = static_cast<int>((secs + 0.85) * 50.0);
         ctxFrames = ((ctxFrames + 63) / 64) * 64;
-        if (ctxFrames < 192) ctxFrames = 192;
+        if (ctxFrames < 96) ctxFrames = 96;
         if (ctxFrames > 1500) ctxFrames = 1500;
         params.audio_ctx = ctxFrames;
     }
@@ -104,6 +106,9 @@ Java_com_music_bitchord_voice_assistant_WhisperNativeBridge_nativeTranscribe(
     const int nSegments = whisper_full_n_segments(ctx);
     std::string out;
     for (int i = 0; i < nSegments; ++i) {
+        if (whisper_full_get_segment_no_speech_prob(ctx, i) > 0.85f) {
+            continue;
+        }
         const char *seg = whisper_full_get_segment_text(ctx, i);
         if (seg != nullptr) {
             out.append(seg);

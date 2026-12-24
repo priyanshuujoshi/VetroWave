@@ -83,7 +83,7 @@ object GroqSttClient {
         withContext(Dispatchers.IO) {
             val clean = apiKey.trim()
             if (clean.isEmpty()) {
-                return@withContext SttResult.Error("Add your Groq API key in Settings -> Vio (Beta)")
+                return@withContext SttResult.Error("Please add an API key in Settings -> Vio (Beta)")
             }
             val cooldown = remainingCooldownSeconds()
             if (cooldown > 0) {

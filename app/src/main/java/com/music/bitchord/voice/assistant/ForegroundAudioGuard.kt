@@ -36,10 +36,10 @@ class ForegroundAudioGuard(
         }
     }
 
-    fun acquireDuck() {
+    fun acquireDuck(targetVolume: Float = 0.06f) {
+        duckPlayerVolume(targetVolume)
         if (ducked) return
         ducked = true
-        duckPlayerVolume(0.24f)
         val mgr = audioManager ?: return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

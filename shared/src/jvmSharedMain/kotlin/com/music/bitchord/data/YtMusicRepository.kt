@@ -521,14 +521,9 @@ object YtMusicRepository {
      * This is the inverse of [resolveAudio] - it finds the music video
      * for a catalogue track. Returns null when no video version is found.
      */
-    suspend fun resolveVideo(song: Song): Song? {
-        if (song.isVideo) return null
-        videoVersionCache[song.videoId]?.let { return it }
-        officialVersion(song, wantAudio = false)?.let { video ->
-            val asVideo = video.copy(isVideo = true)
-            videoVersionCache[song.videoId] = asVideo
-            return asVideo
-        }
+    suspend fun resolveVideo(song: Song): Song? = coroutineScope {
+        if (song.isVideo) return@coroutineScope null
+        videoVersionCache[song.videoId]?.let { return@coroutineScope it }
         val target = TrackMatcher.targetOf(song)
         val cleanTitle = TrackMatcher.searchableTitle(song.title, song.artist)
         val primaryArtist = TrackMatcher.primaryArtist(song.artist)
@@ -540,20 +535,57 @@ object YtMusicRepository {
             addAll(TrackMatcher.queries(target))
         }.distinct()
 
-        for (query in videoQueries) {
-            val candidates = search(query, SearchFilter.VIDEOS)
-                .getOrNull()
-                ?.filterIsInstance<SearchResult.Track>()
-                ?.map { it.song }
-                .orEmpty()
+        // Race YouTube's paired cut lookup alongside the top 2 parallel video searches
+        // instead of waiting on 4-6 sequential HTTP round trips one by one.
+        val pairJob = async { officialVersion(song, wantAudio = false) }
+        val fastQueries = videoQueries.take(2)
+        val fastJobs = fastQueries.map { q ->
+            async {
+                q to search(q, SearchFilter.VIDEOS)
+                    .getOrNull()
+                    ?.filterIsInstance<SearchResult.Track>()
+                    ?.map { it.song }
+                    .orEmpty()
+            }
+        }
+
+        pairJob.await()?.let { video ->
+            val asVideo = video.copy(isVideo = true)
+            videoVersionCache[song.videoId] = asVideo
+            fastJobs.forEach { it.cancel() }
+            return@coroutineScope asVideo
+        }
+
+        for (job in fastJobs) {
+            val (query, candidates) = job.await()
             pickOfficialVideoMatch(candidates, song, target)?.let { match ->
                 Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' by '${match.artist}' ($query)")
                 videoVersionCache[song.videoId] = match
-                return match
+                return@coroutineScope match
+            }
+        }
+
+        val remaining = videoQueries.drop(2)
+        if (remaining.isNotEmpty()) {
+            val rest = remaining.map { q ->
+                async {
+                    q to search(q, SearchFilter.VIDEOS)
+                        .getOrNull()
+                        ?.filterIsInstance<SearchResult.Track>()
+                        ?.map { it.song }
+                        .orEmpty()
+                }
+            }.awaitAll()
+            for ((query, candidates) in rest) {
+                pickOfficialVideoMatch(candidates, song, target)?.let { match ->
+                    Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' by '${match.artist}' ($query)")
+                    videoVersionCache[song.videoId] = match
+                    return@coroutineScope match
+                }
             }
         }
         Log.w(TAG, "video switch: no official video match for '${song.title}' by '${song.artist}'")
-        return null
+        null
     }
 
     private fun pickOfficialVideoMatch(

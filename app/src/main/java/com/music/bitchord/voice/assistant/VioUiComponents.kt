@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,10 +70,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.bitchord.data.settings.GlassStyle
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.components.optimizedHazeEffect
+import com.music.bitchord.ui.theme.LocalVetroGlassStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -217,26 +222,62 @@ half4 main(float2 fragCoord) {
 }
 """
 
+@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 private fun Modifier.vioMatchedGlassSurface(
     shape: androidx.compose.foundation.shape.CornerBasedShape,
     hazeState: HazeState?,
     reduceBlur: Boolean,
+    inPlayerSheet: Boolean = false,
 ): Modifier {
     val liquid = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.70f)
-    return when {
-        liquid -> this.liquidGlass(shape = shape)
-        hazeState != null && !reduceBlur ->
-            this.clip(shape)
-                .optimizedHazeEffect(state = hazeState, style = HazeMaterials.thin(MaterialTheme.colorScheme.surface))
+    val glassStyle = LocalVetroGlassStyle.current
+    val isDark = inPlayerSheet || MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.72f)
+    if (reduceBlur || glassStyle == GlassStyle.SOLID) {
+        return this.shadow(12.dp, shape)
+            .clip(shape)
+            .background(if (inPlayerSheet) Color(0xFF141820) else MaterialTheme.colorScheme.surface)
+            .border(0.75.dp, borderCol, shape)
+    }
+    return when (glassStyle) {
+        GlassStyle.CLEAR -> when {
+            // Inside NowPlaying ModalBottomSheet, use playerMenuHaze instead of LocalAppBackdrop
+            // so the card blurs the player sheet itself rather than Home thumbnails behind the sheet.
+            inPlayerSheet && hazeState != null -> this.clip(shape)
+                .optimizedHazeEffect(
+                    state = hazeState,
+                    style = HazeMaterials.ultraThin(Color.Transparent),
+                )
                 .border(0.75.dp, borderCol, shape)
-        else ->
-            this.shadow(12.dp, shape)
+            liquid -> this.liquidGlass(shape = shape)
+            hazeState != null -> this.clip(shape)
+                .optimizedHazeEffect(
+                    state = hazeState,
+                    style = HazeMaterials.ultraThin(Color.Transparent),
+                )
+                .border(0.75.dp, borderCol, shape)
+            else -> this.clip(shape)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.22f))
+                .border(0.75.dp, borderCol, shape)
+        }
+        GlassStyle.FROSTED -> when {
+            hazeState != null -> this.clip(shape)
+                .optimizedHazeEffect(
+                    state = hazeState,
+                    style = HazeMaterials.thin(if (inPlayerSheet) Color(0xFF141820) else MaterialTheme.colorScheme.surface),
+                )
+                .border(0.75.dp, borderCol, shape)
+            liquid -> this.liquidGlass(shape = shape)
+            else -> this.shadow(12.dp, shape)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.94f else 0.90f))
+                .background((if (inPlayerSheet) Color(0xFF141820) else MaterialTheme.colorScheme.surface).copy(alpha = 0.56f))
                 .border(0.75.dp, borderCol, shape)
+        }
+        GlassStyle.SOLID -> this.shadow(12.dp, shape)
+            .clip(shape)
+            .background(if (inPlayerSheet) Color(0xFF141820) else MaterialTheme.colorScheme.surface)
+            .border(0.75.dp, borderCol, shape)
     }
 }
 
@@ -299,6 +340,26 @@ fun VioTopBarButton(
             )
             .clickable(onClick = onClick),
     ) {
+        if (state.micMuted) {
+            Icon(
+                Icons.Rounded.MicOff,
+                contentDescription = "${state.wakeWord.displayName} muted",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            return@Box
+        }
+        if (state.handsFreeEnabled && state.wakeAsleep && !state.micMuted && !state.overlayVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f))
+                    .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape),
+            )
+        }
         when (state.buttonStyle) {
             AssistantButtonStyle.EXPO_ORB -> {
                 Canvas(modifier = Modifier.size(32.dp)) {
@@ -365,8 +426,57 @@ fun VioBottomOverlay(
     reduceBlur: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    inPlayerSheet: Boolean = false,
+    onSelectSongChoice: (AssistantSongChoice) -> Unit = {},
+    onDownloadOfflineModel: () -> Unit = {},
+    onDismissBatterySaverPopup: () -> Unit = {},
 ) {
     if (!state.betaEnabled) return
+
+    val batteryMsg = state.batterySaverPopupMessage
+    if (batteryMsg != null) {
+        val isDarkPopup = inPlayerSheet || MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val popupShape = RoundedCornerShape(24.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 380.dp)
+                    .vioMatchedGlassSurface(shape = popupShape, hazeState = hazeState, reduceBlur = reduceBlur, inPlayerSheet = inPlayerSheet)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkPopup) 0.16f else 0.10f), popupShape)
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+            ) {
+                Text(
+                    text = "Battery Saver Active",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = batteryMsg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Button(
+                        onClick = onDismissBatterySaverPopup,
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("Got it", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
 
     AnimatedVisibility(
         visible = state.overlayVisible,
@@ -398,7 +508,7 @@ fun VioBottomOverlay(
             animationSpec = spring(dampingRatio = 0.72f, stiffness = 240f),
             label = "vioMorphWave",
         )
-        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val isDark = inPlayerSheet || MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val sheetShape = RoundedCornerShape(30.dp)
 
         val expoShader = remember {
@@ -411,7 +521,7 @@ fun VioBottomOverlay(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .vioMatchedGlassSurface(shape = sheetShape, hazeState = hazeState, reduceBlur = reduceBlur),
+                .vioMatchedGlassSurface(shape = sheetShape, hazeState = hazeState, reduceBlur = reduceBlur, inPlayerSheet = inPlayerSheet),
         ) {
             // Layer 1: Full-capsule GPU shader background integrated directly inside the frosted island
             Canvas(modifier = Modifier.matchParentSize()) {
@@ -515,10 +625,67 @@ fun VioBottomOverlay(
                     )
                 }
 
+                if (state.songChoices.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        state.songChoices.take(3).forEach { choice ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    .clickable { onSelectSongChoice(choice) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = choice.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = choice.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${(choice.score * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.needsOfflineModelDownload) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onDownloadOfflineModel,
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("Download Offline Model", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    text = VioL10n.f(VioL10n.activeLang(), "overlay_footer", state.wakeWord.displayName),
+                    text = if (state.handsFreeEnabled && state.wakeAsleep) {
+                        "Hands-free asleep (paused 3m) · Play music or tap Vio to wake"
+                    } else {
+                        VioL10n.f(VioL10n.activeLang(), "overlay_footer", state.wakeWord.displayName)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -705,14 +872,14 @@ fun VioGlassModalOverlay(
             .padding(horizontal = 20.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+    Column(
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 356.dp)
                 .fillMaxWidth(0.90f)
                 .clip(shape)
                 .then(
                     if (reduceBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                        Modifier.background(MaterialTheme.colorScheme.surface)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,

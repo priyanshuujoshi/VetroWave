@@ -100,7 +100,7 @@ fun VioOnboardingDialog(
     val wakeWord by AssistantSettingsStore.wakeWord.collectAsState()
     val speechLang by AssistantSettingsStore.speechLanguage.collectAsState()
     val voicePace by AssistantSettingsStore.voicePace.collectAsState()
-    val ttsProvider by AssistantSettingsStore.ttsProvider.collectAsState()
+    val voicePreset by AssistantSettingsStore.voicePreset.collectAsState()
     val groqKey by AssistantSettingsStore.groqKey.collectAsState()
     val geminiKey by AssistantSettingsStore.geminiKey.collectAsState()
     val openAiKey by AssistantSettingsStore.openAiKey.collectAsState()
@@ -119,6 +119,10 @@ fun VioOnboardingDialog(
     var sampleStatus by remember(uiLang) { mutableStateOf(VioL10n.t(uiLang, "ob_idle_hint")) }
     val recordedSamples = remember { mutableStateListOf<Float>() }
     val detector = remember(context.applicationContext) { WakeWordDetector(context.applicationContext) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        AssistantSettingsStore.setCalibrationActive(true)
+        onDispose { AssistantSettingsStore.setCalibrationActive(false) }
+    }
 
     var groqDraft by remember(groqKey) { mutableStateOf(groqKey) }
     var geminiDraft by remember(geminiKey) { mutableStateOf(geminiKey) }
@@ -134,8 +138,12 @@ fun VioOnboardingDialog(
 
     val cs = MaterialTheme.colorScheme
     val isDark = cs.surface.luminance() < 0.5f
-    val hairline = cs.onSurface.copy(alpha = 0.10f)
-    val glassChipBg = cs.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f)
+    val hairline = cs.outline.copy(alpha = 0.65f)
+    val glassChipBg = cs.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f)
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        VoiceModelDownloader.refreshStatus(context)
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -169,23 +177,12 @@ fun VioOnboardingDialog(
 
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(62.dp),
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(cs.primary.copy(alpha = 0.14f))
+                    .border(1.dp, cs.primary.copy(alpha = 0.30f), CircleShape),
             ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val r = size.minDimension / 2f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(
-                                Color(0xFFFF4D8D).copy(alpha = 0.90f),
-                                Color(0xFFA855F7).copy(alpha = 0.72f),
-                                Color(0xFF67E8F9).copy(alpha = 0.26f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            radius = r,
-                        ),
-                    )
-                }
                 Icon(
                     imageVector = when (step) {
                         2 -> Icons.Rounded.Key
@@ -193,8 +190,8 @@ fun VioOnboardingDialog(
                         else -> Icons.Rounded.AutoAwesome
                     },
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(27.dp),
+                    tint = cs.primary,
+                    modifier = Modifier.size(25.dp),
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -240,7 +237,6 @@ fun VioOnboardingDialog(
                     ) {
                         WakeWord.entries.forEach { w ->
                             val selected = wakeWord == w
-                            val tag = if (w.gender == VoiceGender.FEMALE) s("female") else s("male")
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) cs.primary.copy(alpha = 0.16f) else glassChipBg,
@@ -250,11 +246,10 @@ fun VioOnboardingDialog(
                                 ),
                                 modifier = Modifier.clickable {
                                     AssistantSettingsStore.setWakeWord(w)
-                                    onPreviewWakeWordAck(w)
                                 },
                             ) {
                                 Text(
-                                    "${w.displayName} · $tag",
+                                    w.displayName,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) cs.primary else cs.onSurface,
@@ -265,31 +260,29 @@ fun VioOnboardingDialog(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        listOf(
-                            AssistantTtsProvider.FREE_NEURAL to s("ob_prov_cloud"),
-                            AssistantTtsProvider.PIPER_LOCAL to s("ob_prov_piper"),
-                            AssistantTtsProvider.SYSTEM to s("ob_prov_sys"),
-                        ).forEach { (prov, label) ->
-                            val sel = ttsProvider == prov
+                        VioVoicePreset.entries.forEach { preset ->
+                            val sel = voicePreset == preset
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (sel) cs.primary.copy(alpha = 0.16f) else glassChipBg,
                                 border = BorderStroke(1.dp, if (sel) cs.primary else hairline),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { AssistantSettingsStore.setTtsProvider(prov) },
+                                modifier = Modifier.clickable {
+                                    AssistantSettingsStore.setVoicePreset(preset)
+                                },
                             ) {
                                 Text(
-                                    label,
+                                    preset.label.substringBefore(" ("),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                                     color = if (sel) cs.primary else cs.onSurface,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
                                 )
                             }
                         }
@@ -418,7 +411,11 @@ fun VioOnboardingDialog(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    val whisperReady = VoiceModelDownloader.isWhisperInstalled(context, offlineTier)
+                    val anyWhisperDownloaded = modelStatus.asrInstalled || OfflineAsrTier.entries.any {
+                        VoiceModelDownloader.isWhisperInstalled(context, it)
+                    }
+                    val tierDownloaded = VoiceModelDownloader.isWhisperInstalled(context, offlineTier)
+                    val whisperReady = tierDownloaded || anyWhisperDownloaded
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = glassChipBg,
@@ -426,6 +423,34 @@ fun VioOnboardingDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            ) {
+                                OfflineAsrTier.entries.forEach { t ->
+                                    val sel = offlineTier == t
+                                    val tReady = VoiceModelDownloader.isWhisperInstalled(context, t)
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (sel) cs.primary.copy(alpha = 0.16f) else cs.surface,
+                                        border = BorderStroke(1.dp, if (sel) cs.primary else hairline),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(enabled = !modelStatus.downloading) {
+                                                AssistantSettingsStore.setOfflineAsrTier(t)
+                                            },
+                                    ) {
+                                        Text(
+                                            text = if (tReady) "${t.approxSizeLabel} ✓" else t.approxSizeLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (sel) cs.primary else cs.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth(),
@@ -438,29 +463,54 @@ fun VioOnboardingDialog(
                                         color = cs.onSurface,
                                     )
                                     Text(
-                                        if (whisperReady) s("ob_whisper_ready") else s("ob_whisper_opt"),
+                                        when {
+                                            modelStatus.downloading -> modelStatus.whisperDetail ?: "Downloading ${(modelStatus.progress * 100).toInt()}%..."
+                                            whisperReady -> s("ob_whisper_ready")
+                                            else -> "Device Speech (instant, <25 MB RAM) is active by default ✓"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurface.copy(alpha = 0.65f),
+                                        color = if (whisperReady) cs.primary else cs.onSurface.copy(alpha = 0.65f),
                                     )
                                 }
                                 OutlinedButton(
-                                    enabled = !modelStatus.downloading,
+                                    enabled = !modelStatus.downloading && !whisperReady,
                                     onClick = {
-                                        scope.launch { VoiceModelDownloader.downloadVoicePack(context, offlineTier) }
+                                        VoiceModelDownloader.startDownloadVoicePack(context, offlineTier)
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, hairline),
+                                    border = BorderStroke(1.dp, if (whisperReady) cs.primary.copy(alpha = 0.45f) else hairline),
                                 ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        imageVector = if (whisperReady) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        tint = if (whisperReady) cs.primary else cs.onSurface,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                     Spacer(Modifier.width(4.dp))
-                                    Text(if (whisperReady) s("ready") else s("ob_get"))
+                                    Text(
+                                        text = when {
+                                            modelStatus.downloading -> "${(modelStatus.progress * 100).toInt()}%"
+                                            whisperReady -> s("downloaded")
+                                            else -> s("ob_get")
+                                        },
+                                        color = if (whisperReady) cs.primary else cs.onSurface,
+                                    )
                                 }
                             }
                             if (modelStatus.downloading) {
                                 Spacer(Modifier.height(6.dp))
                                 LinearProgressIndicator(
                                     progress = { modelStatus.progress },
+                                    color = cs.primary,
+                                    trackColor = cs.onSurface.copy(alpha = 0.12f),
                                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                )
+                            } else if (!whisperReady && modelStatus.detail?.contains("failed", ignoreCase = true) == true) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    modelStatus.detail.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.error,
                                 )
                             }
                         }
@@ -532,6 +582,8 @@ fun VioOnboardingDialog(
                             }
                             listeningSample = true
                             scope.launch {
+                                AssistantSettingsStore.setCalibrationActive(true)
+                                delay(140)
                                 try {
                                     var idx = trainingIndex.coerceIn(0, trainingPhrases.lastIndex)
                                     var retries = 0
@@ -540,51 +592,103 @@ fun VioOnboardingDialog(
                                         speakProgress = 0.04f
                                         sampleStatus = sf("ob_speak_prompt", idx + 1, totalPhrases)
                                         val curPhrase = trainingPhrases[idx]
-                                        val wordCount = curPhrase.split(Regex("\\s+")).count { it.isNotBlank() }.coerceAtLeast(4)
-                                        val sample = detector.measureOnboardingVoiceSample(
-                                            onProgress = { prog -> speakProgress = prog },
-                                            onLevel = { lvl -> liveLevel = lvl },
-                                            expectedWordCount = wordCount,
-                                        )
-                                        if (sample != null && sample.meanRms > 105f) {
+                                        val wordCount = curPhrase.split(Regex("\\s+")).count { it.isNotBlank() }.coerceAtLeast(3)
+                                        val lang = AssistantSettingsStore.speechLanguage.value
+                                        val effectiveTag = if (lang == AssistantLanguage.AUTO) "en-IN" else lang.speechRecognizerTag
+                                        val gk = AssistantSettingsStore.groqKey.value.trim()
+                                        val gem = AssistantSettingsStore.geminiKey.value.trim()
+                                        val oai = AssistantSettingsStore.openAiKey.value.trim()
+                                        val hasCloudOrWhisper = gk.isNotBlank() || gem.isNotBlank() || oai.isNotBlank() || VoiceModelDownloader.isAnyWhisperInstalled(context)
+
+                                        var heard = ""
+                                        var heardAlts = emptyList<String>()
+                                        var capturedPcm: ShortArray? = null
+                                        var capturedWav: ByteArray? = null
+                                        var sampleMeanRms = 0f
+
+                                        if (!hasCloudOrWhisper && android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
+                                            // Beep-free DefaultSpeech fed via EXTRA_AUDIO_SOURCE (no API key needed)
+                                            val bench = detector.runRecognizerBenchmarkAttempt(
+                                                useOnDeviceRecognizer = false,
+                                                languageTag = effectiveTag,
+                                                noSpeechTimeoutMs = 9_000L,
+                                                biasingStrings = listOf(curPhrase, "Hey ${wakeWord.displayName}"),
+                                                onPartial = { p ->
+                                                    val wCnt = p.split(Regex("\\s+")).count { it.isNotBlank() }
+                                                    speakProgress = (wCnt.toFloat() / wordCount.toFloat()).coerceIn(0.10f, 0.92f)
+                                                },
+                                                onLevel = { lvl -> liveLevel = lvl },
+                                            )
+                                            capturedPcm = bench.capturedPcm
+                                            capturedWav = bench.capturedWav
+                                            heard = bench.transcript.trim()
+                                            heardAlts = (listOf(heard) + bench.alternatives).filter { it.isNotBlank() }.distinct()
+                                            if (capturedPcm != null && capturedPcm.isNotEmpty()) {
+                                                var sumSq = 0.0
+                                                for (s in capturedPcm) sumSq += s.toDouble() * s.toDouble()
+                                                sampleMeanRms = kotlin.math.sqrt(sumSq / capturedPcm.size).toFloat()
+                                            }
+                                        }
+
+                                        if (capturedPcm == null) {
+                                            val sample = detector.measureOnboardingVoiceSample(
+                                                onProgress = { prog -> speakProgress = prog },
+                                                onLevel = { lvl -> liveLevel = lvl },
+                                                expectedWordCount = wordCount,
+                                                silenceTailMs = 1_250L,
+                                            )
+                                            if (sample != null) {
+                                                capturedPcm = sample.pcm
+                                                capturedWav = sample.wav
+                                                sampleMeanRms = sample.meanRms
+                                            }
+                                        }
+
+                                        var verifiedMatch = false
+                                        if (capturedPcm != null && sampleMeanRms > 18f) {
+                                            sampleStatus = sf("ob_adapting", wakeWord.displayName, idx + 1, totalPhrases)
+                                            if (heard.isBlank() && capturedWav != null) {
+                                                if (gk.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0) {
+                                                    heard = (GroqSttClient.transcribeWav(capturedWav, gk, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
+                                                }
+                                                if (heard.isBlank() && gem.isNotBlank() && GeminiSttClient.remainingCooldownSeconds() == 0) {
+                                                    heard = (GeminiSttClient.transcribeWav(capturedWav, gem, lang.label) as? SttResult.Success)?.text?.trim().orEmpty()
+                                                }
+                                                if (heard.isBlank() && oai.isNotBlank() && OpenAiSttClient.remainingCooldownSeconds() == 0) {
+                                                    heard = (OpenAiSttClient.transcribeWav(capturedWav, oai, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
+                                                }
+                                            }
+                                            if (heard.isBlank() && VoiceModelDownloader.isAnyWhisperInstalled(context) && WhisperNativeBridge.ensureLoaded(context)) {
+                                                heard = WhisperNativeBridge.transcribePcm(context, capturedPcm, lang.whisperCode, wakeWord).orEmpty().trim()
+                                            }
+                                            val allHeard = (listOf(heard) + heardAlts).filter { it.isNotBlank() }.distinct()
+                                            val nonHallucinated = allHeard.filter { h ->
+                                                val norm = h.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), "").trim()
+                                                norm.isNotBlank() && norm !in setOf("thank you", "thanks", "mbc", "music")
+                                            }
+                                            if (nonHallucinated.isNotEmpty()) {
+                                                val matchingCand = nonHallucinated.firstOrNull { cand ->
+                                                    isOnboardingCalibrationPhraseMatch(cand, curPhrase, wakeWord)
+                                                }
+                                                verifiedMatch = matchingCand != null
+                                                if (matchingCand != null) heard = matchingCand
+                                            } else {
+                                                // Only when completely offline with zero recognizer/Whisper output: require real wake match + full phrase duration
+                                                val minDurSamples = (1_100L * 16).toInt()
+                                                verifiedMatch = capturedPcm.size >= minDurSamples &&
+                                                    SherpaKwsEngine.verifyWakePhraseInPcm(context, capturedPcm, wakeWord)
+                                            }
+                                        }
+
+                                        if (sampleMeanRms > 18f && verifiedMatch) {
                                             retries = 0
                                             speakProgress = 1f
-                                            recordedSamples += sample.meanRms
-                                            sampleStatus = sf("ob_adapting", wakeWord.displayName, idx + 1, totalPhrases)
-
-                                            val lang = AssistantSettingsStore.speechLanguage.value
-                                            val gk = AssistantSettingsStore.groqKey.value.trim()
-                                            val gem = AssistantSettingsStore.geminiKey.value.trim()
-                                            val oai = AssistantSettingsStore.openAiKey.value.trim()
-                                            var heard = ""
-                                            if (WhisperNativeBridge.ensureLoaded(context)) {
-                                                heard = WhisperNativeBridge.transcribePcm(context, sample.pcm, lang.whisperCode, wakeWord).orEmpty().trim()
-                                            }
-                                            if (heard.isBlank() && gk.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0) {
-                                                heard = (GroqSttClient.transcribeWav(sample.wav, gk, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
-                                            }
-                                            if (heard.isBlank() && gem.isNotBlank() && GeminiSttClient.remainingCooldownSeconds() == 0) {
-                                                heard = (GeminiSttClient.transcribeWav(sample.wav, gem, lang.label) as? SttResult.Success)?.text?.trim().orEmpty()
-                                            }
-                                            if (heard.isBlank() && oai.isNotBlank() && OpenAiSttClient.remainingCooldownSeconds() == 0) {
-                                                heard = (OpenAiSttClient.transcribeWav(sample.wav, oai, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
-                                            }
-                                            val cleanHeardNorm = heard.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), "").trim()
-                                            val hallucinationOnly = cleanHeardNorm in setOf("", "thank you", "thanks", "you", "bye", "mbc", "music")
-                                            if (hallucinationOnly) {
-                                                retries += 1
-                                                speakProgress = 0f
-                                                if (retries <= 1) {
-                                                    sampleStatus = sf("ob_didnt_hear", idx + 1, totalPhrases)
-                                                    delay(480)
-                                                } else {
-                                                    sampleStatus = s("ob_nothing_spoken")
-                                                    break
+                                            recordedSamples += sampleMeanRms
+                                            val summaryText = heard.ifBlank { "Hey ${wakeWord.displayName}" }
+                                            if (heard.isNotBlank()) {
+                                                WakeWordMatcher.extractLearnedAliases(heard, wakeWord).also { aliases ->
+                                                    AssistantSettingsStore.addLearnedAliases(wakeWord, aliases)
                                                 }
-                                                continue
-                                            }
-                                            WakeWordMatcher.extractLearnedAliases(heard, wakeWord).also { aliases ->
-                                                AssistantSettingsStore.addLearnedAliases(wakeWord, aliases)
                                             }
 
                                             if (idx >= trainingPhrases.lastIndex) {
@@ -592,12 +696,12 @@ fun VioOnboardingDialog(
                                                 AssistantSettingsStore.setCalibratedRmsFloor(calibrated)
                                                 AssistantSettingsStore.setOnboardingDone(true)
                                                 sampleStatus = s("ob_cal_done")
-                                                delay(450)
+                                                delay(380)
                                                 step = 4
                                                 break
                                             } else {
-                                                sampleStatus = sf("ob_next_phrase", heard, idx + 2, totalPhrases)
-                                                delay(450)
+                                                sampleStatus = sf("ob_next_phrase", summaryText, idx + 2, totalPhrases)
+                                                delay(420)
                                                 idx += 1
                                                 trainingIndex = idx
                                                 speakProgress = 0f
@@ -605,9 +709,15 @@ fun VioOnboardingDialog(
                                         } else {
                                             retries += 1
                                             speakProgress = 0f
-                                            if (retries <= 1) {
-                                                sampleStatus = sf("ob_didnt_hear", idx + 1, totalPhrases)
-                                                delay(480)
+                                            if (retries <= 2) {
+                                                sampleStatus = if (heard.isNotBlank()) {
+                                                    "Heard \"$heard\" — please read: \"$curPhrase\""
+                                                } else if (sampleMeanRms > 20f) {
+                                                    "Couldn't verify \"Hey ${wakeWord.displayName}\" — please read: \"$curPhrase\""
+                                                } else {
+                                                    sf("ob_didnt_hear", idx + 1, totalPhrases)
+                                                }
+                                                delay(650)
                                             } else {
                                                 sampleStatus = s("ob_nothing_spoken")
                                                 break
@@ -780,4 +890,35 @@ private fun OnboardingLyricPhrase(
             }
         }
     }
+}
+
+internal fun isOnboardingCalibrationPhraseMatch(
+    heardRaw: String,
+    expectedPhrase: String,
+    wakeWord: WakeWord,
+): Boolean {
+    val normRegex = Regex("[^\\p{L}\\p{N}\\s]")
+    fun expandContractions(s: String): String = s.lowercase()
+        .replace("what's", "what is")
+        .replace("whats", "what is")
+        .replace("i'm", "i am")
+        .replace("don't", "do not")
+    val heardTokens = expandContractions(heardRaw).replace(normRegex, " ").split(Regex("\\s+")).filter { it.isNotBlank() }
+    val expectedTokens = expandContractions(expectedPhrase).replace(normRegex, " ").split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (heardTokens.isEmpty() || expectedTokens.isEmpty()) return false
+    // Reject repetitive single-word noise like "hello hello hello"
+    if (heardTokens.distinct().size < 3 && expectedTokens.size >= 4) return false
+
+    val fillers = setOf("my", "the", "a", "an", "to", "for", "hey", "hi", "is", "are", "me", "in", "on", "of", "and")
+    val wakeTok = wakeWord.displayName.lowercase()
+    val expectedContent = expectedTokens.filter { it !in fillers && it != wakeTok && it.length >= 2 }.ifEmpty { expectedTokens }
+    var matchedContent = 0
+    for (exp in expectedContent) {
+        val hit = heardTokens.any { h ->
+            h == exp || (h.length >= 3 && FuzzySongMatcher.similarity(h, exp) >= 0.68f)
+        }
+        if (hit) matchedContent++
+    }
+    val overlapRatio = matchedContent.toFloat() / expectedContent.size.coerceAtLeast(1).toFloat()
+    return matchedContent >= 2 && overlapRatio >= 0.48f
 }

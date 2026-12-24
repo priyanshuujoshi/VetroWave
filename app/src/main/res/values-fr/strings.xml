@@ -1616,7 +1616,7 @@
     <string name="wifi_transfer_show_files">Show received files</string>
     <string name="wifi_transfer_show_files_hint">Saved in Music/VetroWave</string>
     <string name="whats_new_in_version">Nouveautés de cette version</string>
-    <string name="whats_new_in_version_subtitle">Notes de version v%1$s</string>
+    <string name="whats_new_in_version_subtitle">Voir les notes de version v%1$s</string>
     <string name="whats_new_v203_body">• Barre Liquid Glass, transfert Wi-Fi bidirectionnel et VetroWave Connect</string>
 
     <string name="detail_page_gradient">Dégradé de fond d\'album et playlist</string>
@@ -1661,7 +1661,9 @@
     <string name="spotify_import_language_hint">e.g. Punjabi, Marathi, Korean…</string>
     <string name="pause_on_bluetooth_disconnect">Pause à la déconnexion Bluetooth</string>
     <string name="pause_on_bluetooth_disconnect_subtitle">Met en pause lorsqu\'un casque Bluetooth est déconnecté</string>
-    <string name="whats_new_v207_body">• Assistant vocal Vio (Bêta) : réveil mains libres, Whisper multilingue et voix naturelles\n• Dégradé d\'albums/playlists configurable et expérience synchronisée avec Desktop</string>
+    <string name="whats_new_v207_body">• Assistant vocal Vio (Bêta) : Activation « Hey/Hi + Nom » sans faux déclenchements, calibration 5 phrases, interruption vocale en direct, attente 10s, voix Natural Cloud / 187+ Piper / OpenAI / Gemini et réponses multilingues
+• Langue et écoute synchronisées : Changer de langue traduit l\'app, le journal des modifications et ajuste l\'écoute vocale
+• Mode vidéo et thèmes : Lecture vidéo corrigée, rangées propres dans les thèmes colorés et retours par e-mail</string>
     <string name="whats_new_v206_body">• Séparation Karaoké optimisée (&lt;5s) et protection Bluetooth</string>
     <string name="whats_new_v205_body">• Karaoké temps réel instantané (&lt;5s) avec cache de pistes</string>
     <string name="whats_new_v204_body">• Correction du blocage à 79%% et fluidité Liquid Glass améliorée</string>

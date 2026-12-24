@@ -235,6 +235,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            pickFirsts += "**/libonnxruntime.so"
+        }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -458,6 +461,9 @@ dependencies {
 
     // ---- Automix & Instant Karaoke: ONNX Runtime with ARM64 XNNPACK + full ops ----
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+
+    // ---- Vio Offline Voice Assistant: Apache-2.0 sherpa-onnx KWS + MIT Silero VAD (<15 MB RAM) ----
+    implementation(files("libs/sherpa-onnx.aar"))
 
     // ---- Casting: Google Cast sender + the route discovery it sits on ----
     // The framework and the router only. media3-cast is left out on purpose:

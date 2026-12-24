@@ -116,6 +116,7 @@ import com.music.bitchord.voice.assistant.AndroidAssistantBridge
 import com.music.bitchord.voice.assistant.AssistantIntent
 import com.music.bitchord.voice.assistant.AssistantSettingsStore
 import com.music.bitchord.voice.assistant.IntentResolver
+import com.music.bitchord.voice.assistant.VioBackgroundService
 import com.music.bitchord.voice.assistant.VioController
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
@@ -322,7 +323,7 @@ private const val INITIAL_STATION_TRACKS = 24
  * with the bar running. Shared by the two heads, which are fetched in
  * parallel, so it bounds the pair rather than being paid twice.
  */
-private const val ALIGNMENT_HEAD_TIMEOUT_MS = 20_000L
+private const val ALIGNMENT_HEAD_TIMEOUT_MS = 14_000L
 
 /**
  * How long the cross-correlation itself may take once both heads are on disk.
@@ -336,7 +337,7 @@ private const val ALIGNMENT_HEAD_TIMEOUT_MS = 20_000L
  * offset had been computed and cached. Better a longer bar than a wrong
  * second.
  */
-private const val ALIGNMENT_MEASURE_TIMEOUT_MS = 30_000L
+private const val ALIGNMENT_MEASURE_TIMEOUT_MS = 16_000L
 
 private fun Song.canStartStation(): Boolean =
     videoId.isNotBlank() &&
@@ -754,6 +755,8 @@ class PlaybackService : MediaLibraryService() {
             removedDevices.forEach { connectedBluetoothSinks.remove(it.id) }
             if (externalDisconnected && AppSettings.pauseOnBluetoothDisconnect.value && !hasConnectedExternalOutput()) {
                 // Programmatic pause on disconnect: do not set manuallyPaused so later BT auto-resume still works.
+                pausedByBluetoothDisconnect = true
+                manuallyPaused = false
                 player?.pause()
                 spare?.pause()
             }
@@ -782,11 +785,14 @@ class PlaybackService : MediaLibraryService() {
     private var player: ExoPlayer? = null
 
     /**
-     * Whether the listener intentionally paused playback, so a Bluetooth
-     * connection must not unexpectedly resume it. Programmatic pauses (such as
-     * the becoming-noisy pause on a disconnect) do not set this.
+     * Whether the listener intentionally paused playback (or the session has not
+     * been started yet), so another app pausing or a Bluetooth connection must
+     * not unexpectedly start playback. Programmatic pauses (such as a disconnect
+     * on Bluetooth removal or brief audio-focus loss while playing) leave or
+     * track their own reason explicitly.
      */
-    private var manuallyPaused: Boolean = false
+    private var manuallyPaused: Boolean = true
+    private var pausedByBluetoothDisconnect: Boolean = false
 
     private fun isBluetoothAudioOutput(info: AudioDeviceInfo): Boolean =
         info.isSink && AudioRouting.kindOf(info.type) == AudioRouting.Kind.BLUETOOTH
@@ -1126,7 +1132,11 @@ class PlaybackService : MediaLibraryService() {
 
     private fun scheduleFocusAutoResume() {
         focusAutoResumeJob?.cancel()
-        if (!AppSettings.autoResumeAfterFocusLoss.value) {
+        if (!FocusAutoResumePolicy.canSchedule(
+                autoResumeEnabled = AppSettings.autoResumeAfterFocusLoss.value,
+                manuallyPaused = manuallyPaused,
+            )
+        ) {
             pausedByFocusLossAtMs = 0L
             return
         }
@@ -1136,10 +1146,11 @@ class PlaybackService : MediaLibraryService() {
             delay(800L)
             var quietSamples = 0
             while (pausedByFocusLossAtMs == startedAt &&
+                !manuallyPaused &&
                 SystemClock.elapsedRealtime() - startedAt < 90_000L
             ) {
                 val exoPlayer = player ?: break
-                if (exoPlayer.playWhenReady) {
+                if (exoPlayer.playWhenReady || manuallyPaused) {
                     pausedByFocusLossAtMs = 0L
                     break
                 }
@@ -1150,9 +1161,13 @@ class PlaybackService : MediaLibraryService() {
                 if (!recBusy && !musicBusy && !callBusy) {
                     quietSamples += 1
                     if (quietSamples >= 2) {
-                        if (AppSettings.autoResumeAfterFocusLoss.value &&
-                            exoPlayer.playbackState != Player.STATE_ENDED &&
-                            exoPlayer.currentMediaItem != null
+                        if (FocusAutoResumePolicy.canExecuteResume(
+                                autoResumeEnabled = AppSettings.autoResumeAfterFocusLoss.value,
+                                manuallyPaused = manuallyPaused,
+                                playWhenReady = exoPlayer.playWhenReady,
+                                playbackEnded = exoPlayer.playbackState == Player.STATE_ENDED,
+                                hasCurrentItem = exoPlayer.currentMediaItem != null,
+                            )
                         ) {
                             pausedByFocusLossAtMs = 0L
                             exoPlayer.play()
@@ -1404,6 +1419,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            com.music.bitchord.voice.assistant.VioPlaybackRefBuffer.setPlayerActive(isPlaying)
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -1509,14 +1525,25 @@ class PlaybackService : MediaLibraryService() {
             // already sends a listener's play to the receiver. The phone goes
             // quiet again and the receiver is asked instead.
             if (playWhenReady) {
+                manuallyPaused = false
+                pausedByBluetoothDisconnect = false
                 cancelFocusAutoResume()
                 player?.let(speakers::onLocalStartedPlaying)
             } else {
                 when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> scheduleFocusAutoResume()
                     Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE,
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> cancelFocusAutoResume()
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> {
+                        if (!pausedByBluetoothDisconnect) {
+                            manuallyPaused = true
+                        }
+                        cancelFocusAutoResume()
+                    }
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> {
+                        pausedByBluetoothDisconnect = false
+                        manuallyPaused = true
+                        cancelFocusAutoResume()
+                    }
                 }
             }
             publishWidgetState(playing = playWhenReady)
@@ -1979,7 +2006,8 @@ class PlaybackService : MediaLibraryService() {
                 AssistantSettingsStore.handsFreeEnabled,
                 AssistantSettingsStore.wakeWord,
                 AssistantSettingsStore.phoneUiForeground,
-            ) { beta, _, _, phoneFg -> Triple(beta, inCar, phoneFg) }
+                AssistantSettingsStore.carMicSource,
+            ) { beta, _, _, phoneFg, _ -> Triple(beta, inCar, phoneFg) }
                 .collect {
                     syncCarVioState()
                     if (inCar) refreshCustomLayouts()
@@ -2593,7 +2621,13 @@ class PlaybackService : MediaLibraryService() {
         crossfade,
         onUserIntent = { invalidateQueueUndo(); partySync?.onLocalIntent() },
         onQueueUndoRouteChanged = { queueUndoRouteRevision++; invalidateQueueUndo() },
-        onManualPlaybackState = { playing -> manuallyPaused = !playing },
+        onManualPlaybackState = { playing ->
+            manuallyPaused = !playing
+            if (!playing) {
+                pausedByBluetoothDisconnect = false
+                cancelFocusAutoResume()
+            }
+        },
         deferPlayToParty = { partySync?.shouldDeferPlay() == true },
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
@@ -2901,16 +2935,23 @@ class PlaybackService : MediaLibraryService() {
      * repeat to a driver.
      */
     private fun carButtons(): List<CommandButton> {
+        val vioButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(R.drawable.ic_vio_car_mic)
+            .setSessionCommand(vioAskCommand)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setDisplayName("Ask ${AssistantSettingsStore.wakeWord.value.displayName}")
+            .build()
         // In a party the queue is shared: Radio acts on this player alone,
         // behind PartySync's back, so it's left out there.
         if (ListenTogether.state.value.inParty) {
             val armed = SystemClock.elapsedRealtime() < partyLeaveArmedUntil
-            return notificationButtons(forCar = true) + CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            val leaveBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                 .setCustomIconResId(if (armed) R.drawable.ic_auto_party_leave_confirm else R.drawable.ic_auto_party_leave)
                 .setSessionCommand(partyLeaveCommand)
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .setDisplayName(getString(if (armed) R.string.auto_party_leave_confirm else R.string.listen_together_leave))
                 .build()
+            return notificationButtons(forCar = true) + listOf(vioButton, leaveBtn)
         }
         val current = player?.currentMediaItem?.toSong()
         val station = current
@@ -2934,14 +2975,6 @@ class PlaybackService : MediaLibraryService() {
                 .setDisplayName(getString(if (creating) R.string.listen_together_creating else R.string.listen_together_create))
                 .build()
         }
-        val vioButton = if (AssistantSettingsStore.betaEnabled.value) {
-            CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                .setCustomIconResId(R.drawable.ic_vio_car_mic)
-                .setSessionCommand(vioAskCommand)
-                .setSlots(CommandButton.SLOT_OVERFLOW)
-                .setDisplayName("Ask ${AssistantSettingsStore.wakeWord.value.displayName}")
-                .build()
-        } else null
         return notificationButtons(forCar = true) + listOfNotNull(vioButton, station, party)
     }
 
@@ -2953,6 +2986,7 @@ class PlaybackService : MediaLibraryService() {
      * connecting, and its controller is dropped after five idle minutes mid-drive.
      */
     @Volatile private var inCar = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val carConnectionReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refreshCarConnection()
@@ -2968,6 +3002,8 @@ class PlaybackService : MediaLibraryService() {
             withContext(Dispatchers.Main) {
                 if (connected == inCar) return@withContext
                 inCar = connected
+                AssistantSettingsStore.init(applicationContext)
+                AssistantSettingsStore.setCarConnected(connected)
                 syncCarVioState()
                 // The car's buttons, and the plain artist line in place of lyrics; see updateLyricSubtitle.
                 refreshCustomLayouts()
@@ -3217,7 +3253,7 @@ class PlaybackService : MediaLibraryService() {
             standbyPlayer.prepare()
 
             // Wait for standby to buffer and reach STATE_READY in the background
-            val timeoutAt = SystemClock.elapsedRealtime() + 7_000L
+            val timeoutAt = SystemClock.elapsedRealtime() + 12_000L
             var isReady = false
             while (isActive && SystemClock.elapsedRealtime() < timeoutAt) {
                 if (player !== activePlayer ||
@@ -12067,6 +12103,42 @@ class PlaybackService : MediaLibraryService() {
 
     private var carVioController: VioController? = null
 
+    private fun enqueueOrPlayNextFromCar(song: Song, isNext: Boolean) {
+        val active = player ?: return
+        songCache[song.videoId] = song
+        val current = active.currentMediaItem?.toSong()
+        val timeline = (0 until active.mediaItemCount).map { active.getMediaItemAt(it).toSong() }
+        val insertion = QueueCoordinator.findUserQueueInsertionIndex(
+            timeline = timeline,
+            currentIndex = active.currentMediaItemIndex,
+            isNext = isNext,
+        )
+        val queued = with(QueueTimeline) {
+            song.copy(
+                radioName = current?.radioName,
+                playbackSource = current?.playbackSource ?: "Vio Voice",
+                playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
+                playbackSourceId = current?.playbackSourceId,
+            ).asQueueEntry(QueueTier.USER_QUEUE)
+        }
+        active.addMediaItem(insertion, queued.toMediaItem())
+        refreshCustomLayouts()
+    }
+
+    private fun startStationForSongFromCar(song: Song) {
+        val active = player ?: return
+        if (active.currentMediaItem?.mediaId == song.videoId) {
+            startStationFromSession()
+            return
+        }
+        songCache[song.videoId] = song
+        active.setMediaItems(listOf(song.toMediaItem()), 0, 0L)
+        active.prepare()
+        active.play()
+        startStationFromSession()
+        refreshCustomLayouts()
+    }
+
     private fun ensureCarVioController(): VioController {
         carVioController?.let { return it }
         AssistantSettingsStore.init(applicationContext)
@@ -12095,40 +12167,95 @@ class PlaybackService : MediaLibraryService() {
             },
             openLyricsSheet = {},
             onToggleShuffle = { toggleShuffleFromSession() },
+            isPlayingProvider = { player?.isPlaying == true },
+            addToQueueSong = { song -> enqueueOrPlayNextFromCar(song, isNext = false) },
+            playNextSong = { song -> enqueueOrPlayNextFromCar(song, isNext = true) },
+            onStartRadioForSong = { song -> startStationForSongFromCar(song) },
+            extraLibrarySongsProvider = { songCache.values.take(60) },
         )
         return VioController(
             context = applicationContext,
             bridge = bridge,
-            duckPlayerVolume = { vol -> player?.volume = vol },
+            duckPlayerVolume = { vol -> mainHandler.post { player?.volume = vol } },
             isPhoneUiHost = false,
         ).also { carVioController = it }
     }
 
     private fun syncCarVioState() {
-        val activeCarVoice = inCar &&
-            AssistantSettingsStore.betaEnabled.value &&
-            !AssistantSettingsStore.phoneUiForeground.value
-        val existing = carVioController
-        if (activeCarVoice) {
+        AssistantSettingsStore.init(applicationContext)
+        if (!inCar) {
+            VioBackgroundService.dismissCarEnableNotification(applicationContext)
+            if (!AssistantSettingsStore.keepListeningMinimized.value) {
+                VioBackgroundService.stop(applicationContext)
+            }
+            carVioController?.setForeground(false)
+            return
+        }
+        val betaOn = AssistantSettingsStore.betaEnabled.value
+        val handsFreeOn = AssistantSettingsStore.handsFreeEnabled.value
+        val micMuted = AssistantSettingsStore.micMuted.value
+        val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+            applicationContext,
+            android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val phoneFg = AssistantSettingsStore.phoneUiForeground.value
+
+        if (!betaOn || !handsFreeOn || !hasMic || micMuted) {
+            carVioController?.setForeground(false)
+            if (!micMuted) {
+                VioBackgroundService.showCarEnableNotification(applicationContext)
+            }
+            return
+        }
+
+        // Start microphone FGS for Android 14+ screen-off wake; handle OS background FGS blocks cleanly without crash
+        val fgsOutcome = VioBackgroundService.start(applicationContext, forCarDrive = true)
+        if (fgsOutcome == VioBackgroundService.StartOutcome.BLOCKED_BG_FGS) {
+            VioBackgroundService.showCarEnableNotification(applicationContext)
+            carVioController?.setForeground(false)
+            return
+        }
+
+        if (!phoneFg) {
             ensureCarVioController().apply {
                 syncFromSettings()
                 setForeground(true)
             }
         } else {
-            existing?.setForeground(false)
+            carVioController?.setForeground(false)
         }
     }
 
     private fun triggerVioFromCar() {
         AssistantSettingsStore.init(applicationContext)
+        AssistantSettingsStore.log("CAR_MIC_BUTTON_TAPPED wake=Hey ${AssistantSettingsStore.wakeWord.value.displayName}")
+        val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+            applicationContext,
+            android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!AssistantSettingsStore.betaEnabled.value) {
-            reportCarError("Turn on Vio (Beta) in Settings first")
+            VioBackgroundService.showCarEnableNotification(applicationContext)
+            reportCarError("Tap 'Enable Vio for this drive' on your phone")
             return
+        }
+        if (!hasMic) {
+            VioBackgroundService.showCarEnableNotification(applicationContext, "Allow microphone permission to use Vio while driving")
+            reportCarError("Allow Microphone permission on your phone")
+            return
+        }
+        if (!AssistantSettingsStore.phoneUiForeground.value) {
+            val fgsOutcome = VioBackgroundService.start(applicationContext, forCarDrive = inCar)
+            if (fgsOutcome == VioBackgroundService.StartOutcome.BLOCKED_BG_FGS) {
+                VioBackgroundService.showCarEnableNotification(applicationContext)
+                reportCarError("Tap 'Enable Vio for this drive' on your phone")
+                return
+            }
         }
         val ctrl = ensureCarVioController()
         ctrl.syncFromSettings()
         ctrl.setForeground(true)
         ctrl.onTapTrigger {
+            VioBackgroundService.showCarEnableNotification(applicationContext, "Allow microphone permission to use Vio while driving")
             reportCarError("Allow Microphone permission in VetroWave Settings -> Vio (Beta)")
         }
     }
@@ -12874,6 +13001,19 @@ private fun String.foldForMatch(): String =
         .replace(COMBINING_MARKS, "")
 
 private fun String.writtenWithoutSpaces(): Boolean = any { Character.UnicodeScript.of(it.code) in UNSPACED_SCRIPTS }
+
+internal object FocusAutoResumePolicy {
+    fun canSchedule(autoResumeEnabled: Boolean, manuallyPaused: Boolean): Boolean =
+        autoResumeEnabled && !manuallyPaused
+
+    fun canExecuteResume(
+        autoResumeEnabled: Boolean,
+        manuallyPaused: Boolean,
+        playWhenReady: Boolean,
+        playbackEnded: Boolean,
+        hasCurrentItem: Boolean,
+    ): Boolean = autoResumeEnabled && !manuallyPaused && !playWhenReady && !playbackEnded && hasCurrentItem
+}
 
 /**
  * Only this app, its system media surfaces, the automotive/assistant

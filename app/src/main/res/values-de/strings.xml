@@ -1610,7 +1610,7 @@
     <string name="wifi_transfer_show_files">Show received files</string>
     <string name="wifi_transfer_show_files_hint">Saved in Music/VetroWave</string>
     <string name="whats_new_in_version">Neu in dieser Version</string>
-    <string name="whats_new_in_version_subtitle">v%1$s changelog and highlights</string>
+    <string name="whats_new_in_version_subtitle">Versionshinweise für v%1$s ansehen</string>
     <string name="whats_new_v203_body">• Liquid Glass Leiste, Wi-Fi-Transfer &amp; VetroWave Connect</string>
 
     <string name="detail_page_gradient">Hintergrundverlauf für Alben &amp; Playlists</string>
@@ -1655,7 +1655,9 @@
     <string name="spotify_import_language_hint">e.g. Punjabi, Marathi, Korean…</string>
     <string name="pause_on_bluetooth_disconnect">Pause bei Bluetooth-Trennung</string>
     <string name="pause_on_bluetooth_disconnect_subtitle">Pause playback instead of switching to phone speakers when Bluetooth or wired headphones disconnect</string>
-    <string name="whats_new_v207_body">• Vio Sprachassistent (Beta): Freisprech-Aktivierung &amp; mehrsprachige Spracherkennung\n• Schalter für Album-Farbverlauf und Synchronisation mit VetroWave Desktop</string>
+    <string name="whats_new_v207_body">• Vio (Beta) Sprachassistent: Freisprech-Aktivierung nur mit „Hey/Hi + Name“, 5-Satz-Kalibrierung, Unterbrechen beim Sprechen, 10s Wartezeit, Natural Cloud / 187+ Piper / OpenAI / Gemini Stimmen und mehrsprachige Befehle
+• Sprache &amp; Erkennung synchron: App-Sprache übersetzt UI, Changelog und passt die Spracherkennung automatisch an
+• Video-Modus &amp; Farbthemen: Musikvideo-Fallback repariert, transparente Zeilen in Farbthemen und direktes Feedback</string>
     <string name="whats_new_v206_body">• Verbessertes Karaoke (&lt;5s Start) &amp; Bluetooth-Schutz</string>
     <string name="whats_new_v205_body">• Sofort-Karaoke in Echtzeit mit 4-Spur-Studio-Option</string>
     <string name="whats_new_v204_body">• Behoben: Karaoke-Hänger bei 79%% &amp; flüssigeres Liquid Glass</string>

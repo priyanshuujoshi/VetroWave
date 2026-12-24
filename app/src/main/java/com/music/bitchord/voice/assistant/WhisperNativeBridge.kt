@@ -60,7 +60,7 @@ object WhisperNativeBridge {
 
     private fun optimalThreads(context: Context): Int {
         val cores = Runtime.getRuntime().availableProcessors()
-        return if (isLowMemoryDevice(context)) cores.coerceIn(2, 3) else cores.coerceIn(3, 4)
+        return if (isLowMemoryDevice(context)) cores.coerceIn(2, 4) else cores.coerceIn(4, 6)
     }
 
     suspend fun ensureWakeLoaded(context: Context): Boolean = withContext(Dispatchers.IO) {
@@ -148,13 +148,39 @@ object WhisperNativeBridge {
             if (handle == 0L) return@withLock ""
             val floats = FloatArray(samples.size) { i -> samples[i] / 32768f }
             val threads = optimalThreads(context)
-            val aliases = AssistantSettingsStore.learnedAliasesFor(wakeWord).take(4).joinToString(", ")
-            val prompt = buildString {
-                append("Hey ${wakeWord.displayName}, Hi ${wakeWord.displayName}, Hello ${wakeWord.displayName}, ${wakeWord.displayName}.")
-                if (aliases.isNotEmpty()) append(" $aliases.")
-            }
+            // Keep wake prompt empty so Whisper Tiny never hallucinates "Hey Luna"/"Hey Vio" during casual conversation.
+            val rawPrompt = ""
             runCatching {
-                val bytes = nativeTranscribe(handle, floats, "en", prompt, threads)
+                val bytes = nativeTranscribe(handle, floats, "en", rawPrompt, threads)
+                String(bytes, Charsets.UTF_8).replace('\uFFFD', ' ').trim()
+            }.getOrNull().orEmpty()
+        }
+        if (raw.isBlank() || raw.contains('♪') || (raw.startsWith("[") && raw.endsWith("]")) || (raw.startsWith("(") && raw.endsWith(")"))) {
+            return@withContext null
+        }
+        raw
+    }
+
+    /**
+     * Sub-300ms fast local command transcription using the already-resident Tiny wake handle
+     * for transport controls (`pause`, `next`, `previous`, `resume`, `like`, `volume`, timers).
+     */
+    suspend fun transcribeFastCommandPcm(
+        context: Context,
+        samples: ShortArray,
+        languageCode: String,
+        wakeWord: WakeWord = AssistantSettingsStore.wakeWord.value,
+    ): String? = withContext(Dispatchers.IO) {
+        if (samples.isEmpty()) return@withContext null
+        val raw = wakeMutex.withLock {
+            if (!ensureWakeLoadedLocked(context)) return@withLock ""
+            val handle = wakeHandle
+            if (handle == 0L) return@withLock ""
+            val floats = FloatArray(samples.size) { i -> samples[i] / 32768f }
+            val threads = optimalThreads(context)
+            val prompt = "Hey ${wakeWord.displayName}, pause, play, resume, next song, skip, previous song, like this song, shuffle, repeat, sleep timer, stop."
+            runCatching {
+                val bytes = nativeTranscribe(handle, floats, languageCode.ifBlank { "auto" }, prompt, threads)
                 String(bytes, Charsets.UTF_8).replace('\uFFFD', ' ').trim()
             }.getOrNull().orEmpty()
         }
@@ -177,8 +203,8 @@ object WhisperNativeBridge {
             val handle = nativeHandle
             if (handle == 0L) return@withLock null
             val floats = FloatArray(samples.size) { i -> samples[i] / 32768f }
-            val threads = optimalThreads(context)
-            val prompt = AssistantSettingsStore.buildWhisperPrompt(wakeWord)
+            val threads = optimalThreads(context).coerceAtMost(4)
+            val prompt = ""
             runCatching {
                 val bytes = nativeTranscribe(handle, floats, languageCode.ifBlank { "auto" }, prompt, threads)
                 String(bytes, Charsets.UTF_8).replace('\uFFFD', ' ').trim()

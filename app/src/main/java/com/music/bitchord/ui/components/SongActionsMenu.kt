@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -206,6 +208,10 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    onOpenAssistant: (() -> Unit)? = null,
+    assistantLabel: String = "Assistant",
+    micMuted: Boolean = false,
+    onToggleMicMute: (() -> Unit)? = null,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -243,9 +249,15 @@ fun SongActionsMenu(
                         onClick = onToggleLike,
                     )
                 }
-                // No dislike for a device file: there is no recommendation
-                // feed on the device for one to steer.
-                if (signedIn && !isOffline) {
+                // When a song is playing in the player menu and Assistant is active, offer Assistant instead of Dislike.
+                if (onOpenAssistant != null) {
+                    IosMenuQuickAction(
+                        icon = if (micMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                        label = assistantLabel,
+                        tint = if (!micMuted) palette.accent else null,
+                        onClick = onOpenAssistant,
+                    )
+                } else if (signedIn && !isOffline) {
                     IosMenuQuickAction(
                         icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
                         label = stringResource(R.string.dislike),
@@ -412,8 +424,17 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null || onPlayAgain != null || onCycleRepeat != null) {
+        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null || onPlayAgain != null || onCycleRepeat != null || onToggleMicMute != null) {
             if (startsGroup()) IosMenuSeparator()
+            onToggleMicMute?.let {
+                ActionRow(
+                    icon = if (micMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    label = if (micMuted) "Unmute mic" else "Mute mic",
+                    value = if (micMuted) "Muted" else "On",
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
             onPlayAgain?.let {
                 ActionRow(
                     icon = Icons.Rounded.Replay,

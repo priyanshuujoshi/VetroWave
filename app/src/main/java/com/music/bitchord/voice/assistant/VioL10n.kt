@@ -4,6 +4,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * UI localization for Vio (Beta) settings, onboarding, overlay capsule, and status prompts,
@@ -13,6 +14,44 @@ object VioL10n {
     fun currentLang(): String =
         AppCompatDelegate.getApplicationLocales().get(0)?.language?.lowercase()
             ?: Locale.getDefault().language.lowercase()
+
+    /**
+     * Maps the active App UI language to a BCP-47 speech recognizer locale tag so changing the app
+     * language to Spanish, French, Hindi, German, Japanese, etc. also listens in that language.
+     */
+    fun speechTagForAppLang(appLang: String = currentLang()): String = when (appLang.lowercase()) {
+        "hi" -> "hi-IN"
+        "ur" -> "ur-PK"
+        "es" -> "es-ES"
+        "pt" -> "pt-PT"
+        "fr" -> "fr-FR"
+        "de" -> "de-DE"
+        "ru" -> "ru-RU"
+        "it" -> "it-IT"
+        "ja" -> "ja-JP"
+        "ko" -> "ko-KR"
+        "tr" -> "tr-TR"
+        "id" -> "id-ID"
+        "vi" -> "vi-VN"
+        "th" -> "th-TH"
+        "pl" -> "pl-PL"
+        "sv" -> "sv-SE"
+        "zh" -> "zh-CN"
+        "ar" -> "ar-SA"
+        "fa" -> "fa-IR"
+        "he", "iw" -> "iw-IL"
+        else -> {
+            val sysLocale = Locale.getDefault()
+            val tz = TimeZone.getDefault().id
+            if (sysLocale.language.equals("en", ignoreCase = true) &&
+                (sysLocale.country.equals("IN", ignoreCase = true) || tz == "Asia/Kolkata" || tz == "Asia/Calcutta")
+            ) {
+                "en-IN"
+            } else {
+                sysLocale.toLanguageTag()
+            }
+        }
+    }
 
     @Composable
     fun activeLang(): String {
@@ -27,6 +66,14 @@ object VioL10n {
         "fr" -> fr[key] ?: en[key] ?: key
         "ru" -> ru[key] ?: en[key] ?: key
         "de" -> de[key] ?: en[key] ?: key
+        "it" -> itMap[key] ?: en[key] ?: key
+        "ja" -> ja[key] ?: en[key] ?: key
+        "ko" -> ko[key] ?: en[key] ?: key
+        "tr" -> tr[key] ?: en[key] ?: key
+        "id" -> idMap[key] ?: en[key] ?: key
+        "zh" -> zh[key] ?: en[key] ?: key
+        "ar" -> ar[key] ?: en[key] ?: key
+        "ur" -> ur[key] ?: en[key] ?: key
         else -> en[key] ?: key
     }
 
@@ -36,50 +83,50 @@ object VioL10n {
     fun calibrationPhrases(lang: String, wakeName: String): List<String> = when (lang) {
         "es" -> listOf(
             "Hey $wakeName, pausa la música",
-            "Hola $wakeName, salta a la siguiente canción",
-            "$wakeName, reproduce mis canciones favoritas",
+            "Hey $wakeName, salta a la siguiente canción",
+            "Hey $wakeName, reproduce mis canciones favoritas",
             "Hey $wakeName, pon un temporizador de 15 minutos",
             "Hey $wakeName, ¿cómo está el clima hoy?",
         )
         "pt" -> listOf(
             "Hey $wakeName, pausa a música",
-            "Oi $wakeName, pula para a próxima música",
-            "$wakeName, toca minhas músicas curtidas",
+            "Hey $wakeName, pula para a próxima música",
+            "Hey $wakeName, toca minhas músicas curtidas",
             "Hey $wakeName, define um timer de 15 minutos",
             "Hey $wakeName, como está o tempo hoje?",
         )
         "fr" -> listOf(
             "Hey $wakeName, mets la musique en pause",
-            "Salut $wakeName, passe au titre suivant",
-            "$wakeName, joue mes titres likés",
+            "Hey $wakeName, passe au titre suivant",
+            "Hey $wakeName, joue mes titres likés",
             "Hey $wakeName, mets un minuteur de 15 minutes",
             "Hey $wakeName, quel temps fait-il aujourd'hui ?",
         )
         "hi" -> listOf(
             "Hey $wakeName, गाना रोको",
-            "Hi $wakeName, अगला गाना चलाओ",
-            "$wakeName, मेरे पसंदीदा गाने बजाओ",
+            "Hey $wakeName, अगला गाना चलाओ",
+            "Hey $wakeName, मेरे पसंदीदा गाने बजाओ",
             "Hey $wakeName, 15 मिनट का स्लीप टाइमर लगाओ",
             "Hey $wakeName, आज मौसम कैसा है?",
         )
         "ru" -> listOf(
             "Hey $wakeName, поставь музыку на паузу",
-            "Hi $wakeName, включи следующую песню",
-            "$wakeName, включи мои любимые треки",
+            "Hey $wakeName, включи следующую песню",
+            "Hey $wakeName, включи мои любимые треки",
             "Hey $wakeName, поставь таймер сна на 15 минут",
             "Hey $wakeName, какая сегодня погода?",
         )
         "de" -> listOf(
             "Hey $wakeName, pausiere die Musik",
-            "Hi $wakeName, spiele den nächsten Song",
-            "$wakeName, spiele meine Lieblingssongs",
+            "Hey $wakeName, spiele den nächsten Song",
+            "Hey $wakeName, spiele meine Lieblingssongs",
             "Hey $wakeName, stelle einen 15-Minuten-Timer",
             "Hey $wakeName, wie ist das Wetter heute?",
         )
         else -> listOf(
             "Hey $wakeName, pause the music",
-            "Hi $wakeName, skip to the next song",
-            "$wakeName, play my liked songs",
+            "Hey $wakeName, skip to the next song",
+            "Hey $wakeName, play my liked songs",
             "Hey $wakeName, set a sleep timer for 15 minutes",
             "Hey $wakeName, how's the weather today?",
         )
@@ -94,7 +141,7 @@ object VioL10n {
         "group_wake" to "Wake & Conversation",
         "setup" to "Voice Setup & Calibration",
         "setup_sub" to "Guided 5-phrase one-tap training so Vio matches your voice",
-        "wake_name" to "Wake Name & Gender",
+        "wake_name" to "Wake Name",
         "hands_free" to "Hands-Free Wake Listening",
         "keep_min" to "Keep Listening When Minimized",
         "keep_min_sub" to "Keeps wake listening active while minimized; stops when swipe-closed",
@@ -119,17 +166,18 @@ object VioL10n {
         "copy_log" to "Copy Debug Log (Beta)",
         "copy_log_sub" to "Redacts all API keys & personal paths automatically",
         "ready" to "Ready ✓",
+        "downloaded" to "Downloaded ✓",
         "calibrated" to "Calibrated ✓",
         "setup_btn" to "Set up",
 
         // Onboarding
         "ob_welcome_title" to "Meet Vio with VetroWave",
         "ob_welcome_sub" to "Pick your wake name, hear its voice, add a fast API key or offline Whisper model, and calibrate Vio to your voice in 20 seconds.",
-        "ob_wake_title" to "Choose Wake Name & Voice",
-        "ob_wake_sub" to "Tap any name to choose Female or Male voice",
-        "ob_prov_cloud" to "Cloud Multilingual",
-        "ob_prov_piper" to "Piper Offline",
-        "ob_prov_sys" to "Device TTS",
+        "ob_wake_title" to "Choose Wake Name & Female Voice",
+        "ob_wake_sub" to "Call your assistant with \"Hey [Name]\" and pick a human-like female voice preset",
+        "ob_prov_cloud" to "Luna · Warm",
+        "ob_prov_piper" to "Vira · Calm",
+        "ob_prov_sys" to "Aria · Neural",
         "ob_pace" to "Voice Pace · %s",
         "ob_test_voice" to "Test %s's Voice",
         "ob_keys_title" to "Optional API Key & Offline Speech",
@@ -170,7 +218,13 @@ object VioL10n {
         "done" to "Done",
 
         // Overlay & Controller status
-        "overlay_footer" to "Say \"Hey %1\$s\" or \"%1\$s\" · \"Stop\" to close",
+        "group_wake_footer" to "Two-word \"Hey %s\" + sherpa-onnx KWS & Silero VAD filters everyday chatter locally (<25MB RAM).",
+        "hands_free_sub" to "Requires \"Hey %s\" to wake without triggering on normal speech",
+        "wake_ack_toggle" to "Play Wake Greeting Sound",
+        "wake_ack_toggle_sub" to "Plays brief vocal confirmation when called via Hey wake word",
+        "barge_in_toggle" to "Interrupt While Speaking",
+        "barge_in_toggle_sub" to "Say anything while Vio is talking to interrupt and ask immediately",
+        "overlay_footer" to "Say \"Hey %1\$s\" · \"Stop\" to close",
         "listening" to "Listening...",
         "on_it" to "On it...",
         "thinking" to "Thinking...",
@@ -178,11 +232,13 @@ object VioL10n {
         "try_again_listen" to "Try again — Listening...",
         "followup_listen" to "Listening for follow-up...",
         "didnt_understand" to "Didn't understand \"%s\" — say it again...",
+        "didnt_understand_tts" to "I didn't understand. Say it again.",
         "didnt_understand_sub" to "Say a song, playback command, or question",
         "which_song" to "Which song would you like to play?",
+        "closing_vio" to "Okay, closing %s",
 
         // Pickers & Modals
-        "dlg_wake_title" to "Wake Name & Voice Gender",
+        "dlg_wake_title" to "Wake Name",
         "gender_female_ack" to "Female",
         "gender_male_ack" to "Male",
         "female" to "Female",
@@ -251,7 +307,7 @@ object VioL10n {
         "group_wake" to "वेक और बातचीत",
         "setup" to "वॉइस सेटअप और कैलिब्रेशन",
         "setup_sub" to "आपकी आवाज़ से मेल के लिए 5-वाक्य एक-टैप प्रशिक्षण",
-        "wake_name" to "वेक नाम और आवाज़",
+        "wake_name" to "वेक नाम",
         "hands_free" to "हैंड्स-फ़्री वेक सुनना",
         "keep_min" to "मिनिमाइज़ होने पर भी सुनते रहें",
         "keep_min_sub" to "ऐप मिनिमाइज़ रहते हुए वेक सुनता है; बंद करने पर रुक जाता है",
@@ -276,15 +332,16 @@ object VioL10n {
         "copy_log" to "डीबग लॉग कॉपी करें (बीटा)",
         "copy_log_sub" to "सभी API कुंजी और निजी पथ स्वतः हटाता है",
         "ready" to "तैयार ✓",
+        "downloaded" to "डाउनलोड हो गया ✓",
         "calibrated" to "कैलिब्रेटेड ✓",
         "setup_btn" to "सेटअप करें",
         "ob_welcome_title" to "VetroWave के साथ वियो से मिलें",
         "ob_welcome_sub" to "अपना वेक नाम चुनें, आवाज़ सुनें, फ़ास्ट API कुंजी या ऑफ़लाइन मॉडल जोड़ें और 20 सेकंड में आवाज़ कैलिब्रेट करें।",
         "ob_wake_title" to "वेक नाम और आवाज़ चुनें",
-        "ob_wake_sub" to "वेक ध्वनि सुनने के लिए किसी नाम पर टैप करें",
-        "ob_prov_cloud" to "क्लाउड बहुभाषी",
-        "ob_prov_piper" to "Piper ऑफ़लाइन",
-        "ob_prov_sys" to "डिवाइस TTS",
+        "ob_wake_sub" to "\"Hey [नाम]\" से बुलाएं और अपनी पसंदीदा महिला आवाज़ चुनें",
+        "ob_prov_cloud" to "Luna · मधुर",
+        "ob_prov_piper" to "Vira · शांत",
+        "ob_prov_sys" to "Aria · बहुभाषी",
         "ob_pace" to "आवाज़ की गति · %s",
         "ob_test_voice" to "%s की आवाज़ सुनें",
         "ob_keys_title" to "स्पीच और API कुंजी सेटअप",
@@ -323,7 +380,15 @@ object VioL10n {
         "continue_btn" to "आगे बढ़ें",
         "skip" to "छोड़ें",
         "done" to "पूर्ण",
-        "overlay_footer" to "\"Hey %1\$s\" या \"%1\$s\" बोलें · बंद करने के लिए \"Stop\"",
+        "overlay_footer" to "\"Hey %1\$s\" बोलें · बंद करने के लिए \"Stop\"",
+        "wake_ack_toggle" to "वेक ग्रीटिंग ध्वनि बजाएं",
+        "wake_ack_toggle_sub" to "\"Hey\" से बुलाने पर आवाज प्रतिक्रिया बजाता है",
+        "barge_in_toggle" to "बोलते समय बीच में टोकें",
+        "barge_in_toggle_sub" to "वियो के बोलते समय कुछ भी बोलकर तुरंत बात रोकें और नया सवाल पूछें",
+        "group_wake_footer" to "\"Hey %s\" + sherpa-onnx व Silero VAD आम बातचीत से गलत ट्रिगर रोकता है।",
+        "hands_free_sub" to "केवल \"Hey %s\" बोलने पर खुलता है",
+        "closing_vio" to "%s बंद किया जा रहा है",
+        "didnt_understand_tts" to "मैं समझ नहीं पाई। कृपया फिर से बोलें।",
         "listening" to "सुन रहा हूँ...",
         "on_it" to "कर रहा हूँ...",
         "thinking" to "सोच रहा हूँ...",
@@ -333,7 +398,7 @@ object VioL10n {
         "didnt_understand" to "\"%s\" समझ नहीं आया — फिर से बोलें...",
         "didnt_understand_sub" to "कोई गाना, कमांड या सवाल पूछें",
         "which_song" to "कौन सा गाना सुनना चाहेंगे?",
-        "dlg_wake_title" to "वेक नाम और आवाज़ का प्रकार",
+        "dlg_wake_title" to "वेक नाम",
         "gender_female_ack" to "महिला",
         "gender_male_ack" to "पुरुष",
         "female" to "महिला",
@@ -402,7 +467,7 @@ object VioL10n {
         "group_wake" to "Activación y conversación",
         "setup" to "Configuración y calibración de voz",
         "setup_sub" to "Entrenamiento guiado de 5 frases en un toque",
-        "wake_name" to "Nombre y género de voz",
+        "wake_name" to "Nombre de activación",
         "hands_free" to "Escucha manos libres",
         "keep_min" to "Seguir escuchando minimizado",
         "keep_min_sub" to "Mantiene la escucha activa minimizado; se detiene al cerrar la app",
@@ -427,6 +492,7 @@ object VioL10n {
         "copy_log" to "Copiar registro de depuración",
         "copy_log_sub" to "Oculta automáticamente claves API y rutas personales",
         "ready" to "Listo ✓",
+        "downloaded" to "Descargado ✓",
         "calibrated" to "Calibrado ✓",
         "setup_btn" to "Configurar",
         "ob_welcome_title" to "Conoce a Vio en VetroWave",
@@ -474,7 +540,7 @@ object VioL10n {
         "continue_btn" to "Continuar",
         "skip" to "Omitir",
         "done" to "Listo",
-        "overlay_footer" to "Di \"Hey %1\$s\" o \"%1\$s\" · \"Stop\" para cerrar",
+        "overlay_footer" to "Di \"Hey %1\$s\" · \"Stop\" para cerrar",
         "listening" to "Escuchando...",
         "on_it" to "En ello...",
         "thinking" to "Pensando...",
@@ -484,7 +550,7 @@ object VioL10n {
         "didnt_understand" to "No entendí \"%s\" — repítelo...",
         "didnt_understand_sub" to "Pide una canción, control o pregunta",
         "which_song" to "¿Qué canción quieres escuchar?",
-        "dlg_wake_title" to "Nombre y género de voz",
+        "dlg_wake_title" to "Nombre de activación",
         "gender_female_ack" to "Femenina",
         "gender_male_ack" to "Masculina",
         "female" to "Femenina",
@@ -552,7 +618,7 @@ object VioL10n {
         "group_wake" to "Ativação e conversa",
         "setup" to "Configuração e calibração de voz",
         "setup_sub" to "Treino guiado de 5 frases com um toque",
-        "wake_name" to "Nome e gênero da voz",
+        "wake_name" to "Nome de ativação",
         "hands_free" to "Escuta viva-voz",
         "keep_min" to "Continuar ouvindo minimizado",
         "keep_min_sub" to "Mantém a escuta ativa minimizado; para ao fechar o app",
@@ -577,6 +643,7 @@ object VioL10n {
         "copy_log" to "Copiar log de depuração",
         "copy_log_sub" to "Remove automaticamente chaves API e caminhos pessoais",
         "ready" to "Pronto ✓",
+        "downloaded" to "Baixado ✓",
         "calibrated" to "Calibrado ✓",
         "setup_btn" to "Configurar",
         "ob_welcome_title" to "Conheça o Vio no VetroWave",
@@ -624,7 +691,7 @@ object VioL10n {
         "continue_btn" to "Continuar",
         "skip" to "Pular",
         "done" to "Concluir",
-        "overlay_footer" to "Diga \"Hey %1\$s\" ou \"%1\$s\" · \"Stop\" para fechar",
+        "overlay_footer" to "Diga \"Hey %1\$s\" · \"Stop\" para fechar",
         "listening" to "Ouvindo...",
         "on_it" to "A caminho...",
         "thinking" to "Pensando...",
@@ -634,7 +701,7 @@ object VioL10n {
         "didnt_understand" to "Não entendi \"%s\" — repita...",
         "didnt_understand_sub" to "Peça uma música, comando ou pergunta",
         "which_song" to "Qual música você quer ouvir?",
-        "dlg_wake_title" to "Nome e gênero de voz",
+        "dlg_wake_title" to "Nome de ativação",
         "gender_female_ack" to "Feminina",
         "gender_male_ack" to "Masculina",
         "female" to "Feminina",
@@ -702,7 +769,7 @@ object VioL10n {
         "group_wake" to "Réveil vocal et conversation",
         "setup" to "Configuration et calibration vocale",
         "setup_sub" to "Entraînement guidé de 5 phrases en un appui",
-        "wake_name" to "Nom et voix d'appel",
+        "wake_name" to "Nom d'appel",
         "hands_free" to "Écoute mains libres",
         "keep_min" to "Écouter en arrière-plan",
         "keep_min_sub" to "Reste actif réduit ; s'arrête à la fermeture",
@@ -727,6 +794,7 @@ object VioL10n {
         "copy_log" to "Copier le journal de débogage",
         "copy_log_sub" to "Masque automatiquement clés API et chemins privés",
         "ready" to "Prêt ✓",
+        "downloaded" to "Téléchargé ✓",
         "calibrated" to "Calibré ✓",
         "setup_btn" to "Configurer",
         "ob_welcome_title" to "Découvrez Vio sur VetroWave",
@@ -774,7 +842,7 @@ object VioL10n {
         "continue_btn" to "Continuer",
         "skip" to "Passer",
         "done" to "Terminé",
-        "overlay_footer" to "Dites \"Hey %1\$s\" ou \"%1\$s\" · \"Stop\" pour fermer",
+        "overlay_footer" to "Dites \"Hey %1\$s\" · \"Stop\" pour fermer",
         "listening" to "Écoute...",
         "on_it" to "C'est parti...",
         "thinking" to "Réflexion...",
@@ -784,7 +852,7 @@ object VioL10n {
         "didnt_understand" to "Pas compris \"%s\" — répétez...",
         "didnt_understand_sub" to "Demandez un titre, une action ou une question",
         "which_song" to "Quelle chanson voulez-vous écouter ?",
-        "dlg_wake_title" to "Nom d'appel et genre",
+        "dlg_wake_title" to "Nom d'appel",
         "gender_female_ack" to "Féminine",
         "gender_male_ack" to "Masculine",
         "female" to "Féminine",
@@ -849,7 +917,7 @@ object VioL10n {
         "vio_master" to "Голосовой ассистент Vio",
         "group_wake" to "Активация и диалог",
         "setup" to "Настройка и калибровка голоса",
-        "wake_name" to "Имя и пол голоса",
+        "wake_name" to "Имя активации",
         "hands_free" to "Активация без рук",
         "keep_min" to "Слушать при сворачивании",
         "continuous" to "Непрерывный диалог",
@@ -867,6 +935,7 @@ object VioL10n {
         "api_keys" to "API-ключи и умные ответы",
         "copy_log" to "Копировать лог отладки",
         "ready" to "Готово ✓",
+        "downloaded" to "Скачано ✓",
         "calibrated" to "Настроено ✓",
         "setup_btn" to "Настроить",
         "ob_say" to "Скажите",
@@ -887,7 +956,7 @@ object VioL10n {
         "download" to "Скачать",
         "optional" to "Необязательно",
         "keys_set" to "задано: %d",
-        "dlg_wake_title" to "Имя и пол голоса",
+        "dlg_wake_title" to "Имя активации",
         "dlg_spoken_lang_title" to "Язык речи",
         "dlg_understand_title" to "Распознавание речи",
         "dlg_voice_engine_title" to "Голосовой движок",
@@ -904,6 +973,7 @@ object VioL10n {
         "voice_engine" to "Sprachausgabe-Engine",
         "voice" to "Stimme",
         "ready" to "Bereit ✓",
+        "downloaded" to "Heruntergeladen ✓",
         "calibrated" to "Kalibriert ✓",
         "ob_say" to "Sag",
         "back" to "Zurück",
@@ -923,11 +993,156 @@ object VioL10n {
         "download" to "Herunterladen",
         "optional" to "Optional",
         "keys_set" to "%d aktiv",
-        "dlg_wake_title" to "Aktivierungsname & Stimme",
+        "dlg_wake_title" to "Aktivierungsname",
         "dlg_spoken_lang_title" to "Gesprochene Sprache",
         "dlg_understand_title" to "Spracherkennung",
         "dlg_voice_engine_title" to "Sprachausgabe-Engine",
         "dlg_anim_title" to "Assistent-Animation",
         "dlg_btn_style_title" to "Button-Stil oben",
+        "wake_ack_toggle" to "Aktivierungston abspielen",
+        "didnt_understand_tts" to "Das habe ich nicht verstanden. Bitte wiederholen.",
+        "closing_vio" to "%s wird geschlossen",
+    )
+
+    private val itMap = mapOf(
+        "vio_master" to "Assistente vocale Vio",
+        "listening" to "Ascolto...",
+        "on_it" to "Un attimo...",
+        "thinking" to "Elaboro...",
+        "which_song" to "Quale canzone vuoi ascoltare?",
+        "didnt_catch" to "Non ho capito — riprova...",
+        "didnt_understand" to "Non ho capito \"%s\" — ripeti...",
+        "didnt_understand_tts" to "Non ho capito. Riprova.",
+        "closing_vio" to "Ok, chiudo %s",
+        "wake_ack_toggle" to "Suono di risposta all'attivazione",
+        "female" to "Femminile",
+        "male" to "Maschile",
+        "cancel" to "Annulla",
+        "save" to "Salva",
+        "done" to "Fatto",
+        "close" to "Chiudi",
+    )
+
+    private val ja = mapOf(
+        "vio_master" to "Vio 音声アシスタント",
+        "listening" to "聞いています...",
+        "on_it" to "対応中...",
+        "thinking" to "考え中...",
+        "which_song" to "どの曲を再生しますか？",
+        "didnt_catch" to "聞き取れませんでした — もう一度...",
+        "didnt_understand" to "「%s」が理解できませんでした — もう一度...",
+        "didnt_understand_tts" to "よく分かりませんでした。もう一度お願いします。",
+        "closing_vio" to "%s を閉じます",
+        "wake_ack_toggle" to "呼び出し時の応答サウンド",
+        "female" to "女性",
+        "male" to "男性",
+        "cancel" to "キャンセル",
+        "save" to "保存",
+        "done" to "完了",
+        "close" to "閉じる",
+    )
+
+    private val ko = mapOf(
+        "vio_master" to "Vio 음성 비서",
+        "listening" to "듣고 있어요...",
+        "on_it" to "처리 중...",
+        "thinking" to "생각 중...",
+        "which_song" to "어떤 노래를 재생할까요?",
+        "didnt_catch" to "잘 못 들었어요 — 다시 말씀해 주세요...",
+        "didnt_understand" to "\"%s\"을(를) 이해하지 못했어요...",
+        "didnt_understand_tts" to "이해하지 못했어요. 다시 말씀해 주세요.",
+        "closing_vio" to "%s 종료 중",
+        "wake_ack_toggle" to "호출 시 응답 소리 재생",
+        "female" to "여성",
+        "male" to "남성",
+        "cancel" to "취소",
+        "save" to "저장",
+        "done" to "완료",
+        "close" to "닫기",
+    )
+
+    private val tr = mapOf(
+        "vio_master" to "Vio Sesli Asistan",
+        "listening" to "Dinleniyor...",
+        "on_it" to "Hemen...",
+        "thinking" to "Düşünülüyor...",
+        "which_song" to "Hangi şarkıyı çalmamı istersin?",
+        "didnt_understand_tts" to "Anlayamadım. Lütfen tekrar söyleyin.",
+        "closing_vio" to "%s kapatılıyor",
+        "wake_ack_toggle" to "Uyandırma Yanıt Sesi",
+        "female" to "Kadın",
+        "male" to "Erkek",
+        "cancel" to "İptal",
+        "save" to "Kaydet",
+        "done" to "Bitti",
+        "close" to "Kapat",
+    )
+
+    private val idMap = mapOf(
+        "vio_master" to "Asisten Suara Vio",
+        "listening" to "Mendengarkan...",
+        "on_it" to "Sedang diproses...",
+        "thinking" to "Berpikir...",
+        "which_song" to "Lagu apa yang ingin kamu putar?",
+        "didnt_understand_tts" to "Maaf, saya kurang mengerti. Coba katakan lagi.",
+        "closing_vio" to "Baik, menutup %s",
+        "wake_ack_toggle" to "Bunyi Sapaan saat Dipanggil",
+        "female" to "Perempuan",
+        "male" to "Laki-laki",
+        "cancel" to "Batal",
+        "save" to "Simpan",
+        "done" to "Selesai",
+        "close" to "Tutup",
+    )
+
+    private val zh = mapOf(
+        "vio_master" to "Vio 语音助手",
+        "listening" to "正在聆听...",
+        "on_it" to "马上处理...",
+        "thinking" to "思考中...",
+        "which_song" to "你想播放哪首歌？",
+        "didnt_understand_tts" to "没听清，请再说一遍。",
+        "closing_vio" to "正在关闭 %s",
+        "wake_ack_toggle" to "唤醒应答提示音",
+        "female" to "女声",
+        "male" to "男声",
+        "cancel" to "取消",
+        "save" to "保存",
+        "done" to "完成",
+        "close" to "关闭",
+    )
+
+    private val ar = mapOf(
+        "vio_master" to "مساعد Vio الصوتي",
+        "listening" to "جاري الاستماع...",
+        "on_it" to "حسناً...",
+        "thinking" to "أفكر...",
+        "which_song" to "ما الأغنية التي تريد تشغيلها؟",
+        "didnt_understand_tts" to "لم أفهم ذلك. قلها مرة أخرى.",
+        "closing_vio" to "حسناً، إغلاق %s",
+        "wake_ack_toggle" to "صوت الترحيب عند النداء",
+        "female" to "أنثى",
+        "male" to "ذكر",
+        "cancel" to "إلغاء",
+        "save" to "حفظ",
+        "done" to "تم",
+        "close" to "إغلاق",
+    )
+
+    private val ur = mapOf(
+        "vio_master" to "Vio وائس اسسٹنٹ",
+        "listening" to "سن رہی ہوں...",
+        "on_it" to "ابھی کرتی ہوں...",
+        "thinking" to "سوچ رہی ہوں...",
+        "which_song" to "کون سا گانا چلانا ہے؟",
+        "didnt_understand_tts" to "میں سمجھ نہیں سکی۔ دوبارہ کہیں۔",
+        "closing_vio" to "%s بند کیا جا رہا ہے",
+        "wake_ack_toggle" to "آواز دینے پر جوابی ساؤنڈ",
+        "female" to "خاتون",
+        "male" to "مرد",
+        "cancel" to "منسوخ کریں",
+        "save" to "محفوظ کریں",
+        "done" to "مکمل",
+        "close" to "بند کریں",
     )
 }

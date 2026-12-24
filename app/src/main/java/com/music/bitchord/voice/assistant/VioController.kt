@@ -1,8 +1,17 @@
 package com.music.bitchord.voice.assistant
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.BatteryManager
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -24,6 +33,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 class VioController(
     private val context: Context,
@@ -37,12 +47,13 @@ class VioController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + controllerErrorHandler)
     private val wakeDetector = WakeWordDetector(context)
     private val ttsEngine = AssistantTtsEngine(context)
+    private val carScoManager = CarBluetoothScoManager(context)
 
     val audioGuard = ForegroundAudioGuard(
         context = context,
         duckPlayerVolume = duckPlayerVolume,
         onBackgrounded = {
-            if (!AssistantSettingsStore.keepListeningMinimized.value) {
+            if (!AssistantSettingsStore.keepListeningMinimized.value && !AssistantSettingsStore.carConnected.value) {
                 stopAllForBackground()
             }
         },
@@ -55,9 +66,93 @@ class VioController(
     private var stage2Job: Job? = null
     private var dismissJob: Job? = null
     private var previewJob: Job? = null
+    private var idleSleepJob: Job? = null
+    private var stage1DelayedRestartJob: Job? = null
+    @Volatile
+    private var lastSyncedBoost: Float = AssistantSettingsStore.kwsBoostScore.value
+    @Volatile
+    private var lastSyncedThreshold: Float = AssistantSettingsStore.kwsThreshold.value
     @Volatile
     private var ttsPreviewActive: Boolean = false
+    @Volatile
+    private var ttsSpeakingLockout: Boolean = false
+    @Volatile
+    private var wakeSleepingDueToPause: Boolean = false
+    @Volatile
+    private var stage2TransitionPending: Boolean = false
+    private val lastWakeActivityMs = AtomicLong(System.currentTimeMillis())
+    @Volatile
+    private var lastObservedPlayingState: Boolean? = null
+    @Volatile
+    private var lastObservedTrackSummary: String? = null
+    @Volatile
+    private var pendingWakeHandoff: WakeAudioHandoff? = null
+    @Volatile
+    private var pendingChoiceStarters: Map<AssistantSongChoice, suspend () -> Unit> = emptyMap()
+    @Volatile
+    private var pendingChoiceRawQuery: String = ""
     private var hasMicPermission: Boolean = false
+    @Volatile
+    private var requestLocationPermission: (() -> Unit)? = null
+    @Volatile
+    private var askedLocationOnce = false
+    @Volatile
+    private var shownBatterySaverPopupForSession = false
+
+    fun setLocationRequester(requester: (() -> Unit)?) {
+        requestLocationPermission = requester
+    }
+
+    fun onLocationPermissionGranted() {
+        askedLocationOnce = true
+    }
+
+    fun dismissBatterySaverPopup() {
+        _state.update { it.copy(batterySaverPopupMessage = null) }
+    }
+
+    private fun readBatteryPercent(): Int {
+        val intentPct = runCatching {
+            val st = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = st?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = st?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else -1
+        }.getOrDefault(-1)
+        if (intentPct in 0..100) return intentPct
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val cap = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        return if (cap in 0..100) cap else -1
+    }
+
+    private fun checkAndNotifyBatterySaverState(batterySaverOn: Boolean) {
+        val st = _state.value
+        val pct = readBatteryPercent()
+        val lowBattery = pct in 1..20
+        val pausedByBattery = batterySaverOn || lowBattery
+        if (!st.betaEnabled || !st.handsFreeEnabled || st.micMuted || !st.foregroundAllowed) {
+            if (!pausedByBattery) shownBatterySaverPopupForSession = false
+            return
+        }
+        if (pausedByBattery) {
+            if (!shownBatterySaverPopupForSession) {
+                shownBatterySaverPopupForSession = true
+                val msg = if (lowBattery || batterySaverOn && pct in 1..20) {
+                    "Now hands-free feature will not work, your battery percentage is below 20%"
+                } else if (pct in 21..100) {
+                    "Now hands-free feature will not work, your battery percentage is below 20% or Battery Saver is on (currently $pct%)."
+                } else {
+                    "Now hands-free feature will not work, your battery percentage is below 20%"
+                }
+                AssistantSettingsStore.log("BATTERY_SAVER_PAUSE batterySaver=$batterySaverOn pct=$pct")
+                _state.update { it.copy(batterySaverPopupMessage = msg) }
+            }
+        } else {
+            shownBatterySaverPopupForSession = false
+            if (st.batterySaverPopupMessage != null) {
+                _state.update { it.copy(batterySaverPopupMessage = null) }
+            }
+        }
+    }
 
     private val sessionHistory = ArrayDeque<Pair<String, String>>()
 
@@ -68,15 +163,118 @@ class VioController(
             runCatching {
                 VoiceModelDownloader.ensureBundledDefaults(context)
                 VoiceModelDownloader.refreshStatus(context)
-                if (AssistantSettingsStore.betaEnabled.value && AssistantSettingsStore.handsFreeEnabled.value) {
-                    WhisperNativeBridge.ensureWakeLoaded(context)
-                    PiperPhonemizerBridge.ensureInitialized(context)
+                if (AssistantSettingsStore.betaEnabled.value) {
+                    ttsEngine.warmUp()
                 }
             }.onFailure { t ->
                 AssistantSettingsStore.log("Vio init background setup warning: ${t.message}")
             }
             withContext(Dispatchers.Main) { syncFromSettings() }
         }
+        scope.launch {
+            AssistantSettingsStore.calibrationActive.collect { active ->
+                if (active) {
+                    stage1Job?.cancel()
+                    stage1Job = null
+                } else {
+                    evaluateStage1Loop()
+                }
+            }
+        }
+        // Smart 3-minute paused auto-sleep & Battery Saver monitor
+        idleSleepJob = scope.launch {
+            var lastSleepCheckPlaying: Boolean? = null
+            var lastSleepCheckTrack: String? = null
+            while (true) {
+                delay(5_000L)
+                val st = _state.value
+                if (!st.betaEnabled || !st.handsFreeEnabled || st.micMuted) {
+                    lastWakeActivityMs.set(System.currentTimeMillis())
+                    wakeSleepingDueToPause = false
+                    AssistantSettingsStore.setHandsFreeAsleep(false)
+                    if (st.wakeAsleep) _state.update { it.copy(wakeAsleep = false) }
+                    continue
+                }
+                val powerMgr = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val batterySaver = powerMgr?.isPowerSaveMode == true
+                val pct = readBatteryPercent()
+                if (batterySaver || pct in 1..20) {
+                    checkAndNotifyBatterySaverState(batterySaver)
+                    if (stage1Job?.isActive == true) {
+                        stage1Job?.cancel()
+                        stage1Job = null
+                        _state.update { it.copy(phase = AssistantPhase.IDLE, audioLevel = 0f) }
+                    }
+                    continue
+                } else {
+                    checkAndNotifyBatterySaverState(false)
+                }
+                val autoSleepOn = AssistantSettingsStore.autoSleepEnabled.value
+                val playingNow = bridge.isPlaying()
+                val curTrack = bridge.currentTrackSummary()
+                if (playingNow != lastSleepCheckPlaying || curTrack != lastSleepCheckTrack) {
+                    lastSleepCheckPlaying = playingNow
+                    lastSleepCheckTrack = curTrack
+                    resetPauseSleepTimer("playback_changed")
+                }
+                if (!autoSleepOn) {
+                    lastWakeActivityMs.set(System.currentTimeMillis())
+                    if (wakeSleepingDueToPause) {
+                        wakeSleepingDueToPause = false
+                        AssistantSettingsStore.setHandsFreeAsleep(false)
+                        _state.update { it.copy(wakeAsleep = false) }
+                        evaluateStage1Loop()
+                    }
+                    continue
+                }
+                if (playingNow || st.overlayVisible || !st.foregroundAllowed) {
+                    lastWakeActivityMs.set(System.currentTimeMillis())
+                    if (wakeSleepingDueToPause && playingNow) {
+                        wakeSleepingDueToPause = false
+                        AssistantSettingsStore.setHandsFreeAsleep(false)
+                        _state.update { it.copy(wakeAsleep = false) }
+                        evaluateStage1Loop()
+                    }
+                } else {
+                    val now = System.currentTimeMillis()
+                    if (now - lastWakeActivityMs.get() >= 180_000L) {
+                        if (!wakeSleepingDueToPause) {
+                            wakeSleepingDueToPause = true
+                            AssistantSettingsStore.setHandsFreeAsleep(true)
+                            stage1Job?.cancel()
+                            stage1Job = null
+                            _state.update { it.copy(phase = AssistantPhase.IDLE, audioLevel = 0f, wakeAsleep = true) }
+                            AssistantSettingsStore.log("Auto-slept hands-free wake after 3m pause inactivity")
+                        }
+                    } else if (stage1Job == null && !wakeSleepingDueToPause) {
+                        evaluateStage1Loop()
+                    }
+                }
+            }
+        }
+    }
+
+    fun resetPauseSleepTimer(reason: String = "activity") {
+        lastWakeActivityMs.set(System.currentTimeMillis())
+        if (wakeSleepingDueToPause) {
+            wakeSleepingDueToPause = false
+            AssistantSettingsStore.setHandsFreeAsleep(false)
+            _state.update { it.copy(wakeAsleep = false) }
+            AssistantSettingsStore.log("Hands-free woke ($reason)")
+            evaluateStage1Loop()
+        }
+    }
+
+    fun onPlaybackActivityChanged(playingNow: Boolean, trackKey: String?) {
+        if (playingNow != lastObservedPlayingState || trackKey != lastObservedTrackSummary) {
+            lastObservedPlayingState = playingNow
+            lastObservedTrackSummary = trackKey
+            resetPauseSleepTimer("playback_changed")
+        }
+    }
+
+    fun downloadOfflineWhisperNow() {
+        VoiceModelDownloader.startDownloadVoicePack(context)
     }
 
     fun refreshPermission() {
@@ -92,46 +290,85 @@ class VioController(
         val beta = AssistantSettingsStore.betaEnabled.value
         val wake = AssistantSettingsStore.wakeWord.value
         val handsFree = AssistantSettingsStore.handsFreeEnabled.value
+        val micMuted = AssistantSettingsStore.micMuted.value
         val keepMin = AssistantSettingsStore.keepListeningMinimized.value
         val continuous = AssistantSettingsStore.continuousConversation.value
         val btnStyle = AssistantSettingsStore.buttonStyle.value
         val animPreset = AssistantSettingsStore.animationPreset.value
         val speechEng = AssistantSettingsStore.speechEngine.value
         val speak = AssistantSettingsStore.speakResponses.value
-        val ttsProv = AssistantSettingsStore.ttsProvider.value
+        val preset = AssistantSettingsStore.voicePreset.value
         val fallback = AssistantSettingsStore.llmFallbackEnabled.value
         val wakeChanged = _state.value.wakeWord != wake
+        val newBoost = AssistantSettingsStore.kwsBoostScore.value
+        val newThresh = AssistantSettingsStore.kwsThreshold.value
+        val sensitivityChanged = (newBoost != lastSyncedBoost) || (newThresh != lastSyncedThreshold)
+        lastSyncedBoost = newBoost
+        lastSyncedThreshold = newThresh
+
+        // Unload optional heavy Whisper RAM if user switched to API-key-only mode
+        if (speechEng == AssistantSpeechEngine.USE_API_KEY) {
+            WhisperNativeBridge.release()
+        }
+        if (!AssistantSettingsStore.autoSleepEnabled.value && wakeSleepingDueToPause) {
+            wakeSleepingDueToPause = false
+            AssistantSettingsStore.setHandsFreeAsleep(false)
+        }
 
         _state.update {
             it.copy(
                 betaEnabled = beta,
                 wakeWord = wake,
                 handsFreeEnabled = handsFree,
+                micMuted = micMuted,
                 keepListeningMinimized = keepMin,
                 continuousConversation = continuous,
                 foregroundAllowed = audioGuard.isForeground.value,
+                carConnected = AssistantSettingsStore.carConnected.value,
+                carMicSource = AssistantSettingsStore.carMicSource.value,
                 buttonStyle = btnStyle,
                 animationPreset = animPreset,
                 speechEngine = speechEng,
                 speakResponses = speak,
-                ttsProvider = ttsProv,
+                voicePreset = preset,
                 llmFallbackEnabled = fallback,
                 vadModelReady = modelStat.vadInstalled,
                 asrModelReady = modelStat.asrInstalled,
-                phase = if (!beta) AssistantPhase.DISABLED else it.phase,
-                overlayVisible = if (!beta) false else it.overlayVisible,
+                wakeAsleep = wakeSleepingDueToPause,
+                phase = if (!beta) AssistantPhase.DISABLED else if (micMuted) AssistantPhase.IDLE else it.phase,
+                overlayVisible = if (!beta || micMuted) false else it.overlayVisible,
             )
         }
-        if (wakeChanged || !beta || !handsFree) {
+        if (wakeChanged || sensitivityChanged || !beta || !handsFree || micMuted) {
             stage1Job?.cancel()
             stage1Job = null
         }
-        if (beta && handsFree && keepMin && hasMicPermission) {
-            VioBackgroundService.start(context)
-        } else {
+        ttsEngine.invalidatePhraseCacheAndPrecache()
+        if (beta) ttsEngine.warmUp()
+        if (micMuted) {
+            stage2Job?.cancel()
+            stage2Job = null
+            ttsEngine.stop()
+            audioGuard.releaseDuck()
+        }
+        val carNow = AssistantSettingsStore.carConnected.value
+        val allowCarBg = carNow && (AssistantSettingsStore.phoneUiForeground.value || !isPhoneUiHost)
+        if (beta && handsFree && hasMicPermission && !micMuted && (keepMin || allowCarBg)) {
+            val outcome = VioBackgroundService.start(context, forCarDrive = carNow)
+            if (carNow && outcome == VioBackgroundService.StartOutcome.BLOCKED_BG_FGS) {
+                VioBackgroundService.showCarEnableNotification(context)
+            }
+        } else if (!keepMin && !carNow) {
             VioBackgroundService.stop(context)
         }
         evaluateStage1Loop()
+    }
+
+    fun toggleMicMute(): Boolean {
+        val next = !AssistantSettingsStore.micMuted.value
+        AssistantSettingsStore.setMicMuted(next)
+        syncFromSettings()
+        return next
     }
 
     fun setForeground(inForeground: Boolean) {
@@ -142,6 +379,7 @@ class VioController(
         audioGuard.onForegroundChanged(inForeground)
         _state.update { it.copy(foregroundAllowed = inForeground) }
         if (inForeground || AssistantSettingsStore.keepListeningMinimized.value) {
+            resetPauseSleepTimer("foreground_return")
             evaluateStage1Loop()
         } else {
             stage1Job?.cancel()
@@ -151,7 +389,8 @@ class VioController(
 
     fun onTapTrigger(onRequestMicPermission: () -> Unit) {
         syncFromSettings()
-        if (!_state.value.betaEnabled) return
+        if (!_state.value.betaEnabled || _state.value.micMuted) return
+        resetPauseSleepTimer("tap_trigger")
         refreshPermission()
         if (!hasMicPermission) {
             onRequestMicPermission()
@@ -160,7 +399,7 @@ class VioController(
         if (_state.value.overlayVisible && stage2Job?.isActive == true) {
             cancelActiveCapture()
         } else {
-            startStage2Session(fromWakeWord = false, preRollPcm = null, wakeTranscript = null)
+            startStage2Session(fromWakeWord = false, wakePhrase = null)
         }
     }
 
@@ -171,7 +410,7 @@ class VioController(
             stage1Job?.cancel()
             stage1Job = null
             try {
-                ttsEngine.playWakeAck(wakeWord.gender)
+                ttsEngine.playWakeAck(AssistantSettingsStore.voiceGender.value)
             } finally {
                 ttsPreviewActive = false
                 evaluateStage1Loop()
@@ -179,7 +418,7 @@ class VioController(
         }
     }
 
-    fun previewSelectedVoice() {
+    fun previewSelectedVoice(preset: VioVoicePreset = AssistantSettingsStore.voicePreset.value) {
         previewJob?.cancel()
         previewJob = scope.launch {
             ttsPreviewActive = true
@@ -187,22 +426,41 @@ class VioController(
             stage1Job = null
             try {
                 ttsEngine.warmUp()
-                delay(200)
-                val wake = AssistantSettingsStore.wakeWord.value
-                ttsEngine.speak(
-                    text = "Hi, I'm ${wake.displayName}. Ask me to play your music anytime.",
-                    gender = wake.gender,
-                    provider = AssistantSettingsStore.ttsProvider.value,
-                    piperPath = AssistantSettingsStore.piperModelPath.value,
-                    byokKey = AssistantSettingsStore.ttsKey.value,
-                )
+                delay(120)
+                ttsEngine.previewPreset(preset, AssistantSettingsStore.wakeWord.value, AssistantSettingsStore.voiceGender.value)
             } finally {
-                delay(250)
+                delay(150)
                 ttsPreviewActive = false
                 evaluateStage1Loop()
             }
         }
     }
+
+    fun previewLanguageSample(lang: AssistantLanguage, gender: VoiceGender) {
+        previewJob?.cancel()
+        previewJob = scope.launch {
+            ttsPreviewActive = true
+            stage1Job?.cancel()
+            stage1Job = null
+            try {
+                ttsEngine.warmUp()
+                delay(120)
+                ttsEngine.previewPreset(
+                    preset = AssistantSettingsStore.voicePreset.value,
+                    wakeWord = AssistantSettingsStore.wakeWord.value,
+                    gender = gender,
+                    overrideLanguage = lang,
+                )
+            } finally {
+                delay(150)
+                ttsPreviewActive = false
+                evaluateStage1Loop()
+            }
+        }
+    }
+
+    suspend fun probeInstalledVoices(): List<AssistantTtsEngine.VerifiedVoiceProbe> =
+        ttsEngine.probeSystemVoices()
 
     fun onMicPermissionGranted() {
         refreshPermission()
@@ -215,7 +473,14 @@ class VioController(
     fun cancelActiveCapture() {
         dismissJob?.cancel()
         stage2Job?.cancel()
+        stage2TransitionPending = false
+        pendingWakeHandoff?.close()
+        pendingWakeHandoff = null
+        pendingChoiceStarters = emptyMap()
+        pendingChoiceRawQuery = ""
+        SpeculativeTrackPrefetcher.clear()
         sessionHistory.clear()
+        ttsSpeakingLockout = false
         ttsEngine.stop()
         audioGuard.releaseDuck()
         _state.update {
@@ -225,18 +490,54 @@ class VioController(
                 statusText = "Listening...",
                 errorDetail = null,
                 audioLevel = 0f,
+                songChoices = emptyList(),
+                needsOfflineModelDownload = false,
                 phase = if (!it.betaEnabled) AssistantPhase.DISABLED
                 else if (it.handsFreeEnabled && (it.foregroundAllowed || it.keepListeningMinimized)) AssistantPhase.ARMED_HANDS_FREE
                 else AssistantPhase.IDLE,
             )
         }
-        evaluateStage1Loop()
+        stage1DelayedRestartJob?.cancel()
+        stage1DelayedRestartJob = scope.launch {
+            delay(260)
+            evaluateStage1Loop()
+        }
+    }
+
+    fun selectDisambiguatedSong(choice: AssistantSongChoice) {
+        resetPauseSleepTimer("song_choice")
+        val starter = pendingChoiceStarters[choice] ?: return
+        val origQ = pendingChoiceRawQuery
+        pendingChoiceStarters = emptyMap()
+        pendingChoiceRawQuery = ""
+        dismissJob?.cancel()
+        if (origQ.isNotBlank()) {
+            AssistantSettingsStore.recordLearnedSongCorrection(origQ, "${choice.title} by ${choice.artist}")
+        }
+        val label = IntentResolver.formatSongWithArtist(choice.title, choice.artist)
+        val msg = IntentResolver.localizePlayAnnouncement(label, VioL10n.currentLang())
+        _state.update {
+            it.copy(
+                phase = AssistantPhase.CONFIRMED,
+                statusText = msg,
+                songChoices = emptyList(),
+                errorDetail = null,
+            )
+        }
+        scope.launch {
+            starter.invoke()
+            VioAudioFeedback.playSuccessChime()
+            delay(900)
+            cancelActiveCapture()
+        }
     }
 
     private fun stopAllForBackground() {
         stage1Job?.cancel()
         stage2Job?.cancel()
         dismissJob?.cancel()
+        SpeculativeTrackPrefetcher.clear()
+        ttsSpeakingLockout = false
         ttsEngine.stop()
         audioGuard.releaseDuck()
         _state.update {
@@ -253,18 +554,25 @@ class VioController(
 
     private fun canOperateInCurrentState(): Boolean {
         val st = _state.value
-        return st.betaEnabled && hasMicPermission && (st.foregroundAllowed || st.keepListeningMinimized)
+        return st.betaEnabled && !st.micMuted && !AssistantSettingsStore.calibrationActive.value &&
+            hasMicPermission && (st.foregroundAllowed || st.keepListeningMinimized || AssistantSettingsStore.carConnected.value)
     }
 
     private fun evaluateStage1Loop() {
         val st = _state.value
-        val allowed = st.foregroundAllowed || st.keepListeningMinimized
-        val hasVerifier = VoiceModelDownloader.wakeWhisperFile(context).isFile ||
-            WhisperNativeBridge.resolveInstalledWhisperFile(context) != null ||
-            AssistantSettingsStore.groqKey.value.trim().isNotBlank() ||
-            AssistantSettingsStore.openAiKey.value.trim().isNotBlank() ||
-            AssistantSettingsStore.geminiKey.value.trim().isNotBlank()
-        val shouldRun = st.betaEnabled && st.handsFreeEnabled && allowed && hasMicPermission && !st.overlayVisible && !ttsPreviewActive && hasVerifier
+        val allowed = st.foregroundAllowed || st.keepListeningMinimized || AssistantSettingsStore.carConnected.value
+        val powerMgr = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batterySaver = powerMgr?.isPowerSaveMode == true
+        val pct = readBatteryPercent()
+        val blockedByBattery = batterySaver || pct in 1..20
+        if (st.betaEnabled && st.handsFreeEnabled && !st.micMuted && st.foregroundAllowed) {
+            checkAndNotifyBatterySaverState(batterySaver)
+        }
+        val hasKws = SherpaKwsEngine.isModelAvailable(context)
+        val shouldRun = st.betaEnabled && !st.micMuted && !AssistantSettingsStore.calibrationActive.value &&
+            !stage2TransitionPending &&
+            st.handsFreeEnabled && allowed && hasMicPermission && !st.overlayVisible &&
+            !ttsPreviewActive && !wakeSleepingDueToPause && !blockedByBattery && hasKws
         if (!shouldRun) {
             stage1Job?.cancel()
             stage1Job = null
@@ -278,152 +586,181 @@ class VioController(
         stage1Job = scope.launch {
             while (true) {
                 val cur = _state.value
-                if (!cur.betaEnabled || !cur.handsFreeEnabled || !(cur.foregroundAllowed || cur.keepListeningMinimized) || !hasMicPermission || cur.overlayVisible || ttsPreviewActive) {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                if (!cur.betaEnabled || !cur.handsFreeEnabled || !(cur.foregroundAllowed || cur.keepListeningMinimized || AssistantSettingsStore.carConnected.value) ||
+                    !hasMicPermission || cur.overlayVisible || ttsPreviewActive || wakeSleepingDueToPause ||
+                    stage2TransitionPending || pm?.isPowerSaveMode == true
+                ) {
                     break
                 }
                 var triggered = false
+                var matchedWakePhrase: String? = null
                 try {
+                    val activeWake = _state.value.wakeWord
                     wakeDetector.monitorWakeWord(
                         canRun = {
                             val c = _state.value
-                            c.betaEnabled && c.handsFreeEnabled && (c.foregroundAllowed || c.keepListeningMinimized) && hasMicPermission && !c.overlayVisible && !ttsPreviewActive
+                            c.betaEnabled && !c.micMuted && !AssistantSettingsStore.calibrationActive.value &&
+                                !stage2TransitionPending &&
+                                c.handsFreeEnabled && (c.foregroundAllowed || c.keepListeningMinimized || AssistantSettingsStore.carConnected.value) &&
+                                hasMicPermission && !c.overlayVisible && !ttsPreviewActive && !wakeSleepingDueToPause
                         },
-                        isMusicPlaying = { bridge.isPlaying() },
+                        isMusicPlaying = { bridge.isSpeakerAudioActive() },
+                        isTtsSpeaking = { ttsSpeakingLockout },
+                        wakeWord = activeWake,
                         onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl * 0.4f) } },
-                        onWakeAudioReady = { preRoll ->
-                            // 100% LOCAL Stage 1 verification via bundled Whisper Tiny (~180ms, 0 Groq calls)
-                            // inside continuous AudioRecord ring so 98/100 calls register without dropping audio.
-                            val wakeWord = _state.value.wakeWord
-                            val lang = AssistantSettingsStore.speechLanguage.value
-                            val groqKey = AssistantSettingsStore.groqKey.value.trim()
-                            val openAiKey = AssistantSettingsStore.openAiKey.value.trim()
-                            val geminiKey = AssistantSettingsStore.geminiKey.value.trim()
-                            var wavCache: ByteArray? = null
-                            fun wavBytes(): ByteArray = wavCache ?: WavPcmEncoder.encodePcm16Mono(preRoll, WakeWordDetector.SAMPLE_RATE).also { wavCache = it }
-
-                            var localHeard = WhisperNativeBridge.transcribeWakePcm(context, preRoll, wakeWord).orEmpty().trim()
-                            val musicPlayingNow = bridge.isPlaying()
-                            val tokenCount = localHeard.lowercase().split(Regex("\\s+")).count { it.isNotBlank() }
-                            val strictMatchedLocally = WakeWordMatcher.matchesStrictStage1Wake(
-                                localHeard,
-                                wakeWord,
-                                strictMusicMode = musicPlayingNow,
-                            )
-                            val looksLikeShortGreetedNearMiss = musicPlayingNow &&
-                                !strictMatchedLocally &&
-                                tokenCount in 1..4 &&
-                                WakeWordMatcher.matchesStrictStage1Wake(localHeard, wakeWord, strictMusicMode = false)
-                            val needsCloudWakeCheck = !strictMatchedLocally &&
-                                preRoll.size >= (WakeWordDetector.SAMPLE_RATE * 0.40).toInt() &&
-                                (looksLikeShortGreetedNearMiss || (!musicPlayingNow && tokenCount <= 3))
-                            if (needsCloudWakeCheck && groqKey.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0) {
-                                val cloudText = (GroqSttClient.transcribeWav(wavBytes(), groqKey, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
-                                if (cloudText.isNotBlank()) localHeard = cloudText
-                            } else if (localHeard.isBlank() && groqKey.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0 && !musicPlayingNow) {
-                                localHeard = (GroqSttClient.transcribeWav(wavBytes(), groqKey, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
-                            } else if (!musicPlayingNow && localHeard.isBlank() && geminiKey.isNotBlank() && GeminiSttClient.remainingCooldownSeconds() == 0) {
-                                localHeard = (GeminiSttClient.transcribeWav(wavBytes(), geminiKey, lang.label) as? SttResult.Success)?.text?.trim().orEmpty()
-                            } else if (!musicPlayingNow && localHeard.isBlank() && openAiKey.isNotBlank() && OpenAiSttClient.remainingCooldownSeconds() == 0) {
-                                localHeard = (OpenAiSttClient.transcribeWav(wavBytes(), openAiKey, wakeWord.displayName, lang.whisperCode) as? SttResult.Success)?.text?.trim().orEmpty()
-                            }
-                            if (localHeard.isBlank() || !WakeWordMatcher.matchesStrictStage1Wake(localHeard, wakeWord, strictMusicMode = musicPlayingNow)) {
-                                AssistantSettingsStore.log("Stage 1 ignored: '${localHeard.ifBlank { "<noise>" }}'")
-                                return@monitorWakeWord false
-                            }
-                            // Trigger immediately once local Stage 1 Whisper matches the wake phrase (no slow blocking re-decode!)
-                            AssistantSettingsStore.log("Stage 1 verified wake phrase: '$localHeard'")
+                        onKwsWakeMatched = { wakePhrase, handoff ->
+                            stage2TransitionPending = true
+                            pendingWakeHandoff?.close()
+                            pendingWakeHandoff = handoff
+                            AssistantSettingsStore.beginTraceTurn("wake:$wakePhrase")
+                            matchedWakePhrase = wakePhrase
                             triggered = true
-                            startStage2Session(fromWakeWord = true, preRollPcm = preRoll, wakeTranscript = localHeard)
                             true
                         },
                     )
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
-                    AssistantSettingsStore.log("Stage 1 wake loop error recovered: ${t.message}")
-                    delay(1_200)
+                    AssistantSettingsStore.log("Stage 1 KWS loop recovered: ${t.message}")
+                    delay(900)
                 }
-                if (triggered) break
-                delay(220)
+                if (triggered) {
+                    stage1Job = null
+                    startStage2Session(fromWakeWord = true, wakePhrase = matchedWakePhrase)
+                    break
+                }
+                delay(240)
             }
         }
     }
 
+    private fun readRingerModeLabel(): String = runCatching {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        when (am?.ringerMode) {
+            AudioManager.RINGER_MODE_NORMAL -> "NORMAL"
+            AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
+            AudioManager.RINGER_MODE_SILENT -> "SILENT"
+            else -> "UNKNOWN"
+        }
+    }.getOrDefault("UNKNOWN")
+
+    private data class CaptureBundle(
+        val stt: SttResult,
+        val alternatives: List<String> = emptyList(),
+        val capturedPcm: ShortArray? = null,
+    )
+
     private fun startStage2Session(
         fromWakeWord: Boolean,
-        preRollPcm: ShortArray?,
-        wakeTranscript: String? = null,
+        wakePhrase: String? = null,
     ) {
-        if (!canOperateInCurrentState()) return
+        if (!canOperateInCurrentState()) {
+            stage2TransitionPending = false
+            pendingWakeHandoff?.close()
+            pendingWakeHandoff = null
+            return
+        }
+        stage2TransitionPending = true
+        resetPauseSleepTimer("stage2_start")
+        if (!fromWakeWord) {
+            AssistantSettingsStore.beginTraceTurn("tap")
+        }
+        val ringerBefore = readRingerModeLabel()
+        var ringerDuring = ringerBefore
+        stage1DelayedRestartJob?.cancel()
+        stage1DelayedRestartJob = null
         stage1Job?.cancel()
+        stage1Job = null
         stage2Job?.cancel()
         dismissJob?.cancel()
+        pendingChoiceStarters = emptyMap()
+        pendingChoiceRawQuery = ""
+        SpeculativeTrackPrefetcher.clear()
         ttsEngine.warmUp()
 
         stage2Job = scope.launch {
-            audioGuard.acquireDuck()
-            VioAudioFeedback.vibrateWake(context)
-            var currentPreRoll = preRollPcm
-            var pendingInlineWakeText = wakeTranscript?.takeIf { fromWakeWord }
-            var pendingPlayPrefix: String? = null
-            var isFollowUpTurn = false
-            var silentMissCount = 0
-            var nextPrompt = VioL10n.t(VioL10n.currentLang(), "listening")
+            var handoffToDismiss = false
+            val wasPlayingBeforeTurn = bridge.isPlaying()
+            var pausedForScoTurn = false
+            var restorePlaybackNeeded = false
+            try {
+                audioGuard.acquireDuck(0.06f)
+                VioAudioFeedback.vibrateWake(context)
+                var pendingPlayPrefix: String? = null
+                var isFollowUpTurn = false
+                var silentMissCount = 0
+                var nextPrompt = VioL10n.t(VioL10n.currentLang(), "listening")
 
-            while (canOperateInCurrentState()) {
+                while (canOperateInCurrentState()) {
                 val wakeWord = _state.value.wakeWord
                 val engine = AssistantSettingsStore.speechEngine.value
                 val groqKey = AssistantSettingsStore.groqKey.value.trim()
-
-                var initialInlineCommand: String? = null
-                if (pendingInlineWakeText != null) {
-                    val stripped = WakeWordMatcher.stripWakeGreeting(pendingInlineWakeText, wakeWord)
-                    val cleanInline = filterSilenceHallucination(stripped)
-                    val words = cleanInline.split(Regex("\\s+")).filter { it.isNotBlank() }
-                    pendingInlineWakeText = null
-                    // If user began with "Hey Vio, play..." and Stage 1 cut before the song title,
-                    // carry `"play"` into Stage 2 seamlessly without interrupting them with "Mhm?".
-                    if (words.size == 1 && IntentResolver.isBarePlayLeadCommand(cleanInline, wakeWord)) {
-                        pendingPlayPrefix = cleanInline
-                    } else if (cleanInline.length >= 7 && words.size >= 2) {
-                        initialInlineCommand = cleanInline
-                    }
-                }
+                val isCarMode = !isPhoneUiHost || AssistantSettingsStore.carConnected.value
 
                 _state.update {
                     it.copy(
                         overlayVisible = true,
-                        phase = if (initialInlineCommand != null) AssistantPhase.THINKING else AssistantPhase.LISTENING,
-                        transcript = if (initialInlineCommand != null) "\"$initialInlineCommand\"" else "",
-                        statusText = if (fromWakeWord && initialInlineCommand == null && pendingPlayPrefix == null && !isFollowUpTurn) {
-                            if (wakeWord.gender == VoiceGender.FEMALE) "Mm-hmm?" else "Uh-huh?"
-                        } else nextPrompt,
+                        phase = AssistantPhase.LISTENING,
+                        transcript = "",
+                        songChoices = emptyList(),
+                        needsOfflineModelDownload = false,
+                        statusText = when {
+                            fromWakeWord && pendingPlayPrefix == null && !isFollowUpTurn && AssistantSettingsStore.wakeAckEnabled.value ->
+                                if (wakeWord.gender == VoiceGender.FEMALE) "Mm-hmm?" else "Uh-huh?"
+                            else -> nextPrompt
+                        },
                         errorDetail = null,
                         rateLimitRetrySeconds = 0,
                     )
                 }
 
-                // Speak warm Siri "Mhm?" / "Uh-huh?" ONLY when called hands-free without a lead-in verb like "play".
-                // Start Stage 2 capture rapidly after the ack fades so user doesn't wait to speak.
-                if (fromWakeWord && initialInlineCommand == null && pendingPlayPrefix == null && !isFollowUpTurn) {
-                    ttsEngine.playWakeAck(wakeWord.gender)
-                    delay(85)
-                    _state.update { it.copy(statusText = VioL10n.t(VioL10n.currentLang(), "listening")) }
+                val activeHandoff = pendingWakeHandoff
+                pendingWakeHandoff = null
+                val userAlreadySpeakingCmd = activeHandoff?.hasTrailingSpeech() == true
+                // Concurrent short ack only when user paused after calling wake word (never collide over one-breath commands)
+                if (fromWakeWord && pendingPlayPrefix == null && !isFollowUpTurn && !userAlreadySpeakingCmd && AssistantSettingsStore.wakeAckEnabled.value) {
+                    launch {
+                        ttsSpeakingLockout = true
+                        runCatching { ttsEngine.playWakeAck(AssistantSettingsStore.voiceGender.value) }
+                        ttsSpeakingLockout = false
+                    }
                 }
-
-                val transcriptResult = if (initialInlineCommand != null) {
-                    SttResult.Success(initialInlineCommand, null)
-                } else {
-                    val res = captureAndTranscribe(
+                // Open Bluetooth SCO ONLY after wake word or Vio mic button tap (never during Stage 1 wake loop)
+                val scoSession = carScoManager.acquireForCommand(
+                    preference = AssistantSettingsStore.carMicSource.value,
+                    carConnected = isCarMode,
+                    onPausedForSco = {
+                        if (bridge.isPlaying()) {
+                            bridge.pause()
+                            pausedForScoTurn = true
+                            restorePlaybackNeeded = true
+                        }
+                    },
+                )
+                if (scoSession.scoActive && !userAlreadySpeakingCmd) {
+                    ttsEngine.stop()
+                    ttsSpeakingLockout = false
+                }
+                val noSpeechMs = 7_500L
+                val bundle = try {
+                    captureAndTranscribeWithAudio(
                         engine = engine,
                         groqKey = groqKey,
                         wakeWord = wakeWord,
-                        preRollPcm = currentPreRoll,
                         expectSongTitle = pendingPlayPrefix != null,
+                        noSpeechTimeoutMs = noSpeechMs,
+                        handoff = activeHandoff,
+                        preferredInputDevice = scoSession.inputDevice,
                     )
-                    currentPreRoll = null
-                    res
+                } finally {
+                    // Close SCO right after command capture so A2DP car stereo quality returns before reply/playback
+                    if (scoSession.scoActive) {
+                        carScoManager.releaseAfterCommand()
+                    }
                 }
+                val transcriptResult = bundle.stt
+                ringerDuring = readRingerModeLabel()
 
                 if (!canOperateInCurrentState() || !_state.value.overlayVisible) {
                     audioGuard.releaseDuck()
@@ -437,41 +774,66 @@ class VioController(
                         return@launch
                     }
                     is SttResult.Error -> {
-                        silentMissCount++
+                        if (transcriptResult.message == "OFFLINE_MODEL_MISSING") {
+                            handoffToDismiss = true
+                            val msg = "No offline speech model downloaded"
+                            _state.update {
+                                it.copy(
+                                    overlayVisible = true,
+                                    phase = AssistantPhase.ERROR,
+                                    statusText = msg,
+                                    errorDetail = "Tap Download Offline Model below to use Offline only",
+                                    needsOfflineModelDownload = true,
+                                    audioLevel = 0f,
+                                )
+                            }
+                            if (AssistantSettingsStore.speakResponses.value && canOperateInCurrentState()) {
+                                launch { speakGuarded("No offline speech model downloaded. Tap download to get it.", VioL10n.currentLang()) }
+                            }
+                            audioGuard.releaseDuck()
+                            dismissJob?.cancel()
+                            dismissJob = scope.launch {
+                                delay(14_000L)
+                                cancelActiveCapture()
+                            }
+                            return@launch
+                        }
+                        val isNoMatchAfterSpeech = transcriptResult.message == "NO_MATCH_AFTER_SPEECH"
                         val isSilentMiss = transcriptResult.message.equals("SILENT", ignoreCase = true)
-                        val isConfigErr = transcriptResult.message.contains("Download Offline Whisper", ignoreCase = true) ||
-                            transcriptResult.message.contains("Download Voice Model", ignoreCase = true) ||
-                            transcriptResult.message.contains("Add your Groq", ignoreCase = true)
+                        val isConfigErr = transcriptResult.message.contains("Download", ignoreCase = true) ||
+                            transcriptResult.message.contains("API key", ignoreCase = true)
                         if (isConfigErr) {
                             finishWithFeedback(
-                                transcriptResult.message,
+                                message = transcriptResult.message,
                                 speak = AssistantSettingsStore.speakResponses.value,
                                 isError = true,
+                                intentLabel = "ConfigError",
+                                pauseRequested = false,
+                                wasPlayingBeforeTurn = wasPlayingBeforeTurn,
+                                pausedForTurn = pausedForScoTurn,
                             )
                             return@launch
                         }
-                        if (isSilentMiss) {
-                            // User gave no command within 5 seconds: close cleanly without nagging
+                        if (isSilentMiss || (!isNoMatchAfterSpeech && silentMissCount >= 1) || silentMissCount >= 2) {
                             cancelActiveCapture()
                             return@launch
                         }
-                        if (silentMissCount >= 2) {
-                            finishWithFeedback(
-                                transcriptResult.message,
-                                speak = AssistantSettingsStore.speakResponses.value,
-                                isError = true,
-                            )
-                            return@launch
-                        }
+                        silentMissCount++
+                        val didntCatch = VioL10n.t(VioL10n.currentLang(), "didnt_catch")
+                        val listeningStr = VioL10n.t(VioL10n.currentLang(), "listening")
                         _state.update {
                             it.copy(
                                 phase = AssistantPhase.LISTENING,
-                                statusText = VioL10n.t(VioL10n.currentLang(), "didnt_catch"),
+                                statusText = if (isNoMatchAfterSpeech) "$didntCatch · $listeningStr" else listeningStr,
                                 audioLevel = 0f,
                             )
                         }
-                        delay(280)
-                        nextPrompt = VioL10n.t(VioL10n.currentLang(), "try_again_listen")
+                        if (silentMissCount >= 2 && isNoMatchAfterSpeech && AssistantSettingsStore.speakResponses.value) {
+                            speakGuarded(text = didntCatch, languageHint = VioL10n.currentLang())
+                        } else {
+                            delay(120)
+                        }
+                        nextPrompt = listeningStr
                         isFollowUpTurn = true
                     }
                     is SttResult.Success -> {
@@ -481,31 +843,88 @@ class VioController(
                             return@launch
                         }
                         silentMissCount = 0
+
+                        // Accept spoken "first" / "second" (or song title) when awaiting disambiguation
+                        if (pendingChoiceStarters.isNotEmpty()) {
+                            val entries = pendingChoiceStarters.entries.toList()
+                            val spokenIdx = IntentResolver.parseSpokenChoiceIndex(raw, wakeWord, entries.size)
+                                ?: entries.indices.maxByOrNull { idx ->
+                                    FuzzySongMatcher.similarity(raw, entries[idx].key.title, entries[idx].key.artist)
+                                }?.takeIf { idx ->
+                                    FuzzySongMatcher.similarity(raw, entries[idx].key.title, entries[idx].key.artist) >= 0.68f
+                                }
+                            if (spokenIdx != null && spokenIdx in entries.indices) {
+                                val chosenEntry = entries[spokenIdx]
+                                val choice = chosenEntry.key
+                                val starter = chosenEntry.value
+                                val origQ = pendingChoiceRawQuery
+                                pendingChoiceStarters = emptyMap()
+                                pendingChoiceRawQuery = ""
+                                if (origQ.isNotBlank()) {
+                                    AssistantSettingsStore.recordLearnedSongCorrection(origQ, "${choice.title} by ${choice.artist}")
+                                }
+                                val label = IntentResolver.formatSongWithArtist(choice.title, choice.artist)
+                                val msg = IntentResolver.localizePlayAnnouncement(label, VioL10n.currentLang())
+                                restorePlaybackNeeded = false
+                                handoffToDismiss = true
+                                finishWithFeedback(
+                                    message = msg,
+                                    speak = AssistantSettingsStore.speakResponses.value,
+                                    isError = false,
+                                    languageHint = if (VioL10n.currentLang() == "en") "en-in" else null,
+                                    afterSpeak = starter,
+                                    intentLabel = "SpokenChoice(${spokenIdx + 1})",
+                                    pauseRequested = false,
+                                    wasPlayingBeforeTurn = wasPlayingBeforeTurn,
+                                    pausedForTurn = pausedForScoTurn,
+                                )
+                                return@launch
+                            }
+                            // Driver spoke a completely different command — clear choices and process normally
+                            pendingChoiceStarters = emptyMap()
+                            pendingChoiceRawQuery = ""
+                        }
+
                         val activePlayPrefix = pendingPlayPrefix
                         pendingPlayPrefix = null
-                        if (!activePlayPrefix.isNullOrBlank() && !IntentResolver.startsWithPlayLead(raw)) {
-                            raw = "$activePlayPrefix $raw"
-                        }
-
-                        if (fromWakeWord && !isFollowUpTurn && raw.split(" ").size <= 2 && WakeWordMatcher.matchesWakePhrase(raw, wakeWord)) {
-                            // User only called `"Hey Luna"` -> respond with Female "Mm-hmm?" / Male "Uh-huh?", then listen
-                            _state.update { it.copy(transcript = "\"$raw\"", statusText = if (wakeWord.gender == VoiceGender.FEMALE) "Mm-hmm?" else "Uh-huh?") }
-                            ttsEngine.playWakeAck(wakeWord.gender)
-                            delay(80)
-                            val followUp = captureAndTranscribe(engine, groqKey, wakeWord, null)
-                            val commandText = (followUp as? SttResult.Success)?.text?.trim().orEmpty()
-                            if (commandText.isBlank()) {
-                                _state.update { it.copy(statusText = "Didn't catch that — try again...") }
-                                delay(280)
-                                isFollowUpTurn = true
-                                continue
+                        val alts = if (!activePlayPrefix.isNullOrBlank()) {
+                            if (!IntentResolver.startsWithPlayLead(raw) && !IntentResolver.isBarePlayLeadCommand(raw, wakeWord)) {
+                                raw = "$activePlayPrefix $raw"
                             }
-                            raw = commandText
+                            bundle.alternatives.map { alt ->
+                                if (!IntentResolver.startsWithPlayLead(alt)) "$activePlayPrefix $alt" else alt
+                            }.ifEmpty { listOf(raw) }
+                        } else {
+                            bundle.alternatives.ifEmpty { listOf(raw) }
                         }
 
-                        if (IntentResolver.isBarePlayLeadCommand(raw, wakeWord) &&
-                            (bridge.isPlaying() || bridge.currentTrackSummary().isNullOrBlank())
-                        ) {
+                        // If user only said "Hey Luna", keep listening for command
+                        if (fromWakeWord && !isFollowUpTurn && raw.split(" ").size <= 2 && WakeWordMatcher.matchesWakePhrase(raw, wakeWord)) {
+                            _state.update { it.copy(transcript = "\"$raw\"", statusText = nextPrompt) }
+                            isFollowUpTurn = true
+                            continue
+                        }
+
+                        // Bare `"play"`: if a paused song is loaded, resume it; otherwise ask `"Which song?"` and wait
+                        if (IntentResolver.isBarePlayLeadCommand(raw, wakeWord)) {
+                            val hasPausedTrack = !wasPlayingBeforeTurn && !bridge.currentTrackSummary().isNullOrBlank()
+                            if (hasPausedTrack) {
+                                val resumeOutcome = processTranscript("resume", wakeWord, groqKey, listOf("resume"), bundle.capturedPcm)
+                                restorePlaybackNeeded = false
+                                handoffToDismiss = true
+                                finishWithFeedback(
+                                    message = resumeOutcome.message,
+                                    speak = AssistantSettingsStore.speakResponses.value,
+                                    isError = resumeOutcome.isError,
+                                    languageHint = resumeOutcome.spokenLangHint,
+                                    afterSpeak = resumeOutcome.afterSpeakAction,
+                                    intentLabel = "Resume",
+                                    pauseRequested = false,
+                                    wasPlayingBeforeTurn = true,
+                                    pausedForTurn = false,
+                                )
+                                return@launch
+                            }
                             val askSongPrompt = VioL10n.t(VioL10n.currentLang(), "which_song")
                             _state.update {
                                 it.copy(
@@ -517,13 +936,7 @@ class VioController(
                             }
                             pendingPlayPrefix = "play"
                             if (AssistantSettingsStore.speakResponses.value) {
-                                ttsEngine.speak(
-                                    text = askSongPrompt,
-                                    gender = wakeWord.gender,
-                                    provider = AssistantSettingsStore.ttsProvider.value,
-                                    piperPath = AssistantSettingsStore.piperModelPath.value,
-                                    byokKey = AssistantSettingsStore.ttsKey.value,
-                                )
+                                speakGuarded(text = askSongPrompt)
                             }
                             nextPrompt = askSongPrompt
                             isFollowUpTurn = true
@@ -531,18 +944,84 @@ class VioController(
                         }
 
                         if (isDismissCommand(raw, allowBareStop = isFollowUpTurn)) {
-                            finishWithFeedback("Okay, closing Vio", speak = false, isError = false)
+                            finishWithFeedback(
+                                message = VioL10n.f(VioL10n.currentLang(), "closing_vio", wakeWord.displayName),
+                                speak = false,
+                                isError = false,
+                                intentLabel = "Dismiss",
+                                pauseRequested = false,
+                                wasPlayingBeforeTurn = wasPlayingBeforeTurn,
+                                pausedForTurn = pausedForScoTurn,
+                            )
                             return@launch
                         }
 
-                        val outcome = processTranscript(raw, wakeWord, groqKey)
+                        val outcome = processTranscript(raw, wakeWord, groqKey, alts, bundle.capturedPcm)
                         if (!canOperateInCurrentState() || !_state.value.overlayVisible) {
+                            if (pausedForScoTurn && wasPlayingBeforeTurn) bridge.resume()
+                            restorePlaybackNeeded = false
                             audioGuard.releaseDuck()
                             return@launch
                         }
 
+                        if (outcome.choiceStarters.isNotEmpty()) {
+                            val top2 = outcome.choiceStarters.entries.take(2)
+                            val limitedMap = LinkedHashMap<AssistantSongChoice, suspend () -> Unit>()
+                            top2.forEach { (k, v) -> limitedMap[k] = v }
+                            pendingChoiceStarters = limitedMap
+                            pendingChoiceRawQuery = outcome.rawSearchQuery.ifBlank { raw }
+                            val c0 = top2[0].key
+                            val c1 = top2.getOrNull(1)?.key
+                            val spokenChoices = if (c1 != null) {
+                                "Did you mean first, ${IntentResolver.formatSongWithArtist(c0.title, c0.artist)}, or second, ${IntentResolver.formatSongWithArtist(c1.title, c1.artist)}?"
+                            } else {
+                                "Did you mean ${IntentResolver.formatSongWithArtist(c0.title, c0.artist)}?"
+                            }
+                            if (isCarMode) {
+                                // Driving safety: never require tapping the phone screen — speak at most 2 choices and listen for "first" / "second"
+                                _state.update {
+                                    it.copy(
+                                        phase = AssistantPhase.LISTENING,
+                                        statusText = "Say \"first\" or \"second\"",
+                                        songChoices = emptyList(),
+                                        audioLevel = 0f,
+                                    )
+                                }
+                                if (AssistantSettingsStore.speakResponses.value) {
+                                    speakGuarded(spokenChoices, VioL10n.currentLang())
+                                }
+                                nextPrompt = "Say \"first\" or \"second\""
+                                isFollowUpTurn = true
+                                continue
+                            } else {
+                                handoffToDismiss = true
+                                _state.update {
+                                    it.copy(
+                                        phase = AssistantPhase.ERROR,
+                                        statusText = "Which one?",
+                                        songChoices = top2.map { e -> e.key },
+                                        audioLevel = 0f,
+                                    )
+                                }
+                                if (AssistantSettingsStore.speakResponses.value) {
+                                    launch { speakGuarded(spokenChoices, VioL10n.currentLang()) }
+                                }
+                                audioGuard.releaseDuck()
+                                dismissJob?.cancel()
+                                dismissJob = scope.launch {
+                                    delay(12_000L)
+                                    cancelActiveCapture()
+                                }
+                                return@launch
+                            }
+                        }
+
                         if (outcome.intent == AssistantIntent.Unknown) {
-                            // Never close on itself if it didn't understand: speak prompt & restart listening right there!
+                            AssistantSettingsStore.logPhase0(
+                                "action_done",
+                                "intent=Unknown rejected=true raw='$raw'",
+                            )
+                            AssistantSettingsStore.log("COMMAND_RESULT intent=Unknown err=true raw='$raw'")
                             val uiL = VioL10n.currentLang()
                             _state.update {
                                 it.copy(
@@ -553,17 +1032,11 @@ class VioController(
                                 )
                             }
                             if (AssistantSettingsStore.speakResponses.value) {
-                                ttsEngine.speak(
-                                    text = "I didn't understand. Say it again.",
-                                    gender = wakeWord.gender,
-                                    provider = AssistantSettingsStore.ttsProvider.value,
-                                    piperPath = AssistantSettingsStore.piperModelPath.value,
-                                    byokKey = AssistantSettingsStore.ttsKey.value,
-                                )
+                                speakWithBargeIn(text = VioL10n.t(uiL, "didnt_understand_tts"), languageHint = uiL)
                             } else {
-                                delay(850)
+                                delay(750)
                             }
-                            nextPrompt = "Try saying it again — Listening..."
+                            nextPrompt = VioL10n.t(uiL, "try_again_listen")
                             isFollowUpTurn = true
                             continue
                         }
@@ -572,16 +1045,23 @@ class VioController(
                         val feedbackMsg = outcome.message
                         val isError = outcome.isError
                         if (!isError) VioAudioFeedback.playSuccessChime()
-                        val shouldSpeak = AssistantSettingsStore.speakResponses.value
+                        val isSimpleAction = !isError && isSimpleConfirmationIntent(intent)
+                        val shouldSpeak = AssistantSettingsStore.speakResponses.value && (!isSimpleAction || isError)
+                        val isPauseCmd = intent == AssistantIntent.Pause
+                        if (isPauseCmd) restorePlaybackNeeded = false
+
+                        val isConversationalTurn = intent is AssistantIntent.SpeakReply ||
+                            intent is AssistantIntent.CurrentTime ||
+                            intent is AssistantIntent.CurrentDate ||
+                            intent is AssistantIntent.WeatherQuery ||
+                            intent is AssistantIntent.WhatIsPlaying
 
                         val shouldContinue = AssistantSettingsStore.continuousConversation.value &&
                             !isError &&
-                            intent !is AssistantIntent.PlayQuery &&
-                            intent !is AssistantIntent.PlayLikedSongs &&
-                            intent !is AssistantIntent.Resume &&
-                            intent !is AssistantIntent.OpenLyrics
+                            isConversationalTurn
 
                         if (shouldContinue) {
+                            AssistantSettingsStore.log("COMMAND_RESULT intent=${intent::class.simpleName} err=false msg='$feedbackMsg'")
                             _state.update {
                                 it.copy(
                                     phase = AssistantPhase.CONFIRMED,
@@ -591,34 +1071,116 @@ class VioController(
                                 )
                             }
                             if (shouldSpeak && canOperateInCurrentState()) {
-                                ttsEngine.speak(
-                                    text = feedbackMsg,
-                                    gender = _state.value.wakeWord.gender,
-                                    provider = AssistantSettingsStore.ttsProvider.value,
-                                    piperPath = AssistantSettingsStore.piperModelPath.value,
-                                    byokKey = AssistantSettingsStore.ttsKey.value,
-                                    languageHint = outcome.spokenLangHint,
-                                )
+                                val interrupted = speakWithBargeIn(text = feedbackMsg, languageHint = outcome.spokenLangHint)
+                                outcome.afterSpeakAction?.invoke()
+                                if (interrupted) {
+                                    VioAudioFeedback.vibrateWake(context)
+                                    nextPrompt = VioL10n.t(VioL10n.currentLang(), "listening")
+                                    isFollowUpTurn = true
+                                    continue
+                                }
+                            } else {
+                                outcome.afterSpeakAction?.invoke()
                             }
-                            outcome.afterSpeakAction?.invoke()
-                            delay(240)
+                            delay(200)
                             nextPrompt = VioL10n.t(VioL10n.currentLang(), "followup_listen")
                             isFollowUpTurn = true
                             continue
                         } else {
+                            handoffToDismiss = true
+                            restorePlaybackNeeded = false
                             finishWithFeedback(
                                 message = feedbackMsg,
                                 speak = shouldSpeak,
                                 isError = isError,
                                 languageHint = outcome.spokenLangHint,
                                 afterSpeak = outcome.afterSpeakAction,
+                                intentLabel = intent::class.simpleName ?: "Command",
+                                pauseRequested = isPauseCmd,
+                                wasPlayingBeforeTurn = wasPlayingBeforeTurn,
+                                pausedForTurn = pausedForScoTurn,
                             )
                             return@launch
                         }
                     }
                 }
             }
+            } finally {
+                stage2TransitionPending = false
+                pendingWakeHandoff?.close()
+                pendingWakeHandoff = null
+                ttsSpeakingLockout = false
+                runCatching { carScoManager.releaseAfterCommand() }
+                if (restorePlaybackNeeded && wasPlayingBeforeTurn && !bridge.isPlaying()) {
+                    runCatching { bridge.resume() }
+                }
+                audioGuard.releaseDuck()
+                val ringerAfter = readRingerModeLabel()
+                AssistantSettingsStore.log(
+                    "RINGER_CHECK before=$ringerBefore during=$ringerDuring after=$ringerAfter preserved=${ringerBefore == ringerDuring && ringerBefore == ringerAfter}",
+                )
+                if (!handoffToDismiss) {
+                    _state.update {
+                        it.copy(
+                            overlayVisible = false,
+                            audioLevel = 0f,
+                            phase = if (!it.betaEnabled) AssistantPhase.DISABLED
+                            else if (it.handsFreeEnabled && (it.foregroundAllowed || it.keepListeningMinimized || AssistantSettingsStore.carConnected.value)) AssistantPhase.ARMED_HANDS_FREE
+                            else AssistantPhase.IDLE,
+                        )
+                    }
+                    evaluateStage1Loop()
+                }
+            }
         }
+    }
+
+    private suspend fun speakGuarded(text: String, languageHint: String? = null) {
+        AssistantSettingsStore.logPhase0(
+            "tts_start",
+            "preset=${AssistantSettingsStore.voicePreset.value.name} lang=${languageHint ?: "auto"} chars=${text.length}",
+        )
+        ttsSpeakingLockout = true
+        try {
+            ttsEngine.speak(
+                text = text,
+                gender = AssistantSettingsStore.voiceGender.value,
+                preset = AssistantSettingsStore.voicePreset.value,
+                byokKey = AssistantSettingsStore.ttsKey.value,
+                languageHint = languageHint,
+            )
+        } finally {
+            ttsSpeakingLockout = false
+        }
+    }
+
+    private suspend fun speakWithBargeIn(
+        text: String,
+        languageHint: String? = null,
+    ): Boolean {
+        if (!AssistantSettingsStore.bargeInEnabled.value || !hasMicPermission) {
+            speakGuarded(text, languageHint)
+            return false
+        }
+        var interrupted = false
+        coroutineScope {
+            val ttsJob = launch { speakGuarded(text, languageHint) }
+            val bargeJob = launch {
+                if (wakeDetector.waitForBargeInSpeech(
+                        canRun = { ttsJob.isActive && canOperateInCurrentState() && _state.value.overlayVisible },
+                        isMusicPlaying = { bridge.isSpeakerAudioActive() },
+                    )
+                ) {
+                    interrupted = true
+                    ttsEngine.stop()
+                    ttsSpeakingLockout = false
+                    ttsJob.cancel()
+                }
+            }
+            ttsJob.join()
+            bargeJob.cancel()
+        }
+        return interrupted
     }
 
     private fun isDismissCommand(raw: String, allowBareStop: Boolean): Boolean {
@@ -640,135 +1202,202 @@ class VioController(
         return allowBareStop && (clean == "stop" || clean == "रुको" || clean == "रुक जाओ")
     }
 
-    private suspend fun captureAndTranscribe(
+    private suspend fun captureAndTranscribeWithAudio(
         engine: AssistantSpeechEngine,
         groqKey: String,
         wakeWord: WakeWord,
-        preRollPcm: ShortArray?,
         expectSongTitle: Boolean = false,
-    ): SttResult {
+        noSpeechTimeoutMs: Long = 7_500L,
+        handoff: WakeAudioHandoff? = null,
+        preferredInputDevice: AudioDeviceInfo? = null,
+    ): CaptureBundle {
         val lang = AssistantSettingsStore.speechLanguage.value
+        val appUiLang = VioL10n.currentLang()
+        val effectiveSpeechTag = if (lang == AssistantLanguage.AUTO) "auto" else lang.speechRecognizerTag
+        val effectiveWhisperCode = if (lang == AssistantLanguage.AUTO && appUiLang != "en") appUiLang else lang.whisperCode
+        val effectiveLangLabel = if (lang == AssistantLanguage.AUTO && appUiLang != "en") appUiLang else lang.label
+
         val openAiKey = AssistantSettingsStore.openAiKey.value.trim()
         val geminiKey = AssistantSettingsStore.geminiKey.value.trim()
-        val hasDedicatedOfflineModel = WhisperNativeBridge.resolveInstalledWhisperFile(context) != null
-        val hasReadyCloudKey = (groqKey.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0) ||
-            (openAiKey.isNotBlank() && OpenAiSttClient.remainingCooldownSeconds() == 0) ||
-            (geminiKey.isNotBlank() && GeminiSttClient.remainingCooldownSeconds() == 0)
+        val hasAnyKey = groqKey.isNotBlank() || openAiKey.isNotBlank() || geminiKey.isNotBlank()
+        val whisperReady = VoiceModelDownloader.isAnyWhisperInstalled(context)
+        val hasNet = wakeDetector.isInternetAvailable()
 
-        val useSystemDirect = _state.value.foregroundAllowed && (
-            engine == AssistantSpeechEngine.SYSTEM_SPEECH ||
-                (engine == AssistantSpeechEngine.SMART_AUTO && !hasDedicatedOfflineModel && !hasReadyCloudKey)
-            )
-
-        if (useSystemDirect) {
-            val sysRes = wakeDetector.captureViaSystemSpeechRecognizer(
-                canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
-                languageTag = lang.speechRecognizerTag,
-                onPartial = { p -> _state.update { it.copy(transcript = "\"$p\"") } },
-                onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
-            )
-            val txt = sysRes.getOrNull().orEmpty().trim()
-            if (txt.isNotBlank()) return SttResult.Success(txt, null)
-            val errMsg = sysRes.exceptionOrNull()?.message.orEmpty()
-            if (errMsg.equals("SILENT", ignoreCase = true) || engine == AssistantSpeechEngine.SYSTEM_SPEECH) {
-                return SttResult.Error(errMsg.ifBlank { "Didn't catch that" })
-            }
-            // Device speech unavailable (e.g. offline/ROM without Google Speech): fall back to bundled offline Whisper below.
-        }
-
-        val captured = wakeDetector.captureCommandSpeech(
-            canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
-            silenceTailMs = if (expectSongTitle) 820L else 620L,
-            onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
-        ) ?: return SttResult.Error("SILENT")
-
-        _state.update { it.copy(phase = AssistantPhase.TRANSCRIBING, statusText = VioL10n.t(VioL10n.currentLang(), "on_it")) }
-
-        suspend fun runLocalOffline(): String? {
-            if (WhisperNativeBridge.ensureLoaded(context)) {
-                WhisperNativeBridge.transcribePcm(context, captured.pcm, lang.whisperCode)
-                    ?.takeIf { it.isNotBlank() }?.let { return it }
-            }
-            return null
-        }
-
-        suspend fun runCloudFallbacks(preferred: AssistantSpeechEngine? = null): SttResult? {
-            val order = when (preferred) {
-                AssistantSpeechEngine.GEMINI_STT -> listOf("gemini", "groq", "openai")
-                AssistantSpeechEngine.OPENAI_STT -> listOf("openai", "groq", "gemini")
-                else -> listOf("groq", "gemini", "openai")
-            }
-            val anyReadyAlternative = listOf(
-                groqKey.isNotBlank() && GroqSttClient.remainingCooldownSeconds() == 0,
-                geminiKey.isNotBlank() && GeminiSttClient.remainingCooldownSeconds() == 0,
-                openAiKey.isNotBlank() && OpenAiSttClient.remainingCooldownSeconds() == 0,
-            ).any { it }
-
-            var lastResult: SttResult? = null
+        suspend fun runCloudPreferred(wav: ByteArray): SttResult? {
+            val order = listOf("groq", "openai", "gemini")
+            var last: SttResult? = null
             for (provider in order) {
                 val res = when (provider) {
-                    "groq" -> if (groqKey.isNotBlank()) {
-                        if (GroqSttClient.remainingCooldownSeconds() > 0 && anyReadyAlternative) null
-                        else GroqSttClient.transcribeWav(captured.wav, groqKey, wakeWord.displayName, lang.whisperCode)
-                    } else null
-                    "gemini" -> if (geminiKey.isNotBlank()) {
-                        if (GeminiSttClient.remainingCooldownSeconds() > 0 && anyReadyAlternative) null
-                        else GeminiSttClient.transcribeWav(captured.wav, geminiKey, lang.label)
-                    } else null
-                    "openai" -> if (openAiKey.isNotBlank()) {
-                        if (OpenAiSttClient.remainingCooldownSeconds() > 0 && anyReadyAlternative) null
-                        else OpenAiSttClient.transcribeWav(captured.wav, openAiKey, wakeWord.displayName, lang.whisperCode)
-                    } else null
+                    "groq" -> if (groqKey.isNotBlank()) GroqSttClient.transcribeWav(wav, groqKey, wakeWord.displayName, effectiveWhisperCode) else null
+                    "openai" -> if (openAiKey.isNotBlank()) OpenAiSttClient.transcribeWav(wav, openAiKey, wakeWord.displayName, effectiveWhisperCode) else null
+                    "gemini" -> if (geminiKey.isNotBlank()) GeminiSttClient.transcribeWav(wav, geminiKey, effectiveLangLabel) else null
                     else -> null
                 } ?: continue
                 if (res is SttResult.Success && res.text.isNotBlank()) return res
-                lastResult = res
+                last = res
             }
-            return lastResult
+            return last
         }
 
-        when (engine) {
-            AssistantSpeechEngine.ON_DEVICE_MODEL -> {
-                val localTxt = runLocalOffline()
-                if (!localTxt.isNullOrBlank()) return SttResult.Success(localTxt, null)
-                runCloudFallbacks()?.let { return it }
-                if (_state.value.foregroundAllowed) {
-                    val sys = wakeDetector.captureViaSystemSpeechRecognizer(
-                        canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
-                        languageTag = lang.speechRecognizerTag,
-                        onPartial = { p -> _state.update { it.copy(transcript = "\"$p\"") } },
-                        onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
-                    ).getOrNull().orEmpty().trim()
-                    if (sys.isNotBlank()) return SttResult.Success(sys, null)
-                }
-                return SttResult.Error("Download Offline Whisper or add an API key in Settings -> Vio (Beta)")
+        // 1) OFFLINE ONLY: never sends audio or text to any server; never falls back to DefaultSpeech
+        if (engine == AssistantSpeechEngine.OFFLINE_ONLY) {
+            if (!whisperReady || !WhisperNativeBridge.ensureLoaded(context)) {
+                handoff?.close()
+                AssistantSettingsStore.logPhase0(
+                    "transcript_reject",
+                    "engine=OFFLINE_ONLY reason=offline_model_missing ${VoiceModelDownloader.describeModelsForLog(context)}",
+                )
+                return CaptureBundle(SttResult.Error("OFFLINE_MODEL_MISSING"))
             }
-            AssistantSpeechEngine.GROQ_WHISPER,
-            AssistantSpeechEngine.GEMINI_STT,
-            AssistantSpeechEngine.OPENAI_STT -> {
-                runCloudFallbacks(engine)?.let {
-                    if (it is SttResult.Success) return it
-                    val localFallback = runLocalOffline()
-                    if (!localFallback.isNullOrBlank()) return SttResult.Success(localFallback, null)
-                    return it
-                }
-                runLocalOffline()?.let { return SttResult.Success(it, null) }
-                return SttResult.Error("Add a Groq, Gemini, or OpenAI API key in Settings -> Vio (Beta)")
+            val captured = wakeDetector.captureCommandSpeech(
+                canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+                silenceTailMs = 1_500L,
+                noSpeechTimeoutMs = noSpeechTimeoutMs.coerceAtLeast(7_500L),
+                handoff = handoff,
+                preferredInputDevice = preferredInputDevice,
+                onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
+            ) ?: return CaptureBundle(SttResult.Error("SILENT"))
+            _state.update { it.copy(phase = AssistantPhase.TRANSCRIBING, statusText = VioL10n.t(VioL10n.currentLang(), "on_it")) }
+            val wTxt = WhisperNativeBridge.transcribePcm(context, captured.pcm, effectiveWhisperCode, wakeWord)
+                ?.trim().orEmpty()
+            if (wTxt.isNotBlank()) {
+                AssistantSettingsStore.logPhase0("transcript", "engine=OFFLINE_ONLY alts=['$wTxt']")
+                return CaptureBundle(SttResult.Success(wTxt, null), listOf(wTxt), captured.pcm)
             }
-            AssistantSpeechEngine.SYSTEM_SPEECH -> {
-                return SttResult.Error("Device speech needs app open on screen")
+            AssistantSettingsStore.logPhase0("transcript_reject", "engine=OFFLINE_ONLY reason=NO_MATCH_AFTER_SPEECH")
+            return CaptureBundle(SttResult.Error("NO_MATCH_AFTER_SPEECH"), capturedPcm = captured.pcm)
+        }
+
+        // 2) USE MY API KEY (preferring Groq) OR AUTOMATIC when API key + internet are ready
+        if (engine == AssistantSpeechEngine.USE_API_KEY || (engine == AssistantSpeechEngine.AUTOMATIC && hasAnyKey && hasNet)) {
+            if (engine == AssistantSpeechEngine.USE_API_KEY && !hasAnyKey) {
+                handoff?.close()
+                AssistantSettingsStore.logPhase0("transcript_reject", "engine=USE_API_KEY reason=no_api_key")
+                return CaptureBundle(SttResult.Error("Please add an API key in Settings -> Vio (Beta)"))
             }
-            AssistantSpeechEngine.SMART_AUTO -> {
-                // Use ultra-fast Groq/OpenAI/Gemini cloud when configured (~0.4s vs 10s+ heavy local CPU),
-                // and fall back cleanly to offline downloaded Whisper whenever offline or rate-limited.
-                runCloudFallbacks()?.let {
-                    if (it is SttResult.Success) return it
-                    val localFallback = runLocalOffline()
-                    if (!localFallback.isNullOrBlank()) return SttResult.Success(localFallback, null)
-                    return it
+            val captured = wakeDetector.captureCommandSpeech(
+                canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+                silenceTailMs = 1_500L,
+                noSpeechTimeoutMs = noSpeechTimeoutMs.coerceAtLeast(7_500L),
+                handoff = handoff,
+                preferredInputDevice = preferredInputDevice,
+                onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
+            ) ?: return CaptureBundle(SttResult.Error("SILENT"))
+            _state.update { it.copy(phase = AssistantPhase.TRANSCRIBING, statusText = VioL10n.t(VioL10n.currentLang(), "on_it")) }
+            val cloud = runCloudPreferred(captured.wav)
+            if (cloud is SttResult.Success && cloud.text.isNotBlank()) {
+                AssistantSettingsStore.logPhase0("transcript", "engine=API_KEY(${engine.name}) alts=['${cloud.text}']")
+                return CaptureBundle(cloud, listOf(cloud.text), captured.pcm)
+            }
+            AssistantSettingsStore.logPhase0("transcript_reject", "engine=${engine.name} cloud=$cloud")
+            if (engine == AssistantSpeechEngine.AUTOMATIC && whisperReady && WhisperNativeBridge.ensureLoaded(context)) {
+                val wTxt = WhisperNativeBridge.transcribePcm(context, captured.pcm, effectiveWhisperCode, wakeWord)
+                    ?.trim().orEmpty()
+                if (wTxt.isNotBlank()) {
+                    AssistantSettingsStore.logPhase0("transcript", "engine=AUTO_FALLBACK_WHISPER alts=['$wTxt']")
+                    return CaptureBundle(SttResult.Success(wTxt, null), listOf(wTxt), captured.pcm)
                 }
-                runLocalOffline()?.let { return SttResult.Success(it, null) }
-                return SttResult.Error("Didn't catch that — check Whisper model or API key")
+            }
+            return CaptureBundle(cloud ?: SttResult.Error("Didn't catch that"), capturedPcm = captured.pcm)
+        }
+
+        // 3) AUTOMATIC without API key:
+        //    Online -> Default recognizer (EXTRA_AUDIO_SOURCE, beep-free); fallback internally to On-Device or downloaded Whisper.
+        //    No internet -> Internal fallback to On-Device recognizer or downloaded Whisper directly.
+        if (hasNet) {
+            val outcome = wakeDetector.captureViaSystemSpeechRecognizer(
+                canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+                languageTag = effectiveSpeechTag,
+                noSpeechTimeoutMs = noSpeechTimeoutMs,
+                useOnDeviceRecognizer = false,
+                biasingStrings = bridge.getBiasingStrings(75),
+                handoff = handoff,
+                preferredInputDevice = preferredInputDevice,
+                isTtsSpeaking = { ttsSpeakingLockout },
+                onBargeInStopAck = {
+                    ttsEngine.stop()
+                    ttsSpeakingLockout = false
+                },
+                onPartial = { p -> _state.update { it.copy(transcript = "\"$p\"") } },
+                onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
+            )
+            val txt = outcome.text?.trim().orEmpty()
+            if (txt.isNotBlank()) {
+                return CaptureBundle(
+                    stt = SttResult.Success(txt, null),
+                    alternatives = outcome.alternatives,
+                    capturedPcm = outcome.capturedPcm,
+                )
+            }
+            if (outcome.speechDetectedByVad && outcome.capturedPcm != null &&
+                whisperReady && WhisperNativeBridge.ensureLoaded(context)
+            ) {
+                val wTxt = WhisperNativeBridge.transcribePcm(context, outcome.capturedPcm, "auto", wakeWord)
+                    ?.trim().orEmpty()
+                if (wTxt.isNotBlank()) {
+                    AssistantSettingsStore.logPhase0("transcript", "engine=WHISPER_RECOVERY_AUTO text='$wTxt'")
+                    return CaptureBundle(SttResult.Success(wTxt, null), listOf(wTxt), outcome.capturedPcm)
+                }
+            }
+            if (outcome.error?.startsWith("NETWORK_UNAVAILABLE") == true) {
+                // Silent internal retry via On-Device recognizer if network dropped mid-turn
+                val offOutcome = wakeDetector.captureViaSystemSpeechRecognizer(
+                    canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+                    languageTag = effectiveSpeechTag,
+                    noSpeechTimeoutMs = 5_500L,
+                    useOnDeviceRecognizer = true,
+                    biasingStrings = bridge.getBiasingStrings(75),
+                    handoff = null,
+                    onPartial = { p -> _state.update { it.copy(transcript = "\"$p\"") } },
+                    onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
+                )
+                val offTxt = offOutcome.text?.trim().orEmpty()
+                if (offTxt.isNotBlank()) {
+                    return CaptureBundle(SttResult.Success(offTxt, null), offOutcome.alternatives, offOutcome.capturedPcm)
+                }
+            }
+            val errMsg = outcome.error.orEmpty().ifBlank { "Didn't catch that" }
+            return CaptureBundle(SttResult.Error(errMsg), capturedPcm = outcome.capturedPcm)
+        } else {
+            // No internet: try downloaded Whisper or Android On-Device recognizer internally (never a menu item)
+            if (whisperReady && WhisperNativeBridge.ensureLoaded(context)) {
+                val captured = wakeDetector.captureCommandSpeech(
+                    canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+                    silenceTailMs = 1_500L,
+                    noSpeechTimeoutMs = noSpeechTimeoutMs.coerceAtLeast(7_500L),
+                    handoff = handoff,
+                    preferredInputDevice = preferredInputDevice,
+                    onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
+                ) ?: return CaptureBundle(SttResult.Error("SILENT"))
+                val wTxt = WhisperNativeBridge.transcribePcm(context, captured.pcm, effectiveWhisperCode, wakeWord)
+                    ?.trim().orEmpty()
+                if (wTxt.isNotBlank()) {
+                    AssistantSettingsStore.logPhase0("transcript", "engine=AUTO_OFFLINE_WHISPER alts=['$wTxt']")
+                    return CaptureBundle(SttResult.Success(wTxt, null), listOf(wTxt), captured.pcm)
+                }
+                return CaptureBundle(SttResult.Error("NO_MATCH_AFTER_SPEECH"), capturedPcm = captured.pcm)
+            }
+            val offOutcome = wakeDetector.captureViaSystemSpeechRecognizer(
+                canRun = { canOperateInCurrentState() && _state.value.overlayVisible },
+                languageTag = effectiveSpeechTag,
+                noSpeechTimeoutMs = noSpeechTimeoutMs,
+                useOnDeviceRecognizer = true,
+                biasingStrings = bridge.getBiasingStrings(75),
+                handoff = handoff,
+                preferredInputDevice = preferredInputDevice,
+                isTtsSpeaking = { ttsSpeakingLockout },
+                onBargeInStopAck = {
+                    ttsEngine.stop()
+                    ttsSpeakingLockout = false
+                },
+                onPartial = { p -> _state.update { it.copy(transcript = "\"$p\"") } },
+                onLevel = { lvl -> _state.update { it.copy(audioLevel = lvl) } },
+            )
+            val offTxt = offOutcome.text?.trim().orEmpty()
+            return if (offTxt.isNotBlank()) {
+                CaptureBundle(SttResult.Success(offTxt, null), offOutcome.alternatives, offOutcome.capturedPcm)
+            } else {
+                CaptureBundle(SttResult.Error(offOutcome.error.orEmpty().ifBlank { "Offline recognition unavailable" }), capturedPcm = offOutcome.capturedPcm)
             }
         }
     }
@@ -779,9 +1408,17 @@ class VioController(
         val isError: Boolean,
         val afterSpeakAction: (suspend () -> Unit)? = null,
         val spokenLangHint: String? = null,
+        val choiceStarters: Map<AssistantSongChoice, suspend () -> Unit> = emptyMap(),
+        val rawSearchQuery: String = "",
     )
 
-    private suspend fun processTranscript(raw: String, wakeWord: WakeWord, groqKey: String): ExecutionOutcome {
+    private suspend fun processTranscript(
+        raw: String,
+        wakeWord: WakeWord,
+        groqKey: String,
+        alternatives: List<String> = listOf(raw),
+        capturedPcm: ShortArray? = null,
+    ): ExecutionOutcome {
         _state.update {
             it.copy(
                 transcript = "\"$raw\"",
@@ -789,19 +1426,128 @@ class VioController(
                 statusText = VioL10n.t(VioL10n.currentLang(), "thinking"),
             )
         }
-        val resolved = IntentResolver.resolveWithFallback(
-            transcript = raw,
-            wakeWord = wakeWord,
-            groqKey = groqKey,
-            geminiKey = AssistantSettingsStore.geminiKey.value,
-            allowLlmFallback = AssistantSettingsStore.llmFallbackEnabled.value,
-            conversationHistory = sessionHistory.toList(),
-            nowPlaying = bridge.currentTrackSummary(),
-            userName = bridge.listenerName(),
+        val parseStartMs = System.currentTimeMillis()
+        val offlineOnlyMode = AssistantSettingsStore.speechEngine.value == AssistantSpeechEngine.OFFLINE_ONLY
+        var effectiveRaw = raw
+        var resolved = if (offlineOnlyMode) {
+            ResolvedAssistantResult(IntentResolver.parseLocal(raw, wakeWord))
+        } else {
+            IntentResolver.resolveWithFallback(
+                transcript = raw,
+                wakeWord = wakeWord,
+                groqKey = groqKey,
+                geminiKey = AssistantSettingsStore.geminiKey.value,
+                allowLlmFallback = AssistantSettingsStore.llmFallbackEnabled.value,
+                conversationHistory = sessionHistory.toList(),
+                nowPlaying = bridge.currentTrackSummary(),
+                userName = bridge.listenerName(),
+            )
+        }
+        if (resolved.intent == AssistantIntent.Unknown) {
+            for (alt in alternatives) {
+                if (alt == raw) continue
+                val altParsed = IntentResolver.parseLocal(alt, wakeWord)
+                if (altParsed != AssistantIntent.Unknown) {
+                    resolved = ResolvedAssistantResult(altParsed)
+                    effectiveRaw = alt
+                    break
+                }
+            }
+        }
+        var whisperAutoTranscript: String? = null
+        if (resolved.intent == AssistantIntent.Unknown && capturedPcm != null &&
+            VoiceModelDownloader.isAnyWhisperInstalled(context) && WhisperNativeBridge.ensureLoaded(context)
+        ) {
+            val wAuto = WhisperNativeBridge.transcribePcm(context, capturedPcm, "auto", wakeWord)?.trim().orEmpty()
+            if (wAuto.isNotBlank() && wAuto != raw) {
+                whisperAutoTranscript = wAuto
+                AssistantSettingsStore.logPhase0("transcript", "engine=WHISPER_2ND_PASS_AUTO text='$wAuto'")
+                val wParsed = IntentResolver.parseLocal(wAuto, wakeWord)
+                if (wParsed != AssistantIntent.Unknown) {
+                    resolved = ResolvedAssistantResult(wParsed)
+                    effectiveRaw = wAuto
+                    _state.update { it.copy(transcript = "\"$wAuto\"") }
+                }
+            }
+        }
+
+        val parseDtMs = System.currentTimeMillis() - parseStartMs
+        AssistantSettingsStore.logPhase0(
+            "intent",
+            "type=${resolved.intent::class.simpleName} src=${if (resolved.customReply != null) "LLM_OR_CUSTOM" else "LOCAL"} parseMs=$parseDtMs raw='$effectiveRaw'",
         )
-        val outcome = executeIntent(resolved.intent, wakeWord, resolved.customReply, raw)
-        if (resolved.intent != AssistantIntent.Unknown && outcome.message.isNotBlank()) {
-            sessionHistory.addLast(raw to outcome.message)
+        val execStartMs = System.currentTimeMillis()
+        var outcome = executeIntent(resolved.intent, resolved.customReply, effectiveRaw, alternatives)
+
+        // Misheard "play" ("please" / "plasi" / "see") recovery ONLY when the rest matches a real song AND artist
+        if (resolved.intent == AssistantIntent.Unknown) {
+            val knownArtists = bridge.knownLibraryArtists()
+            val misheardCands = (listOf(effectiveRaw) + alternatives).distinct().flatMap { candRaw ->
+                IntentResolver.extractMisheardPlayCandidates(candRaw, wakeWord, knownArtists)
+            }.distinct()
+            if (misheardCands.isNotEmpty()) {
+                val strictRes = bridge.resolvePlayAlternatives(
+                    queries = misheardCands,
+                    kind = "song",
+                    strictTitleAndArtist = true,
+                )
+                if (strictRes is PlayResolution.Match) {
+                    val announceLang = VioL10n.currentLang()
+                    val songLang = IntentResolver.detectLanguageFamily(
+                        utterance = effectiveRaw,
+                        titleOrQuery = "${misheardCands.first()} ${strictRes.label}",
+                        settingLang = AssistantSettingsStore.speechLanguage.value,
+                    )
+                    val msg = IntentResolver.localizePlayAnnouncement(strictRes.label, announceLang)
+                    resolved = ResolvedAssistantResult(AssistantIntent.PlayQuery(misheardCands.first(), "song"))
+                    outcome = ExecutionOutcome(
+                        intent = resolved.intent,
+                        message = msg,
+                        isError = false,
+                        afterSpeakAction = strictRes.startPlayback,
+                        spokenLangHint = if (announceLang == "en") "en-in" else songLang,
+                    )
+                }
+            }
+        }
+
+        if (outcome.choiceStarters.isNotEmpty() && whisperAutoTranscript == null) {
+            val pcmLen = capturedPcm?.size ?: -1
+            val anyInstalled = VoiceModelDownloader.isAnyWhisperInstalled(context)
+            val loaded = if (capturedPcm != null && anyInstalled) WhisperNativeBridge.ensureLoaded(context) else false
+            AssistantSettingsStore.log("WHISPER_RETRY_CHECK pcmSamples=$pcmLen whisperInstalled=$anyInstalled loaded=$loaded")
+            if (capturedPcm != null && loaded) {
+                val wAuto = WhisperNativeBridge.transcribePcm(context, capturedPcm, "auto", wakeWord)?.trim().orEmpty()
+                if (wAuto.isNotBlank() && wAuto != effectiveRaw) {
+                    AssistantSettingsStore.logPhase0("transcript", "engine=WHISPER_WEAK_MATCH_RETRY text='$wAuto'")
+                    val wParsed = IntentResolver.parseLocal(wAuto, wakeWord)
+                    if (wParsed is AssistantIntent.PlayQuery) {
+                        val secondOutcome = executeIntent(wParsed, null, wAuto, listOf(wAuto) + alternatives)
+                        if (secondOutcome.choiceStarters.isEmpty() && !secondOutcome.isError) {
+                            outcome = secondOutcome
+                            _state.update { it.copy(transcript = "\"$wAuto\"") }
+                        } else if (secondOutcome.choiceStarters.isNotEmpty()) {
+                            val oldBest = outcome.choiceStarters.keys.maxOfOrNull { it.score } ?: 0f
+                            val newBest = secondOutcome.choiceStarters.keys.maxOfOrNull { it.score } ?: 0f
+                            if (newBest > oldBest) {
+                                outcome = secondOutcome
+                                _state.update { it.copy(transcript = "\"$wAuto\"") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val execDtMs = System.currentTimeMillis() - execStartMs
+        if (outcome.afterSpeakAction == null && outcome.intent != AssistantIntent.Unknown && outcome.choiceStarters.isEmpty()) {
+            AssistantSettingsStore.logPhase0(
+                "action_done",
+                "intent=${outcome.intent::class.simpleName} err=${outcome.isError} dtMs=$execDtMs msg='${outcome.message}'",
+            )
+        }
+        if (resolved.intent != AssistantIntent.Unknown && outcome.message.isNotBlank() && outcome.choiceStarters.isEmpty()) {
+            sessionHistory.addLast(effectiveRaw to outcome.message)
             while (sessionHistory.size > 4) sessionHistory.removeFirst()
         }
         return outcome
@@ -809,13 +1555,15 @@ class VioController(
 
     private suspend fun executeIntent(
         intent: AssistantIntent,
-        wakeWord: WakeWord,
         customReply: String? = null,
         rawUtterance: String = "",
+        rawAlternatives: List<String> = emptyList(),
     ): ExecutionOutcome {
         val message: String
         var isError = false
         var afterSpeak: (suspend () -> Unit)? = null
+        var choiceStarters: Map<AssistantSongChoice, suspend () -> Unit> = emptyMap()
+        var rawSearchQuery = ""
         var spokenLangHint: String? = IntentResolver.detectLanguageFamily(
             utterance = rawUtterance,
             titleOrQuery = customReply.orEmpty(),
@@ -824,25 +1572,42 @@ class VioController(
         when (intent) {
             is AssistantIntent.PlayQuery -> {
                 _state.update { it.copy(statusText = "Finding \"${intent.query}\"...") }
-                val res = bridge.resolvePlaySearch(intent.query, intent.kind)
-                if (res.isSuccess) {
-                    val (label, starter) = res.getOrThrow()
-                    val songLang = IntentResolver.detectLanguageFamily(
-                        utterance = rawUtterance,
-                        titleOrQuery = "${intent.query} $label",
-                        settingLang = AssistantSettingsStore.speechLanguage.value,
-                    )
-                    spokenLangHint = songLang
-                    val conciseLabel = if (intent.kind == "song") IntentResolver.conciseSongTitle(label) else label
-                    message = if (intent.kind == "song" || customReply.isNullOrBlank()) {
-                        IntentResolver.localizePlayAnnouncement(conciseLabel, songLang)
-                    } else {
-                        customReply
+                rawSearchQuery = intent.query
+                val altPlayQueries = buildList {
+                    add(intent.query)
+                    rawAlternatives.forEach { alt ->
+                        val p = IntentResolver.parseLocal(alt, _state.value.wakeWord)
+                        if (p is AssistantIntent.PlayQuery && p.query.isNotBlank()) add(p.query)
                     }
-                    afterSpeak = starter
-                } else {
-                    message = res.exceptionOrNull()?.message ?: "Couldn't find ${intent.query}"
-                    isError = true
+                }.distinct()
+                when (val resolution = bridge.resolvePlayAlternatives(altPlayQueries, intent.kind)) {
+                    is PlayResolution.Match -> {
+                        val label = resolution.label
+                        val announceLang = VioL10n.currentLang()
+                        val songLang = IntentResolver.detectLanguageFamily(
+                            utterance = rawUtterance,
+                            titleOrQuery = "${intent.query} $label",
+                            settingLang = AssistantSettingsStore.speechLanguage.value,
+                        )
+                        spokenLangHint = if (announceLang == "en") "en-in" else songLang
+                        message = when {
+                            intent.kind == "artist" -> IntentResolver.localizeArtistAnnouncement(label, announceLang)
+                            intent.kind == "song" || customReply.isNullOrBlank() -> IntentResolver.localizePlayAnnouncement(label, announceLang)
+                            else -> customReply
+                        }
+                        afterSpeak = resolution.startPlayback
+                    }
+                    is PlayResolution.NeedsChoice -> {
+                        val linked = LinkedHashMap<AssistantSongChoice, suspend () -> Unit>()
+                        resolution.candidates.forEach { (ch, starter) -> linked[ch] = starter }
+                        choiceStarters = linked
+                        message = "Which one?"
+                        isError = false
+                    }
+                    is PlayResolution.Failed -> {
+                        message = resolution.message
+                        isError = true
+                    }
                 }
             }
             AssistantIntent.PlayLikedSongs -> {
@@ -859,8 +1624,8 @@ class VioController(
             }
             AssistantIntent.Pause -> { bridge.pause(); message = "Paused" }
             AssistantIntent.Resume -> {
+                bridge.resume()
                 message = "Resumed playback"
-                afterSpeak = { bridge.resume() }
             }
             AssistantIntent.NextTrack -> { bridge.nextTrack(); message = "Skipped to next" }
             AssistantIntent.PreviousTrack -> { bridge.previousTrack(); message = "Playing previous" }
@@ -881,8 +1646,78 @@ class VioController(
             is AssistantIntent.SetVolumePercent -> {
                 message = bridge.setVolumePercent(intent.percent).getOrElse { it.message ?: "Volume set" }
             }
+            is AssistantIntent.AdjustVolumePercent -> {
+                message = bridge.adjustVolumeBy(intent.deltaPercent).getOrElse { it.message ?: "Volume updated" }
+            }
+            AssistantIntent.UnmuteVolume -> {
+                message = bridge.unmuteVolume().getOrElse { isError = true; it.message ?: "Couldn't unmute" }
+            }
             is AssistantIntent.ToggleKaraoke -> {
                 message = bridge.toggleKaraoke(intent.enable).getOrElse { it.message ?: "Karaoke unavailable" }
+            }
+            is AssistantIntent.ToggleVideoMode -> {
+                val res = bridge.toggleVideoMode(intent.enable)
+                message = res.getOrElse { isError = true; it.message ?: "Video mode unavailable" }
+            }
+            AssistantIntent.StartRadio -> {
+                val res = bridge.startRadio()
+                message = res.getOrElse { isError = true; it.message ?: "Radio unavailable" }
+            }
+            AssistantIntent.AddCurrentToQueue -> {
+                val res = bridge.addCurrentToQueue()
+                message = res.getOrElse { isError = true; it.message ?: "No active song" }
+            }
+            is AssistantIntent.AddToQueue -> {
+                rawSearchQuery = intent.query
+                val altQ = buildList {
+                    add(intent.query)
+                    rawAlternatives.forEach { alt ->
+                        val p = IntentResolver.parseLocal(alt, _state.value.wakeWord)
+                        if (p is AssistantIntent.AddToQueue && p.query.isNotBlank()) add(p.query)
+                    }
+                }.distinct()
+                when (val res = bridge.addToQueueAlternatives(altQ)) {
+                    is PlayResolution.Match -> {
+                        message = "Added ${res.label} to queue"
+                        afterSpeak = res.startPlayback
+                    }
+                    is PlayResolution.NeedsChoice -> {
+                        val linked = LinkedHashMap<AssistantSongChoice, suspend () -> Unit>()
+                        res.candidates.forEach { (ch, starter) -> linked[ch] = starter }
+                        choiceStarters = linked
+                        message = "Which one?"
+                    }
+                    is PlayResolution.Failed -> {
+                        message = res.message
+                        isError = true
+                    }
+                }
+            }
+            is AssistantIntent.PlayNext -> {
+                rawSearchQuery = intent.query
+                val altQ = buildList {
+                    add(intent.query)
+                    rawAlternatives.forEach { alt ->
+                        val p = IntentResolver.parseLocal(alt, _state.value.wakeWord)
+                        if (p is AssistantIntent.PlayNext && p.query.isNotBlank()) add(p.query)
+                    }
+                }.distinct()
+                when (val res = bridge.playNextAlternatives(altQ)) {
+                    is PlayResolution.Match -> {
+                        message = "Playing ${res.label} next"
+                        afterSpeak = res.startPlayback
+                    }
+                    is PlayResolution.NeedsChoice -> {
+                        val linked = LinkedHashMap<AssistantSongChoice, suspend () -> Unit>()
+                        res.candidates.forEach { (ch, starter) -> linked[ch] = starter }
+                        choiceStarters = linked
+                        message = "Which one?"
+                    }
+                    is PlayResolution.Failed -> {
+                        message = res.message
+                        isError = true
+                    }
+                }
             }
             is AssistantIntent.SetSleepTimerMinutes -> {
                 message = bridge.setSleepTimerMinutes(intent.minutes).getOrElse { isError = true; it.message ?: "Couldn't set timer" }
@@ -902,7 +1737,11 @@ class VioController(
             AssistantIntent.DownloadCurrent -> {
                 message = bridge.downloadCurrent().getOrElse { isError = true; it.message ?: "Couldn't download song" }
             }
-            AssistantIntent.OpenLyrics -> { bridge.openLyrics(); message = "Opening lyrics" }
+            AssistantIntent.OpenLyrics -> {
+                val opened = bridge.openLyrics()
+                message = if (opened) "Opening the lyrics" else "Nothing is playing right now"
+                isError = !opened
+            }
             AssistantIntent.CurrentTime -> {
                 message = "It's ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())}"
             }
@@ -924,13 +1763,63 @@ class VioController(
                 isError = true
             }
         }
-        return ExecutionOutcome(intent, message, isError, afterSpeak, spokenLangHint)
+        return ExecutionOutcome(intent, message, isError, afterSpeak, spokenLangHint, choiceStarters, rawSearchQuery)
     }
 
-    private suspend fun fetchWeatherSummary(location: String?): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    private fun isSimpleConfirmationIntent(intent: AssistantIntent): Boolean = when (intent) {
+        AssistantIntent.Pause,
+        AssistantIntent.Resume,
+        AssistantIntent.NextTrack,
+        AssistantIntent.PreviousTrack,
+        is AssistantIntent.SeekRelativeSeconds,
+        AssistantIntent.LikeCurrent,
+        is AssistantIntent.ToggleShuffle,
+        is AssistantIntent.SetVolumePercent,
+        is AssistantIntent.AdjustVolumePercent,
+        AssistantIntent.UnmuteVolume,
+        is AssistantIntent.ToggleKaraoke,
+        is AssistantIntent.ToggleVideoMode,
+        is AssistantIntent.SetRepeatMode,
+        AssistantIntent.OpenLyrics,
+        AssistantIntent.AddCurrentToQueue,
+        -> true
+        else -> false
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveDeviceCoordinates(): String? {
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasCoarse) return null
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val best: Location? = listOf(
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+        ).mapNotNull { prov ->
+            runCatching { lm.getLastKnownLocation(prov) }.getOrNull()
+        }.maxByOrNull { it.time }
+        return best?.let { String.format(Locale.US, "%.4f,%.4f", it.latitude, it.longitude) }
+    }
+
+    private suspend fun fetchWeatherSummary(location: String?): String = withContext(Dispatchers.IO) {
         val cleanLoc = location?.trim()?.takeIf { it.isNotEmpty() }
-        val encoded = cleanLoc?.let { URLEncoder.encode(it, "UTF-8") } ?: ""
-        val url = "https://wttr.in/$encoded?format=It+is+currently+%C+and+%t,+feels+like+%f."
+        val uiLang = VioL10n.currentLang()
+        var targetTarget = cleanLoc?.let { URLEncoder.encode(it, "UTF-8") } ?: ""
+        if (cleanLoc == null) {
+            val coords = resolveDeviceCoordinates()
+            if (coords != null) {
+                targetTarget = coords
+            } else if (!askedLocationOnce && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                askedLocationOnce = true
+                withContext(Dispatchers.Main) { requestLocationPermission?.invoke() }
+            }
+        }
+        val langParam = if (uiLang.isNotBlank() && uiLang != "en") "&lang=$uiLang" else ""
+        val fmt = if (uiLang == "en") "It+is+currently+%C+and+%t,+feels+like+%f." else "%l:+%C,+%t"
+        val url = "https://wttr.in/$targetTarget?format=$fmt$langParam"
         runCatching {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -963,7 +1852,12 @@ class VioController(
         isError: Boolean,
         languageHint: String? = null,
         afterSpeak: (suspend () -> Unit)? = null,
+        intentLabel: String = "Command",
+        pauseRequested: Boolean = false,
+        wasPlayingBeforeTurn: Boolean = false,
+        pausedForTurn: Boolean = false,
     ) {
+        AssistantSettingsStore.log("COMMAND_RESULT intent=$intentLabel err=$isError msg='$message'")
         _state.update {
             it.copy(
                 phase = if (isError) AssistantPhase.ERROR else AssistantPhase.CONFIRMED,
@@ -972,51 +1866,53 @@ class VioController(
                 audioLevel = 0f,
             )
         }
+        val shouldSpeakNow = speak && canOperateInCurrentState()
         if (afterSpeak != null) {
-            coroutineScope {
-                if (speak && canOperateInCurrentState()) {
-                    launch {
-                        ttsEngine.speak(
-                            text = message,
-                            gender = _state.value.wakeWord.gender,
-                            provider = AssistantSettingsStore.ttsProvider.value,
-                            piperPath = AssistantSettingsStore.piperModelPath.value,
-                            byokKey = AssistantSettingsStore.ttsKey.value,
-                            languageHint = languageHint,
-                        )
-                    }
-                }
-                launch {
-                    afterSpeak.invoke()
-                }
+            // Never delay music playback for speech; keep subtle ducking only while speaking reply if requested
+            if (shouldSpeakNow) audioGuard.acquireDuck(0.16f) else audioGuard.releaseDuck()
+            val actStart = System.currentTimeMillis()
+            val actionJob = scope.launch {
+                afterSpeak.invoke()
+                AssistantSettingsStore.logPhase0(
+                    "action_done",
+                    "asyncStart=true err=$isError dtMs=${System.currentTimeMillis() - actStart} msg='$message'",
+                )
             }
+            if (shouldSpeakNow) {
+                speakGuarded(message, languageHint)
+            }
+            actionJob.join()
             audioGuard.releaseDuck()
         } else {
-            if (speak && canOperateInCurrentState()) {
-                ttsEngine.speak(
-                    text = message,
-                    gender = _state.value.wakeWord.gender,
-                    provider = AssistantSettingsStore.ttsProvider.value,
-                    piperPath = AssistantSettingsStore.piperModelPath.value,
-                    byokKey = AssistantSettingsStore.ttsKey.value,
-                    languageHint = languageHint,
-                )
+            if (shouldSpeakNow) {
+                audioGuard.acquireDuck(0.06f)
+                speakGuarded(message, languageHint)
+            }
+            if (!pauseRequested && pausedForTurn && wasPlayingBeforeTurn && !bridge.isPlaying()) {
+                runCatching { bridge.resume() }
             }
             audioGuard.releaseDuck()
         }
         dismissJob?.cancel()
         dismissJob = scope.launch {
-            delay(if (isError) 2_000L else 1_250L)
-            cancelActiveCapture()
+            try {
+                delay(if (isError) 1_700L else if (speak) 700L else 450L)
+                cancelActiveCapture()
+            } finally {
+                if (_state.value.overlayVisible && stage2Job?.isActive != true) {
+                    cancelActiveCapture()
+                }
+            }
         }
     }
 
     private fun filterSilenceHallucination(raw: String): String {
         val clean = raw.trim()
         val norm = clean.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), "").trim()
-        if (norm.isBlank() || norm in setOf(
+        if (norm.isBlank() || norm.length <= 2 || norm in setOf(
                 "thank you", "thanks", "thanks for watching", "you", "bye", "mbc",
-                "mhm", "mmhmm", "mm hmm", "uh huh", "uhhuh", "hmm", "hm", "huh", "uh", "um", "ah",
+                "mhm", "mmhmm", "mm hmm", "uh huh", "uhhuh", "hmm", "hm", "huh", "uh", "um", "ah", "eh", "oh",
+                "hey", "hey vio", "hey luna", "the", "this", "that", "one", "yeah", "yea",
                 "subtitles", "subtitles by", "music", "अधिक जानकारी", "धन्यवाद",
             )
         ) {
@@ -1026,10 +1922,15 @@ class VioController(
     }
 
     fun shutdown() {
+        idleSleepJob?.cancel()
         stage1Job?.cancel()
         stage2Job?.cancel()
         dismissJob?.cancel()
+        runCatching { kotlinx.coroutines.runBlocking { carScoManager.releaseAfterCommand() } }
+        SpeculativeTrackPrefetcher.clear()
         VioBackgroundService.stop(context)
+        SherpaKwsEngine.release()
+        SileroVadEngine.release()
         WhisperNativeBridge.release()
         ttsEngine.shutdown()
         audioGuard.releaseDuck()

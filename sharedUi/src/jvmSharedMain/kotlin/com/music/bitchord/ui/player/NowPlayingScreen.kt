@@ -1307,6 +1307,12 @@ fun NowPlayingScreen(
         lyricsOpen = true
         queueOpen = false
     }
+    val requestedPlayerScreen by PlayerSettings.lastPlayerScreen.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedPlayerScreen) {
+        if (requestedPlayerScreen == LastPlayerScreen.LYRICS && !lyricsOpen) {
+            openLyrics()
+        }
+    }
     val closeLyrics: () -> Unit = {
         lyricsControlsOpen = false
         lyricsOpen = false

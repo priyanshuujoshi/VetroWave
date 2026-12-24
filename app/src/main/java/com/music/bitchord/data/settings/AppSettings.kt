@@ -215,8 +215,8 @@ object AppSettings {
      * default to Lossless; the mobile plan is the user's to budget, not ours
      * to assume.
      */
-    val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
-    val audioQualityCellular = MutableStateFlow(AudioQuality.LOSSLESS)
+    val audioQualityWifi = MutableStateFlow(AudioQuality.HIGH)
+    val audioQualityCellular = MutableStateFlow(AudioQuality.HIGH)
 
     /**
      * The app-wide proxy. Host and port are ordinary preferences; the password
@@ -1512,8 +1512,8 @@ object AppSettings {
     }
 
     private fun readQuality(key: String): AudioQuality {
-        val stored = prefs.getString(key, null) ?: return AudioQuality.LOSSLESS
-        return runCatching { AudioQuality.valueOf(stored) }.getOrDefault(AudioQuality.LOSSLESS)
+        val stored = prefs.getString(key, null) ?: return AudioQuality.HIGH
+        return runCatching { AudioQuality.valueOf(stored) }.getOrDefault(AudioQuality.HIGH)
     }
 
     /**

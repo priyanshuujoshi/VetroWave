@@ -47,6 +47,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -119,6 +120,7 @@ object MusicVideoEngine {
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
     private val streams = LinkedHashMap<String, Triple<InnerTubeXResolver.VideoStream, Int, Long>>()
+    private val inFlightResolves = HashMap<Pair<String, Int>, kotlinx.coroutines.Deferred<InnerTubeXResolver.VideoStream?>>()
 
     /**
      * Tracks with no picture to show, so a track change back to one doesn't ask
@@ -399,6 +401,43 @@ object MusicVideoEngine {
     }
 
     /**
+     * Pre-warms the video stream URL right as a "Convert to Video" switch starts
+     * so playback alignment and stream URL resolution run in parallel.
+     */
+    fun prefetch(videoId: String) {
+        if (videoId.isBlank()) return
+        val cap = capFor(videoId)
+        if (cachedStream(videoId, cap) != null) return
+        scope.launch {
+            runCatching { resolveDeduplicated(videoId, cap) }
+        }
+    }
+
+    private suspend fun resolveDeduplicated(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
+        cachedStream(videoId, cap)?.let { return it }
+        val key = videoId to cap
+        val existing = inFlightResolves[key]
+        if (existing != null && existing.isActive) {
+            return existing.await()
+        }
+        val deferred = scope.async {
+            try {
+                resolve(videoId, cap)?.also {
+                    if (it.aspect >= MIN_VIDEO_ASPECT) {
+                        streams[videoId] = Triple(it, cap, System.currentTimeMillis())
+                    }
+                }
+            } finally {
+                if (inFlightResolves[key] === coroutineContext[Job]) {
+                    inFlightResolves.remove(key)
+                }
+            }
+        }
+        inFlightResolves[key] = deferred
+        return deferred.await()
+    }
+
+    /**
      * [videoId]'s picture, asked plainly, then age-restricted, and finally via
      * NewPipeExtractor fallback whenever InnerTubeX refuses or yields no video stream.
      */
@@ -406,20 +445,28 @@ object MusicVideoEngine {
         val skip = refused[videoId].orEmpty().toSet()
         if (NEWPIPE_PROFILE !in skip) {
             val innerResult = try {
+                var escalateAgeGate = false
                 if (videoId !in ageGated) {
                     val plain = try {
                         withContext(Dispatchers.IO) { InnerTubeXResolver.extractVideo(videoId, cap, skip) }
                     } catch (e: StreamResolveException) {
-                        if (e.reason !in ESCALATED_REASONS) null else null
+                        escalateAgeGate = e.reason in ESCALATED_REASONS
+                        null
                     }
                     if (plain != null) return plain
-                    TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
+                } else {
+                    escalateAgeGate = true
                 }
-                try {
-                    withContext(Dispatchers.IO) {
-                        InnerTubeXResolver.extractVideo(videoId, cap, skip, ageRestricted = true)
-                    }?.also { ageGated += videoId }
-                } catch (_: StreamResolveException) {
+                if (escalateAgeGate) {
+                    TrackLog.d(TAG, "video: asking as age-restricted", about = videoId)
+                    try {
+                        withContext(Dispatchers.IO) {
+                            InnerTubeXResolver.extractVideo(videoId, cap, skip, ageRestricted = true)
+                        }?.also { ageGated += videoId }
+                    } catch (_: StreamResolveException) {
+                        null
+                    }
+                } else {
                     null
                 }
             } catch (e: CancellationException) {
@@ -452,8 +499,7 @@ object MusicVideoEngine {
         loadedCap = cap
         loadJob = scope.launch {
             val stream = try {
-                cachedStream(videoId, cap)
-                    ?: resolve(videoId, cap)?.also { streams[videoId] = Triple(it, cap, System.currentTimeMillis()) }
+                cachedStream(videoId, cap) ?: resolveDeduplicated(videoId, cap)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: StreamResolveException) {

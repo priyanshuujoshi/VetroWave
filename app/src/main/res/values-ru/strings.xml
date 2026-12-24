@@ -1654,7 +1654,7 @@
     <string name="wifi_transfer_show_files">Show received files</string>
     <string name="wifi_transfer_show_files_hint">Saved in Music/VetroWave</string>
     <string name="whats_new_in_version">Что нового в этой версии</string>
-    <string name="whats_new_in_version_subtitle">Список изменений v%1$s</string>
+    <string name="whats_new_in_version_subtitle">Список изменений для v%1$s</string>
     <string name="whats_new_v203_body">• Навигация Liquid Glass, Wi-Fi передача и VetroWave Connect</string>
 
     <string name="detail_page_gradient">Градиент фона альбома и плейлиста</string>
@@ -1699,7 +1699,9 @@
     <string name="spotify_import_language_hint">e.g. Punjabi, Marathi, Korean…</string>
     <string name="pause_on_bluetooth_disconnect">Пауза при отключении Bluetooth</string>
     <string name="pause_on_bluetooth_disconnect_subtitle">Pause playback instead of switching to phone speakers when Bluetooth or wired headphones disconnect</string>
-    <string name="whats_new_v207_body">• Голосовой ассистент Vio (Бета): активация без рук и многоязычное распознавание\n• Переключатель градиента страниц и синхронизация с VetroWave Desktop</string>
+    <string name="whats_new_v207_body">• Голосовой ассистент Vio (Бета): активация «Hey/Hi + Имя» без ложных срабатываний, калибровка по 5 фразам, перебивание голосом, ожидание 10с, голоса Natural Cloud / 187+ Piper / OpenAI / Gemini и ответы на всех языках
+• Синхронизация языка: смена языка переводит интерфейс, список изменений и язык распознавания речи
+• Видеорежим и темы: исправлена загрузка видеоклипов, фон карточек и отправка отзывов</string>
     <string name="whats_new_v206_body">• Улучшенный режим Караоке (&lt;5с) и защита от отключения Bluetooth</string>
     <string name="whats_new_v205_body">• Мгновенное Караоке в реальном времени и студийный 4-канальный режим</string>
     <string name="whats_new_v204_body">• Исправлено зависание Караоке на 79%% и плавность Liquid Glass</string>

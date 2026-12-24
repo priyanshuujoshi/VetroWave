@@ -1,24 +1,68 @@
 package com.music.bitchord.voice.assistant
 
 /**
- * 2-voice pairing across the 8 user-selectable wake names:
- * Female / Soft names map to 1 curated Female voice; Male names map to 1 curated Male voice.
+ * Voice gender preserved for optional Custom API voice fallbacks;
+ * default curated Vio presets use warm, natural female neural voices.
  */
-enum class VoiceGender { FEMALE, MALE }
+enum class VoiceGender(val label: String) {
+    FEMALE("Female"),
+    MALE("Male"),
+}
 
 enum class WakeWord(
     val displayName: String,
     val gender: VoiceGender,
     val phoneticAliases: List<String>,
+    val kwsTokens: String,
 ) {
-    VIO("Vio", VoiceGender.FEMALE, listOf("vio", "veo", "veeo", "vyo", "vo", "hevio", "वियो", "विओ", "वीओ")),
-    VIRA("Vira", VoiceGender.FEMALE, listOf("vira", "vera", "veera", "viera", "viraa", "वीरा", "विरा")),
-    LUNA("Luna", VoiceGender.FEMALE, listOf("luna", "loona", "luna's", "लूना", "ल्यूना")),
-    NOVA("Nova", VoiceGender.FEMALE, listOf("nova", "novah", "नोवा")),
-    LUCA("Luca", VoiceGender.MALE, listOf("luca", "luka", "लूका", "लुका")),
-    RIO("Rio", VoiceGender.MALE, listOf("rio", "reo", "रियो")),
-    KAI("Kai", VoiceGender.MALE, listOf("kai", "kye", "काई", "काय")),
-    NICO("Nico", VoiceGender.MALE, listOf("nico", "niko", "nikko", "nicko", "neeko", "निको", "नीको"));
+    VIO(
+        "Vio",
+        VoiceGender.FEMALE,
+        listOf("vio", "veo", "veeo", "vyo", "viyo", "veeoh", "hevio", "वियो", "विओ", "वीओ"),
+        "▁HE Y ▁VI O",
+    ),
+    VIRA(
+        "Vira",
+        VoiceGender.FEMALE,
+        listOf("vira", "vera", "veera", "viera", "viraa", "hevira", "वीरा", "विरा"),
+        "▁HE Y ▁VI RA",
+    ),
+    LUNA(
+        "Luna",
+        VoiceGender.FEMALE,
+        listOf("luna", "loona", "luna's", "heluna", "लूना", "ल्यूना"),
+        "▁HE Y ▁ LU N A",
+    ),
+    NOVA(
+        "Nova",
+        VoiceGender.FEMALE,
+        listOf("nova", "novah", "नोवा"),
+        "▁HE Y ▁NO V A",
+    ),
+    LUCA(
+        "Luca",
+        VoiceGender.MALE,
+        listOf("luca", "luka", "लूका", "लुका"),
+        "▁HE Y ▁ LU CA",
+    ),
+    RIO(
+        "Rio",
+        VoiceGender.MALE,
+        listOf("rio", "reo", "रियो"),
+        "▁HE Y ▁RI O",
+    ),
+    KAI(
+        "Kai",
+        VoiceGender.MALE,
+        listOf("kai", "cai", "काई", "काय"),
+        "▁HE Y ▁K A I",
+    ),
+    NICO(
+        "Nico",
+        VoiceGender.MALE,
+        listOf("nico", "niko", "nikko", "nicko", "neeko", "निको", "नीको"),
+        "▁HE Y ▁ N IC O",
+    );
 
     val greetingHint: String get() = "Hey $displayName"
 
@@ -46,14 +90,19 @@ enum class AssistantLanguage(
     val whisperCode: String,
     val speechRecognizerTag: String,
 ) {
-    AUTO("auto", "Auto (All Languages)", "auto", "auto"),
+    AUTO("auto", "Auto (All Languages)", "auto", "en-IN"),
     ENGLISH("en", "English", "en", "en-US"),
     HINDI("hi", "Hindi · हिन्दी", "hi", "hi-IN"),
     URDU("ur", "Urdu · اردو", "ur", "ur-PK"),
     SPANISH("es", "Español", "es", "es-ES"),
-    PORTUGUESE("pt", "Português", "pt", "pt-PT"),
+    PORTUGUESE("pt", "Português", "pt", "pt-BR"),
     ARABIC("ar", "Arabic · العربية", "ar", "ar-SA"),
-    FRENCH("fr", "Français", "fr", "fr-FR");
+    FRENCH("fr", "Français", "fr", "fr-FR"),
+    GERMAN("de", "Deutsch", "de", "de-DE"),
+    RUSSIAN("ru", "Русский", "ru", "ru-RU"),
+    ITALIAN("it", "Italiano", "it", "it-IT"),
+    JAPANESE("ja", "日本語", "ja", "ja-JP"),
+    KOREAN("ko", "한국어", "ko", "ko-KR");
 
     companion object {
         fun fromId(raw: String?): AssistantLanguage =
@@ -62,12 +111,50 @@ enum class AssistantLanguage(
 }
 
 enum class AssistantSpeechEngine(val label: String, val subtitle: String) {
-    SMART_AUTO("Automatic (Default)", "Downloaded Whisper/Moonshine on phone first, then Cloud (Groq/OpenAI/Gemini) or Device Speech"),
-    ON_DEVICE_MODEL("Whisper / Offline Model", "100% offline speech recognition using your optionally downloaded Whisper/Moonshine model"),
-    GROQ_WHISPER("Groq (Cloud · large-v3-turbo)", "Fast cloud multilingual Whisper using your Groq key"),
-    OPENAI_STT("OpenAI (Cloud · whisper-1)", "Cloud OpenAI speech transcription using your OpenAI key"),
-    GEMINI_STT("Gemini (Cloud · Audio)", "Multimodal Gemini audio recognition using your Gemini key"),
-    SYSTEM_SPEECH("Device Speech Recognition", "Android built-in multilingual recognizer (works without heavy downloads)"),
+    AUTOMATIC(
+        "Automatic",
+        "Uses your API key if set, otherwise device speech recognition with automatic offline fallback",
+    ),
+    OFFLINE_ONLY(
+        "Offline only",
+        "Never sends audio or text to any server",
+    ),
+    USE_API_KEY(
+        "Use my API key",
+        "Always transcribes speech with your saved recognition key",
+    );
+
+    companion object {
+        fun migrateLegacy(raw: String?, hasApiKey: Boolean): AssistantSpeechEngine = when (raw?.uppercase()) {
+            "OFFLINE_ONLY", "ON_DEVICE_MODEL" -> OFFLINE_ONLY
+            "USE_API_KEY", "GROQ_WHISPER", "OPENAI_STT", "GEMINI_STT" ->
+                if (hasApiKey) USE_API_KEY else AUTOMATIC
+            else -> AUTOMATIC
+        }
+    }
+}
+
+enum class CarMicSource(val id: String, val label: String, val subtitle: String) {
+    AUTO(
+        "auto",
+        "Auto",
+        "Uses car Bluetooth mic when available during commands, otherwise phone mic",
+    ),
+    PHONE_MIC(
+        "phone",
+        "Phone mic",
+        "Always uses the phone microphone with acoustic echo cancellation",
+    ),
+    CAR_BLUETOOTH(
+        "bluetooth",
+        "Car Bluetooth mic",
+        "Opens car Bluetooth SCO mic during commands, falling back to phone mic if unavailable",
+    );
+
+    companion object {
+        fun fromId(raw: String?): CarMicSource =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) } ?: AUTO
+    }
 }
 
 enum class OfflineAsrTier(
@@ -81,8 +168,8 @@ enum class OfflineAsrTier(
 ) {
     WHISPER_SMALL_Q5(
         id = "whisper_small_q5",
-        label = "Whisper Small Q5 (~181 MB · Recommended)",
-        subtitle = "Best phone balance: sharp accuracy in Hindi, English, Portuguese, French & Spanish without crashing",
+        label = "Whisper Small Q5 (~181 MB · Optional)",
+        subtitle = "Sharp accuracy in Hindi, English, Portuguese, French & Spanish when offline",
         repo = "ggerganov/whisper.cpp",
         approxSizeLabel = "181 MB",
         isWhisperGgml = true,
@@ -91,7 +178,7 @@ enum class OfflineAsrTier(
     WHISPER_BASE_Q5(
         id = "whisper_base_q5",
         label = "Whisper Base Q5 (~57 MB · Light)",
-        subtitle = "Ultra-lightweight multilingual Whisper for phones with limited storage",
+        subtitle = "Lightweight multilingual Whisper for phones with limited storage",
         repo = "ggerganov/whisper.cpp",
         approxSizeLabel = "57 MB",
         isWhisperGgml = true,
@@ -105,71 +192,100 @@ enum class OfflineAsrTier(
     }
 }
 
-enum class AssistantTtsProvider(val label: String) {
-    FREE_NEURAL("Natural Multilingual (Free · No Key)"),
-    PIPER_LOCAL("Piper Offline Neural Voices (187+ Catalog)"),
-    SYSTEM("Device System TTS (Android)"),
-    BYOK_VOICE("Custom API Key Voice (OpenAI / Gemini / 11Labs / Fish)"),
-}
-
-enum class PiperVoiceOption(
+/**
+ * 5 curated, human-like voice presets supporting both Female & Male voices across languages.
+ */
+enum class VioVoicePreset(
     val id: String,
     val label: String,
-    val gender: VoiceGender,
-    val repoPath: String,
+    val subtitle: String,
+    val pitch: Float,
+    val rate: Float,
 ) {
-    AMY_FEMALE("en_US-hfc_female-medium", "HFC Female (Preloaded Default)", VoiceGender.FEMALE, "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx"),
-    LESSAC_FEMALE("en_US-lessac-medium", "Lessac (US Female)", VoiceGender.FEMALE, "en/en_US/lessac/medium/en_US-lessac-medium.onnx"),
-    KRISTIN_FEMALE("hi_IN-priyamvada-medium", "Priyamvada (Hindi Female)", VoiceGender.FEMALE, "hi/hi_IN/priyamvada/medium/hi_IN-priyamvada-medium.onnx"),
-    RYAN_MALE("en_US-ryan-medium", "Ryan (US Male)", VoiceGender.MALE, "en/en_US/ryan/medium/en_US-ryan-medium.onnx"),
-    BRYCE_MALE("en_US-bryce-medium", "Bryce (US Male)", VoiceGender.MALE, "en/en_US/bryce/medium/en_US-bryce-medium.onnx"),
-    JOHN_MALE("hi_IN-pratham-medium", "Pratham (Hindi Male)", VoiceGender.MALE, "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx");
+    LUNA(
+        "luna",
+        "Luna (Default — Warm & Natural)",
+        "Confirmed neural/network device voice with natural tone & per-language switching",
+        1.00f,
+        1.00f,
+    ),
+    VIRA(
+        "vira",
+        "Vira (Soft & Calm)",
+        "Deeper, calmer cadence for relaxed responses",
+        0.86f,
+        0.90f,
+    ),
+    NOVA(
+        "nova",
+        "Nova (Bright & Energetic)",
+        "Crisper, higher-energy upbeat delivery",
+        1.16f,
+        1.10f,
+    ),
+    ARIA(
+        "aria",
+        "Aria (Offline Neural · Supertonic 3 / Kokoro)",
+        "Uses downloaded Supertonic 3 (OpenRAIL-M) or Kokoro / Piper neural pack, else device voice",
+        1.05f,
+        1.03f,
+    ),
+    CUSTOM_API(
+        "custom_api",
+        "Custom API Voice",
+        "Uses your optional ElevenLabs, OpenAI, Gemini, or Fish Audio key",
+        1.00f,
+        1.00f,
+    );
 
     companion object {
-        fun fromId(raw: String?, fallbackGender: VoiceGender = VoiceGender.FEMALE): PiperVoiceOption {
-            val match = entries.firstOrNull { it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
-            if (match != null) return match
-            return if (fallbackGender == VoiceGender.FEMALE) AMY_FEMALE else RYAN_MALE
+        fun fromId(raw: String?): VioVoicePreset =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) } ?: LUNA
+    }
+}
+
+enum class AssistantTtsProvider(val label: String) {
+    LUNA("Luna · Warm & Natural (Default)"),
+    VIRA("Vira · Soft & Calm"),
+    NOVA("Nova · Bright & Energetic"),
+    ARIA("Aria · Expressive Multilingual"),
+    BYOK_VOICE("Custom API Voice");
+
+    companion object {
+        fun fromPreset(preset: VioVoicePreset): AssistantTtsProvider = when (preset) {
+            VioVoicePreset.LUNA -> LUNA
+            VioVoicePreset.VIRA -> VIRA
+            VioVoicePreset.NOVA -> NOVA
+            VioVoicePreset.ARIA -> ARIA
+            VioVoicePreset.CUSTOM_API -> BYOK_VOICE
         }
 
-        fun defaultForGender(gender: VoiceGender): PiperVoiceOption =
-            if (gender == VoiceGender.FEMALE) AMY_FEMALE else RYAN_MALE
+        fun toPreset(provider: AssistantTtsProvider): VioVoicePreset = when (provider) {
+            LUNA -> VioVoicePreset.LUNA
+            VIRA -> VioVoicePreset.VIRA
+            NOVA -> VioVoicePreset.NOVA
+            ARIA -> VioVoicePreset.ARIA
+            BYOK_VOICE -> VioVoicePreset.CUSTOM_API
+        }
     }
 }
 
 object VioVoiceCatalog {
-    val freeCloudVoices = listOf(
-        FreeCloudVoice("en-US", "US Neutral (en-US)", VoiceGender.FEMALE),
-        FreeCloudVoice("en-IN", "Indian English (en-IN)", VoiceGender.FEMALE),
-        FreeCloudVoice("en-GB", "UK Expressive (en-GB)", VoiceGender.FEMALE),
-        FreeCloudVoice("hi", "Hindi / Hinglish (hi-IN)", VoiceGender.FEMALE),
-        FreeCloudVoice("ur", "Urdu (ur-PK)", VoiceGender.FEMALE),
-        FreeCloudVoice("es", "Spanish · Español (es)", VoiceGender.FEMALE),
-        FreeCloudVoice("pt", "Portuguese · Português (pt)", VoiceGender.FEMALE),
-        FreeCloudVoice("ar", "Arabic · العربية (ar)", VoiceGender.MALE),
-        FreeCloudVoice("fr", "French · Français (fr)", VoiceGender.FEMALE),
-        FreeCloudVoice("en-AU", "Australian Warm (en-AU)", VoiceGender.MALE),
-    )
     val openAiVoices = listOf(
-        "marin", "cedar", "coral", "sage", "shimmer", "alloy",
-        "ash", "ballad", "echo", "verse", "nova", "onyx", "fable",
+        "nova", "shimmer", "marin", "cedar", "coral", "sage",
+        "alloy", "ash", "ballad", "echo", "verse", "onyx", "fable",
     )
     val geminiVoices = listOf(
         "Kore", "Aoede", "Leda", "Zephyr", "Sulafat",
         "Puck", "Charon", "Fenrir", "Orus", "Enceladus",
     )
 
-    fun defaultFreeCloudForGender(gender: VoiceGender): String =
-        if (gender == VoiceGender.FEMALE) "en-US" else "en-AU"
-
     fun defaultOpenAiForGender(gender: VoiceGender): String =
-        if (gender == VoiceGender.FEMALE) "marin" else "onyx"
+        if (gender == VoiceGender.MALE) "onyx" else "nova"
 
     fun defaultGeminiForGender(gender: VoiceGender): String =
-        if (gender == VoiceGender.FEMALE) "Sulafat" else "Puck"
+        if (gender == VoiceGender.MALE) "Charon" else "Aoede"
 }
-
-data class FreeCloudVoice(val id: String, val label: String, val gender: VoiceGender)
 
 enum class ByokTtsService(val label: String) {
     OPENAI("OpenAI TTS"),
@@ -200,10 +316,17 @@ sealed interface AssistantIntent {
     data object LikeCurrent : AssistantIntent
     data class ToggleShuffle(val enable: Boolean? = null) : AssistantIntent
     data class SetVolumePercent(val percent: Int) : AssistantIntent
+    data class AdjustVolumePercent(val deltaPercent: Int) : AssistantIntent
     data class ToggleKaraoke(val enable: Boolean? = null) : AssistantIntent
     data class SetSleepTimerMinutes(val minutes: Int) : AssistantIntent
     data object SetSleepTimerAfterTrack : AssistantIntent
     data object CancelSleepTimer : AssistantIntent
+    data class AddToQueue(val query: String) : AssistantIntent
+    data class PlayNext(val query: String) : AssistantIntent
+    data object AddCurrentToQueue : AssistantIntent
+    data class ToggleVideoMode(val enable: Boolean? = null) : AssistantIntent
+    data object StartRadio : AssistantIntent
+    data object UnmuteVolume : AssistantIntent
     data class AddToPlaylist(val playlistName: String) : AssistantIntent
     data class SetRepeatMode(val mode: String) : AssistantIntent
     data object DownloadCurrent : AssistantIntent
@@ -218,27 +341,40 @@ sealed interface AssistantIntent {
 
 data class ModelDownloadStatus(
     val vadInstalled: Boolean = false,
+    val kwsInstalled: Boolean = false,
     val asrInstalled: Boolean = false,
-    val piperFemaleInstalled: Boolean = false,
-    val piperMaleInstalled: Boolean = false,
-    val installedPiperIds: Set<String> = emptySet(),
+    val supertonicInstalled: Boolean = false,
+    val kokoroInstalled: Boolean = false,
     val downloading: Boolean = false,
     val progress: Float = 0f,
     val detail: String? = null,
     val whisperDetail: String? = null,
-    val piperDetail: String? = null,
+    val ttsDownloading: Boolean = false,
+    val ttsProgress: Float = 0f,
+    val ttsDetail: String? = null,
+)
+
+data class AssistantSongChoice(
+    val title: String,
+    val artist: String,
+    val score: Float,
+    val reason: String,
+    val songId: String = "",
 )
 
 data class AssistantUiState(
     val betaEnabled: Boolean = false,
     val wakeWord: WakeWord = WakeWord.VIO,
     val handsFreeEnabled: Boolean = false,
+    val micMuted: Boolean = false,
     val keepListeningMinimized: Boolean = false,
     val continuousConversation: Boolean = true,
     val foregroundAllowed: Boolean = false,
+    val carConnected: Boolean = false,
+    val carMicSource: CarMicSource = CarMicSource.AUTO,
     val buttonStyle: AssistantButtonStyle = AssistantButtonStyle.EXPO_ORB,
     val animationPreset: AssistantAnimationPreset = AssistantAnimationPreset.EXPO_SIRI,
-    val speechEngine: AssistantSpeechEngine = AssistantSpeechEngine.SMART_AUTO,
+    val speechEngine: AssistantSpeechEngine = AssistantSpeechEngine.AUTOMATIC,
     val phase: AssistantPhase = AssistantPhase.IDLE,
     val overlayVisible: Boolean = false,
     val transcript: String = "",
@@ -248,10 +384,14 @@ data class AssistantUiState(
     val quotaRemaining: String? = null,
     val rateLimitRetrySeconds: Int = 0,
     val speakResponses: Boolean = true,
-    val ttsProvider: AssistantTtsProvider = AssistantTtsProvider.FREE_NEURAL,
+    val voicePreset: VioVoicePreset = VioVoicePreset.LUNA,
     val llmFallbackEnabled: Boolean = true,
     val vadModelReady: Boolean = false,
     val asrModelReady: Boolean = false,
+    val songChoices: List<AssistantSongChoice> = emptyList(),
+    val wakeAsleep: Boolean = false,
+    val needsOfflineModelDownload: Boolean = false,
+    val batterySaverPopupMessage: String? = null,
 ) {
     val activeGlowVisible: Boolean
         get() = overlayVisible || phase == AssistantPhase.LISTENING ||
@@ -262,11 +402,12 @@ data class AssistantUiState(
 
 object WakeWordMatcher {
     private val punctuationRegex = Regex("[^\\p{L}\\p{N}\\s]")
-    private val greetingPrefixes = setOf("hey", "hi", "high", "hello", "ok", "okay", "yo", "हे", "हाय", "हेलो", "ओके")
+    // Strictly "Hey" (never "Hi", never bare single-word wake names during hands-free listening).
+    private val greetingPrefixes = setOf("hey", "हे")
     private val calibrationStopWords = setOf(
         "play", "playing", "my", "liked", "song", "songs", "music", "what", "whats", "is",
         "right", "now", "skip", "to", "the", "next", "please", "bajao", "chalao", "sunao",
-        "hey", "hi", "high", "hello", "ok", "okay", "yo", "he", "and", "in", "on", "for",
+        "hey", "he", "and", "in", "on", "for",
     )
 
     private fun allAliases(wakeWord: WakeWord, extraAliases: Set<String>): List<String> {
@@ -274,11 +415,33 @@ object WakeWordMatcher {
         return if (learned.isEmpty()) wakeWord.phoneticAliases else (wakeWord.phoneticAliases + learned).distinct()
     }
 
-    /**
-     * Extracts how the user's speech engine actually transcribes `<WakeWord>` during
-     * onboarding calibration phrases (`"Hey Vira, play my liked songs"` etc.) so future
-     * wake recognition adapts to the user's accent & microphone characteristics.
-     */
+    private val commonChatterRejects = setOf(
+        "the", "a", "an", "that", "this", "there", "here", "what", "when", "where", "who", "why", "how",
+        "are", "you", "your", "i", "am", "is", "was", "were", "will", "would", "can", "could", "have", "has",
+        "yes", "yeah", "yea", "nah", "nope", "not", "just", "only", "very", "well", "good", "bad", "fine",
+        "vo", "woh", "wo", "kya", "hai", "hain", "tha", "thi", "the", "ho", "haan", "nahi", "na", "ka", "ke", "ki",
+        "se", "ko", "me", "mein", "par", "pe", "aur", "bhi", "toh", "to", "ab", "abhi", "kar", "karo", "raha",
+        "talking", "saying", "speaking", "hello", "sorry", "thanks", "thank", "please", "bro", "dude", "man", "hi",
+    )
+
+    fun isPlausibleLearnedAlias(token: String, wakeWord: WakeWord): Boolean {
+        val tok = token.trim().lowercase().replace(punctuationRegex, "")
+        if (tok.length !in 3..14) return false
+        if (tok in commonChatterRejects || tok in lyricConfusableWords || tok in calibrationStopWords || tok in greetingPrefixes) {
+            return false
+        }
+        val exact = wakeWord.displayName.lowercase()
+        if (tok == exact) return false
+        if (tok in wakeWord.phoneticAliases) return true
+        val tokSkel = phoneticSkeleton(tok)
+        val exactSkel = phoneticSkeleton(exact)
+        if (tokSkel == exactSkel) return true
+        val firstMatch = tok.first() == exact.first() ||
+            (exact.startsWith("v") && (tok.startsWith("b") || tok.startsWith("f") || tok.startsWith("w"))) ||
+            (exact.startsWith("k") && tok.startsWith("c"))
+        return firstMatch && editDistanceOneOrZero(tok, exact, minLen = 3)
+    }
+
     fun extractLearnedAliases(heardTranscript: String, wakeWord: WakeWord): Set<String> {
         val clean = heardTranscript.lowercase().replace(punctuationRegex, " ").replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) return emptySet()
@@ -290,19 +453,18 @@ object WakeWordMatcher {
         val out = LinkedHashSet<String>()
         for (i in 0 until searchEnd) {
             val tok = tokens[i]
-            if (tok in greetingPrefixes || tok in calibrationStopWords) continue
-            if (tok.length in 2..14 && tok != wakeWord.displayName.lowercase()) {
+            if (isPlausibleLearnedAlias(tok, wakeWord)) {
                 out += tok
             }
         }
         return out
     }
 
-    private fun editDistanceOneOrZero(a: String, b: String): Boolean {
+    private fun editDistanceOneOrZero(a: String, b: String, minLen: Int = 4): Boolean {
         if (a == b) return true
         val la = a.length
         val lb = b.length
-        if (kotlin.math.abs(la - lb) > 1 || minOf(la, lb) < 3) return false
+        if (kotlin.math.abs(la - lb) > 1 || minOf(la, lb) < minLen) return false
         var i = 0
         var j = 0
         var edits = 0
@@ -322,6 +484,7 @@ object WakeWordMatcher {
         return edits + (la - i) + (lb - j) <= 1
     }
 
+    /** Requires strictly two-word `"Hey <WakeName>"` (never single-word wake calls or `"Hi"`). */
     fun matchesWakePhrase(
         transcript: String,
         wakeWord: WakeWord,
@@ -329,15 +492,16 @@ object WakeWordMatcher {
     ): Boolean {
         val clean = transcript.lowercase().replace(punctuationRegex, " ").replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) return false
-        val tokens = clean.split(" ")
+        val tokens = clean.split(" ").filter { it.isNotBlank() }
         val aliases = allAliases(wakeWord, extraAliases)
-        if (tokens.firstOrNull()?.let { t -> t in aliases || editDistanceOneOrZero(t, wakeWord.displayName.lowercase()) } == true) return true
+        val exact = wakeWord.displayName.lowercase()
         for (i in 0 until (tokens.size - 1)) {
-            if (tokens[i] in greetingPrefixes && (tokens[i + 1] in aliases || editDistanceOneOrZero(tokens[i + 1], wakeWord.displayName.lowercase()))) {
+            if (tokens[i] in greetingPrefixes && (tokens[i + 1] in aliases || editDistanceOneOrZero(tokens[i + 1], exact, minLen = 3))) {
                 return true
             }
         }
-        return false
+        val fused = setOf("hey$exact", "he$exact") + aliases.map { "hey$it" }
+        return tokens.any { it in fused }
     }
 
     private fun phoneticSkeleton(word: String): String {
@@ -368,11 +532,7 @@ object WakeWordMatcher {
     )
 
     /**
-     * Strict Stage-1 hands-free matcher guarding against song-lyric and conversational false triggers:
-     * - Never matches fuzzy 3-letter words buried in long speech/lyrics (`tokens.size > 4`).
-     * - During active music playback (`strictMusicMode = true`), excludes common English/Spanish lyric words
-     *   (`"view"`, `"via"`, `"bio"`, `"leo"`, `"sky"`, `"veo"` alone) so song vocals don't false-trigger,
-     *   while still scanning the entire sliding window for genuine `"Hey <Name>"` / `"<Name>"` calls.
+     * Strict two-word `"Hey [WakeName]"` hands-free matcher guarding against song vocals & casual speech.
      */
     fun matchesStrictStage1Wake(
         transcript: String,
@@ -384,66 +544,50 @@ object WakeWordMatcher {
         if (clean.isEmpty()) return false
         val tokens = clean.split(" ").filter { it.isNotBlank() }
         if (tokens.isEmpty()) return false
+        if (tokens.size > 6) return false
+        if (!strictMusicMode && tokens.size > 5) return false
         val exactName = wakeWord.displayName.lowercase()
         val learnedAliases = extraAliases.ifEmpty { AssistantSettingsStore.learnedAliasesFor(wakeWord) }
         val aliases = allAliases(wakeWord, extraAliases)
         val exactSkel = phoneticSkeleton(exactName)
 
         val strictGreetedExtras: Set<String> = when (wakeWord) {
-            WakeWord.VIO -> setOf("vo", "vyo", "veo", "veeo", "viyo", "veeoh", "biyo", "fiyo")
+            WakeWord.VIO -> setOf("vyo", "veo", "veeo", "viyo", "veeoh")
             WakeWord.VIRA -> setOf("vera", "veera", "viera", "viraa")
             WakeWord.LUNA -> setOf("loona", "lunas", "luna's")
             WakeWord.NOVA -> setOf("novah", "nova's")
             WakeWord.LUCA -> setOf("luka", "lucas", "luka's", "luca's")
-            WakeWord.RIO -> setOf("reo", "rio's")
+            WakeWord.RIO -> setOf("reo", "riyo", "rio's")
             WakeWord.KAI -> setOf("kye", "cai", "kai's")
             WakeWord.NICO -> setOf("niko", "nikko", "nicko", "neeko", "nico's")
         }
-        val looseGreetedExtras: Set<String> = when (wakeWord) {
-            WakeWord.VIO -> setOf("view", "via", "bio", "leo", "theo", "mio", "gio")
-            WakeWord.VIRA -> setOf("era", "hira", "mira")
-            WakeWord.LUNA -> setOf("una")
-            WakeWord.NOVA -> setOf("noah", "nora")
-            WakeWord.LUCA -> emptySet()
-            WakeWord.RIO -> setOf("leo", "trio")
-            WakeWord.KAI -> setOf("ky", "sky", "guy")
-            WakeWord.NICO -> emptySet()
-        }
 
         fun matchesExactOrAlias(tok: String): Boolean {
-            if (tok == exactName || tok in learnedAliases) return true
+            if (tok in commonChatterRejects) return false
+            if (tok == exactName || (tok in learnedAliases && isPlausibleLearnedAlias(tok, wakeWord))) return true
             if (strictMusicMode && tok in lyricConfusableWords) return false
             return tok in aliases
         }
 
         fun matchesGreetedToken(tok: String): Boolean {
-            if (tok == exactName || tok in learnedAliases || tok in strictGreetedExtras) return true
-            if (strictMusicMode && tok in lyricConfusableWords) return false
+            if (tok in commonChatterRejects) return false
+            if (tok == exactName || (tok in learnedAliases && isPlausibleLearnedAlias(tok, wakeWord)) || tok in strictGreetedExtras) return true
+            if (strictMusicMode || tokens.size >= 4) return false
             if (tok in aliases) return true
-            if (!strictMusicMode && tok in looseGreetedExtras) return true
-            if (!strictMusicMode && editDistanceOneOrZero(tok, exactName)) return true
-            return tok.length >= 3 && phoneticSkeleton(tok) == exactSkel && (!strictMusicMode || tok !in lyricConfusableWords)
+            if (tok !in lyricConfusableWords && editDistanceOneOrZero(tok, exactName)) return true
+            return tok.length >= 3 && tok !in lyricConfusableWords && phoneticSkeleton(tok) == exactSkel
         }
 
-        // Direct standalone call without greeting ("Vio", "Vio?", "Vio pause", "Vio next song"):
-        if (tokens.size <= 3 && matchesExactOrAlias(tokens[0])) {
-            return true
-        }
-        if (strictMusicMode && tokens.size <= 4 && tokens.any { it == exactName || (it in learnedAliases && it !in lyricConfusableWords) }) {
-            return true
-        }
-        if (tokens.size in 2..3 && matchesExactOrAlias(tokens[0] + tokens[1])) {
-            return true
-        }
-
-        // Greeted call ("Hey Vio ...", or "[song word] hey vio" inside sliding music chunks):
-        val scanLimit = if (strictMusicMode) (tokens.size - 1) else minOf(tokens.size - 1, 2)
+        val fusedGreetedSet: Set<String> = (greetingPrefixes + "he").flatMap { p ->
+            (aliases + exactName).map { a -> "$p$a" }
+        }.toSet()
+        val scanLimit = if (strictMusicMode) (tokens.size - 1) else minOf(tokens.size - 1, 3)
         for (i in 0 until scanLimit) {
             if (tokens[i] in greetingPrefixes && matchesGreetedToken(tokens[i + 1])) {
                 return true
             }
             val joinedPrefixName = tokens[i] + tokens[i + 1]
-            if (tokens[i] in greetingPrefixes && matchesExactOrAlias(joinedPrefixName)) {
+            if (tokens[i] in greetingPrefixes && (joinedPrefixName in strictGreetedExtras || matchesExactOrAlias(joinedPrefixName))) {
                 return true
             }
             if (i + 2 < tokens.size && tokens[i] in greetingPrefixes) {
@@ -453,7 +597,11 @@ object WakeWordMatcher {
                 }
             }
         }
-        if (tokens.size <= 2 && matchesExactOrAlias(tokens.joinToString(""))) {
+        val checkLimit = if (strictMusicMode) tokens.size else minOf(tokens.size, 3)
+        for (i in 0 until checkLimit) {
+            if (tokens[i] in fusedGreetedSet) return true
+        }
+        if (tokens.size == 2 && (tokens[0] + tokens[1]) in fusedGreetedSet) {
             return true
         }
         return false
@@ -468,7 +616,7 @@ object WakeWordMatcher {
         if (text.isEmpty()) return ""
         val aliasesPattern = allAliases(wakeWord, extraAliases).joinToString("|") { Regex.escape(it) }
         val leadingFull = Regex(
-            "^\\s*(?:(?:hey|hi|high|hello|ok|okay|yo|हे|हाय|हेलो|ओके)[,\\s]+)?(?:$aliasesPattern)[,:.!?।\\s]*",
+            "^\\s*(?:(?:hey|he|हे)[,\\s]+)?(?:$aliasesPattern)[,:.!?।\\s]*",
             RegexOption.IGNORE_CASE,
         )
         return leadingFull.replaceFirst(text, "").trim()

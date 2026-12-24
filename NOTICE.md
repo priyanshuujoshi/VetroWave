@@ -10,6 +10,8 @@ VetroWave Mobile is licensed under the **GNU General Public License v3.0 (GPL-3.
   - **[`lrc.red`](https://lrc.red)** — ISRC-indexed Apple Music syllable-synced TTML lyrics.
   - **LyricsPlus**, **LRCLIB**, **KuGou**, and **YouTube Music** — Multi-provider community synced lyrics & fallback catalogues.
 - **Liquid Glass Chrome:** Floating bottom bar & backdrop lens shaders reference **Echo-Music** (`EchoMusicApp/Echo-Music`, GPL-3.0) and open-source Compose backdrop libraries credited in `LICENSE` / Gradle dependencies.
+- **WebRTC AEC3 (`Enaium/webrtc-aec3`, BSD-3-Clause):** Copyright (c) 2011, The WebRTC project authors (<https://github.com/Enaium/webrtc-aec3>). Provides software Acoustic Echo Cancellation 3 (`libvio_aec3_jni.so`) using speaker playback reference frames.
+- **sherpa-onnx (Apache-2.0) & Silero VAD (MIT) & whisper.cpp (MIT) & eSpeak-NG (GPL-3.0):** Open-source speech, keyword spotting, and optional offline `OfflineTts` runtime (`Kokoro-82M` Apache-2.0 or optional user-downloaded `Supertone/supertonic-3` int8 ONNX weights under OpenRAIL-M — never bundled inside the APK) integrated cleanly.
 
 ## Disclaimer & Non-Affiliation
 VetroWave Mobile is an independent open-source project and has **no connection, affiliation, endorsement, or sponsorship** with **Google LLC** (**YouTube / YouTube Music / Google Drive**), **Apple Inc.** (**Apple Music**), **Spotify AB**, **Dolby Laboratories**, **Last.fm**, **Discord Inc.**, **Genius**, or any other technology companies or services referenced or supported by this application. All trademarks, logos, and media belong to their respective owners.

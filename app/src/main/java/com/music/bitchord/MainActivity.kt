@@ -480,6 +480,7 @@ class MainActivity : AppCompatActivity() {
         JamInviteLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
+        VioCarDriveDeepLink.consume(intent)
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val vetroPreset by AppSettings.vetroThemePreset.collectAsStateWithLifecycle()
@@ -634,6 +635,17 @@ class MainActivity : AppCompatActivity() {
         PlayerDeepLink.consume(intent)
         JamInviteLink.consume(intent)
         MusicLink.consume(intent)
+        VioCarDriveDeepLink.consume(intent)
+    }
+}
+
+private object VioCarDriveDeepLink {
+    val pending = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun consume(intent: Intent?) {
+        if (intent?.getBooleanExtra(com.music.bitchord.voice.assistant.VioBackgroundService.EXTRA_ENABLE_VIO_DRIVE, false) == true) {
+            pending.value = true
+            intent.removeExtra(com.music.bitchord.voice.assistant.VioBackgroundService.EXTRA_ENABLE_VIO_DRIVE)
+        }
     }
 }
 
@@ -1609,6 +1621,7 @@ private fun BitChordApp(
             // that never got this far, where nothing else would release it.
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
             MusicVideoEngine.clearVerdict(target.videoId)
+            MusicVideoEngine.prefetch(target.videoId)
             c.swapToVersion(target)
         } finally {
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
@@ -1681,6 +1694,7 @@ private fun BitChordApp(
             // the finally only exists for the paths that never send.
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
             MusicVideoEngine.clearVerdict(target.videoId)
+            MusicVideoEngine.prefetch(target.videoId)
             c.swapToVersion(target)
         } finally {
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
@@ -2411,9 +2425,16 @@ private fun BitChordApp(
         accountName = account?.name,
         onPlayFrom = { songs, idx, src -> playFrom(songs, idx, src) },
         onToggleLike = toggleLikeOf,
-        onOpenLyrics = {
-            AppSettings.setLastPlayerScreen(LastPlayerScreen.LYRICS)
-            showNowPlaying = true
+        queueSongs = player.queue,
+        onVioAction = { cmd, s ->
+            when (cmd) {
+                "lyrics" -> { AppSettings.setLastPlayerScreen(LastPlayerScreen.LYRICS); showNowPlaying = true }
+                "queue" -> s?.let(addToQueue)
+                "next" -> s?.let(playNext)
+                "radio" -> s?.let(startRadio)
+                "video_on" -> s?.let { scope.launch { switchToVideo(it, pauseWhileResolving = false) } }
+                "video_off" -> s?.let { scope.launch { switchToMusicOnly(it, pauseWhileResolving = false) } }
+            }
         },
     )
     val vioState by vioController.state.collectAsStateWithLifecycle()
@@ -4683,12 +4704,13 @@ private fun BitChordApp(
 
                 // Bottom-center Vio (Beta) overlay hovering right above the nav bar / mini player
                 val barDp = with(LocalDensity.current) { floatingBarsHeight.intValue.toDp() }
-                VioBottomOverlay(
+                VioAssistantBottomOverlay(
+                    vioController = vioController,
                     state = vioState,
                     reduceMotion = reducePlayerMotion,
                     hazeState = hazeState,
                     reduceBlur = reduceDynamicBlur,
-                    onDismiss = { vioController.cancelActiveCapture() },
+                    inPlayerSheet = false,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = barDp + 8.dp),
@@ -5161,6 +5183,30 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onOpenAssistant = if (fromPlayer && vioState.betaEnabled) {
+                    {
+                        songActions = null
+                        if (vioState.micMuted) {
+                            Toast.makeText(context, "Mic is muted — tap Unmute mic in the menu", Toast.LENGTH_SHORT).show()
+                        } else {
+                            vioController.onTapTrigger {
+                                vioMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                assistantLabel = vioState.wakeWord.displayName,
+                micMuted = vioState.micMuted,
+                onToggleMicMute = if (fromPlayer && vioState.betaEnabled) {
+                    {
+                        val nowMuted = vioController.toggleMicMute()
+                        Toast.makeText(context, if (nowMuted) "Mic muted" else "Mic unmuted", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    null
+                },
             )
         }
         // ---- Now Playing ----
@@ -5353,12 +5399,13 @@ private fun BitChordApp(
                     // Render Vio listening overlay directly inside the NowPlaying ModalBottomSheet window
                     // so calling Vio during full-screen music/video preview is always visible on top.
                     if (vioState.betaEnabled) {
-                        VioBottomOverlay(
+                        VioAssistantBottomOverlay(
+                            vioController = vioController,
                             state = vioState,
                             reduceMotion = reducePlayerMotion,
                             hazeState = playerMenuHaze,
                             reduceBlur = reduceDynamicBlur,
-                            onDismiss = { vioController.cancelActiveCapture() },
+                            inPlayerSheet = true,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
@@ -6481,7 +6528,8 @@ private fun rememberVioAssistantHost(
     accountName: String? = null,
     onPlayFrom: (List<Song>, Int, QueueSource) -> Unit,
     onToggleLike: (Song) -> Unit,
-    onOpenLyrics: () -> Unit,
+    queueSongs: List<Song> = emptyList(),
+    onVioAction: (cmd: String, song: Song?) -> Unit = { _, _ -> },
 ): Pair<VioController, androidx.activity.compose.ManagedActivityResultLauncher<String, Boolean>> {
     val context = LocalContext.current
     val latestController by rememberUpdatedState(controller)
@@ -6491,7 +6539,9 @@ private fun rememberVioAssistantHost(
     val latestAccountName by rememberUpdatedState(accountName)
     val latestPlayFrom by rememberUpdatedState(onPlayFrom)
     val latestToggleLike by rememberUpdatedState(onToggleLike)
-    val latestOpenLyrics by rememberUpdatedState(onOpenLyrics)
+    val latestQueueSongs by rememberUpdatedState(queueSongs)
+    val latestVioAction by rememberUpdatedState(onVioAction)
+    val mainIsPlaying = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val vioController = remember(context.applicationContext) {
         AssistantSettingsStore.init(context.applicationContext)
         val bridge = AndroidAssistantBridge(
@@ -6501,9 +6551,14 @@ private fun rememberVioAssistantHost(
             signedInProvider = { latestSignedIn },
             playSongsFrom = { songs, idx, src -> latestPlayFrom(songs, idx, src) },
             toggleLikeSong = { s -> latestToggleLike(s) },
-            openLyricsSheet = { latestOpenLyrics() },
+            openLyricsSheet = { latestVioAction("lyrics", null) },
             accountNameProvider = { latestAccountName },
-            isPlayingProvider = { latestIsPlaying },
+            isPlayingProvider = { mainIsPlaying.get() },
+            addToQueueSong = { s -> latestVioAction("queue", s) },
+            playNextSong = { s -> latestVioAction("next", s) },
+            onStartRadioForSong = { s -> latestVioAction("radio", s) },
+            onToggleVideoVersion = { s, wantVideo -> latestVioAction(if (wantVideo) "video_on" else "video_off", s) },
+            extraLibrarySongsProvider = { latestQueueSongs },
         )
         VioController(
             context = context.applicationContext,
@@ -6520,8 +6575,50 @@ private fun rememberVioAssistantHost(
             Toast.makeText(context, "Microphone permission is required for Vio (Beta)", Toast.LENGTH_SHORT).show()
         }
     }
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            vioController.onLocationPermissionGranted()
+        }
+    }
+    LaunchedEffect(vioController, locationLauncher) {
+        vioController.setLocationRequester {
+            locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
     LaunchedEffect(appForeground, vioController) {
         vioController.setForeground(appForeground)
+    }
+    val pendingCarEnable by VioCarDriveDeepLink.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingCarEnable, vioController) {
+        if (!pendingCarEnable) return@LaunchedEffect
+        VioCarDriveDeepLink.pending.value = false
+        com.music.bitchord.voice.assistant.VioBackgroundService.dismissCarEnableNotification(context)
+        AssistantSettingsStore.setBetaEnabled(true)
+        AssistantSettingsStore.setHandsFreeEnabled(true)
+        AssistantSettingsStore.setMicMuted(false)
+        val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
+            com.music.bitchord.voice.assistant.VioBackgroundService.start(context, forCarDrive = true)
+            vioController.syncFromSettings()
+            Toast.makeText(context, "Vio enabled for this drive", Toast.LENGTH_SHORT).show()
+        } else {
+            AssistantSettingsStore.setPendingHandsFreeOnPermission(true)
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    LaunchedEffect(latestIsPlaying, controller?.isPlaying, controller?.playbackState, latestSong?.videoId, latestSong?.title, vioController) {
+        val mainCtrlPlaying = controller != null && (
+            controller.isPlaying ||
+                (controller.playWhenReady && controller.playbackState == androidx.media3.common.Player.STATE_BUFFERING)
+            )
+        val activeNow = latestIsPlaying || mainCtrlPlaying
+        mainIsPlaying.set(activeNow)
+        vioController.onPlaybackActivityChanged(activeNow, latestSong?.videoId ?: latestSong?.title)
     }
     DisposableEffect(vioController) {
         onDispose {
@@ -6530,6 +6627,34 @@ private fun rememberVioAssistantHost(
         }
     }
     return vioController to micLauncher
+}
+
+private fun vioIsMusicPlaying(mainThreadPlaying: Boolean): Boolean =
+    mainThreadPlaying ||
+        com.music.bitchord.voice.assistant.VioPlaybackRefBuffer.isRenderingAudio()
+
+@Composable
+private fun VioAssistantBottomOverlay(
+    vioController: VioController,
+    state: com.music.bitchord.voice.assistant.AssistantUiState,
+    reduceMotion: Boolean,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    reduceBlur: Boolean,
+    inPlayerSheet: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    VioBottomOverlay(
+        state = state,
+        reduceMotion = reduceMotion,
+        hazeState = hazeState,
+        reduceBlur = reduceBlur,
+        inPlayerSheet = inPlayerSheet,
+        onSelectSongChoice = { vioController.selectDisambiguatedSong(it) },
+        onDownloadOfflineModel = { vioController.downloadOfflineWhisperNow() },
+        onDismissBatterySaverPopup = { vioController.dismissBatterySaverPopup() },
+        onDismiss = { vioController.cancelActiveCapture() },
+        modifier = modifier,
+    )
 }
 
 @Composable

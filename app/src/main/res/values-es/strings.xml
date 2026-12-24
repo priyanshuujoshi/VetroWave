@@ -1616,7 +1616,7 @@
     <string name="wifi_transfer_show_files">Mostrar archivos recibidos</string>
     <string name="wifi_transfer_show_files_hint">Guardado en Music/VetroWave</string>
     <string name="whats_new_in_version">Novedades de esta versión</string>
-    <string name="whats_new_in_version_subtitle">Registro de cambios v%1$s</string>
+    <string name="whats_new_in_version_subtitle">Ver notas de lanzamiento de v%1$s</string>
     <string name="whats_new_v203_body">• Barra de navegación Liquid Glass y estilos Esmerilado/Transparente/Sólido\n• Temas neutros/coloreados, carátula 4:3, transferencia Wi-Fi bidireccional y Connect</string>
 
     <string name="detail_page_gradient">Degradado de fondo en álbumes y listas</string>
@@ -1661,7 +1661,9 @@
     <string name="spotify_import_language_hint">ej. Español, Hindi, Coreano…</string>
     <string name="pause_on_bluetooth_disconnect">Pausar al desconectar Bluetooth</string>
     <string name="pause_on_bluetooth_disconnect_subtitle">Pausa la reproducción en lugar de sonar por el altavoz al desconectar auriculares</string>
-    <string name="whats_new_v207_body">• Asistente de voz Vio (Beta): activación manos libres, Whisper multilingüe local/nube y voces naturales\n• Degradado de álbum y listas: interruptor para activar o desactivar el tinte por carátula\n• Lanzado junto a VetroWave Desktop con experiencia sincronizada</string>
+    <string name="whats_new_v207_body">• Asistente de voz Vio (Beta): Activación \"Hey/Hi + Nombre\" sin falsos disparos, calibración de 5 frases, interrupción al hablar, espera de 10s, voces Natural Cloud / 187+ Piper / OpenAI / Gemini y respuestas multilingües
+• Idioma y escucha sincronizados: Cambiar el idioma traduce toda la app, el historial de cambios y ajusta el reconocimiento de voz
+• Video musical y temas: Reproducción de videos reparada, filas limpias en temas de color y reportes por correo</string>
     <string name="whats_new_v206_body">• Separación Karaoke mejorada y arranque &lt;5s con Kim_Vocal_2\n• Protección de altavoz al desconectar Bluetooth y búsqueda de favoritos por voz\n• Progreso en vivo por transferencia Wi-Fi y mejoras de estabilidad</string>
     <string name="whats_new_v205_body">• Karaoke instantáneo en tiempo real (&lt;5s) con aceleración XNNPACK\n• Calidad de estudio de 4 pistas SCNet opcional y recuperación instantánea al buscar\n• Caché persistente de pistas separadas</string>
     <string name="whats_new_v204_body">• Solución al bloqueo en 79%% del Karaoke y fuga de memoria\n• Soporte optimizado para Snapdragon 6–8 GB y animación fluida Liquid Glass</string>

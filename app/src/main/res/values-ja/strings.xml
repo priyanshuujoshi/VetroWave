@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">VetroWave</string>
   <string name="playback_channel_name">再生中</string>
@@ -1580,10 +1580,12 @@
     <string name="wifi_transfer_staged_count">%1$d files ready to share</string>
     <string name="wifi_transfer_show_files">Show received files</string>
     <string name="wifi_transfer_show_files_hint">Saved in Music/VetroWave</string>
-    <string name="whats_new_in_version">What’s new in this version</string>
-    <string name="whats_new_in_version_subtitle">v%1$s changelog and highlights</string>
+    <string name="whats_new_in_version">このバージョンの新機能</string>
+    <string name="whats_new_in_version_subtitle">v%1$s のリリースノートを見る</string>
     <string name="whats_new_v203_body">• Lifted lens-refracting Liquid Glass nav bar &amp; Frosted/Clear/Solid styles\n• Expanded Appearance with Classic/Liquid toggle, Neutral &amp; Colored themes, and 4:3 cover art\n• Heart like icons across player, queue, and notifications\n• Offline 2-way Wi-Fi transfer: app-to-app LAN discovery &amp; QR browser share with File Manager shortcut\n• Cross-device VetroWave Connect handoff, ReplayGain normalization, Smart Playlists, custom EQ presets &amp; local tag/lyrics cleanup\n• Improved Karaoke timing &amp; multi-thread inference for mid/upper-mid chipsets</string>
 
     <string name="detail_page_gradient">Album &amp; playlist background gradient</string>
     <string name="detail_page_gradient_subtitle">Tints album and playlist pages with colors sampled from cover art</string>
+    <string name="whats_new_v207_body">• Vio (ベータ) 音声アシスタント: 「Hey/Hi + 名前」での誤起動防止、5フレーズ音声調整、発話中の割り込み、10秒待機、Natural Cloud / 187+ Piper / OpenAI / Gemini 音声、多言語応答に対応\n• 言語と音声認識の同期: アプリ言語の変更でUI・更新履歴・音声認識言語が自動連動\n• 動画モードとカラーテーマ改善: ミュージックビデオ再生修正、カラーテーマの背景修正、メールフィードバック追加</string>
+    <string name="vio_beta">Vio (Beta)</string>
 </resources>

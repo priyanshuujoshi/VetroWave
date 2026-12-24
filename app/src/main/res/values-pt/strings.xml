@@ -1619,7 +1619,7 @@
     <string name="wifi_transfer_show_files">Show received files</string>
     <string name="wifi_transfer_show_files_hint">Saved in Music/VetroWave</string>
     <string name="whats_new_in_version">Novidades desta versão</string>
-    <string name="whats_new_in_version_subtitle">Registro de mudanças v%1$s</string>
+    <string name="whats_new_in_version_subtitle">Ver notas da versão v%1$s</string>
     <string name="whats_new_v203_body">• Barra Liquid Glass, transferência Wi-Fi bidirecional e VetroWave Connect</string>
 
     <string name="detail_page_gradient">Degradê de fundo em álbuns e playlists</string>
@@ -1664,7 +1664,9 @@
     <string name="spotify_import_language_hint">e.g. Punjabi, Marathi, Korean…</string>
     <string name="pause_on_bluetooth_disconnect">Pausar ao desconectar Bluetooth</string>
     <string name="pause_on_bluetooth_disconnect_subtitle">Pausa a música ao desconectar fones Bluetooth ou com fio</string>
-    <string name="whats_new_v207_body">• Assistente de voz Vio (Beta): ativação viva-voz, Whisper multilíngue e vozes naturais\n• Degradê em álbuns/playlists configurável e alinhamento completo com o VetroWave Desktop</string>
+    <string name="whats_new_v207_body">• Assistente de voz Vio (Beta): Ativação viva-voz \"Hey/Hi + Nome\" sem falsos disparos, calibração em 5 frases, interrupção ao falar, espera de 10s, vozes Natural Cloud / 187+ Piper / OpenAI / Gemini e respostas multilíngues
+• Idioma e escuta sincronizados: Trocar o idioma traduz o app, o changelog e ajusta o idioma de escuta
+• Modo vídeo e temas: Carregamento de videoclipes corrigido, cartões limpos nos temas coloridos e envio de feedback</string>
     <string name="whats_new_v206_body">• Separação Karaoke melhorada (&lt;5s) e proteção contra desconexão Bluetooth</string>
     <string name="whats_new_v205_body">• Karaokê em tempo real instantâneo (&lt;5s) com cache local de pistas</string>
     <string name="whats_new_v204_body">• Correção do travamento aos 79%% no Karaokê e melhorias no Liquid Glass</string>

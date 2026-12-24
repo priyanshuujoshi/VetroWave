@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.loopmix.LoopMixPort
+import com.music.bitchord.voice.assistant.VioPlaybackRefBuffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -412,6 +413,14 @@ class PrecisionAudioSink(
             dspChain.karaoke.blockTrackUs =
                 if (loopBlockUs == C.TIME_UNSET) C.TIME_UNSET else loopBlockUs - loop.streamOffsetUs
             dspChain.process(audioBlock)
+            if (isAudible() && configuredSampleRate > 0) {
+                VioPlaybackRefBuffer.onAudioBlock(
+                    samples = audioBlock.samples,
+                    channelCount = audioBlock.channelCount,
+                    frameCount = audioBlock.frameCount,
+                    sampleRate = configuredSampleRate,
+                )
+            }
 
             // Encode processed samples to target PCM output buffer (Float32 or PCM16)
             outputByteBuffer.clear()
@@ -699,6 +708,7 @@ class PrecisionAudioSink(
         activeFormat = null
         configuredSampleRate = 0
         if (isAudible()) {
+            VioPlaybackRefBuffer.resetPlaybackMarker()
             AudioOutputStatus.publishOutputExactness(exact = false, detail = null)
             AudioOutputStatus.publishDsp(
                 decoderOutputEncoding = null,

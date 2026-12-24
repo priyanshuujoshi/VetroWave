@@ -2281,7 +2281,7 @@ object AudioCache {
         if (cachedPrefixBytes(uri) >= total) return
         if (!karaokeCachingKeys.add(key)) return
         scope.launch(TrackLog.about(mediaIdIn(uri) ?: "karaoke")) {
-            delay(1_800L)
+            delay(2_500L)
             try {
                 var pos = 0L
                 while (pos < total) {
@@ -2292,10 +2292,11 @@ object AudioCache {
                             fetch(key, uri, pos, len, pinKey = true)
                             if (cache.getCachedBytes(key, pos, len) >= len) break
                             attempt++
-                            delay(200L)
+                            delay(220L)
                         }
                     }
                     pos += len
+                    delay(80L)
                 }
             } finally {
                 karaokeCachingKeys.remove(key)
