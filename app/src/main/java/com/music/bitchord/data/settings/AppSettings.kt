@@ -726,8 +726,10 @@ object AppSettings {
      * Apple Music has no title logo. Blank URL means unconfigured and the
      * lookup is skipped entirely — there is no hosted default.
      */
-    val signatureApiEnabled = MutableStateFlow(false)
-    val signatureApiUrl = MutableStateFlow("")
+    const val DEFAULT_SIGNATURE_API_URL = "https://artistsignature.velixir.run"
+
+    val signatureApiEnabled = MutableStateFlow(true)
+    val signatureApiUrl = MutableStateFlow(DEFAULT_SIGNATURE_API_URL)
 
     /**
      * Blows the player's cover art out to a full-bleed banner running off the
@@ -1375,8 +1377,11 @@ object AppSettings {
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         prioritizeSpotifyCanvas.value = prefs.getBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, false)
         updateEffectiveSpotifyCanvasSettings()
-        signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
-        signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
+        signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, true)
+        signatureApiUrl.value = resolveSignatureApiUrl(
+            hasStoredUrl = prefs.contains(KEY_SIGNATURE_API_URL),
+            storedUrl = prefs.getString(KEY_SIGNATURE_API_URL, null),
+        )
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         portraitCoverArt.value = prefs.getBoolean(KEY_PORTRAIT_COVER_ART, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
@@ -2870,6 +2875,9 @@ object AppSettings {
 
     private fun normalizePerformanceRefreshRate(value: Int): Int =
         value.takeIf { it in 50..240 } ?: DEFAULT_PERFORMANCE_REFRESH_RATE
+
+    internal fun resolveSignatureApiUrl(hasStoredUrl: Boolean, storedUrl: String?): String =
+        normalizeSignatureApiUrl(if (hasStoredUrl) storedUrl.orEmpty() else DEFAULT_SIGNATURE_API_URL)
 
     fun normalizeSignatureApiUrl(raw: String): String =
         raw.trim().trimEnd('/').take(500)

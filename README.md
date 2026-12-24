@@ -138,6 +138,8 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
   - Records uncaught Kotlin/JVM exceptions and Android 11+ system/native crash & ANR exit traces on disk with Copy, Share, and Clear actions.
 - **Standalone Feedback Section (`Settings → Feedback`):**
   - Separated Feedback from Vio (Beta) into its own dedicated Settings category and automatically attaches **both** logs (`vio_debug_log.txt` + `vetrowave_crash_logs.txt`) to feedback emails.
+- **Artist Signatures Pre-Configured (`Settings → Appearance → Artist signatures`):**
+  - Enabled **Artist signatures** by default and pre-populated `https://artistsignature.velixir.run/` as the default Signature API URL.
 - **Complete VetroWave Branding:**
   - Updated remaining legacy icons (`wearos` launcher icon & repository `Banner.png`) to VetroWave artwork.
 
