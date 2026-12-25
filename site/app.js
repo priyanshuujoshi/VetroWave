@@ -8,7 +8,6 @@ function applyTheme(t) {
   if (themeIcon) themeIcon.textContent = t === "light" ? "☀" : "☾";
   try { localStorage.setItem("vw-site-theme", t); } catch {}
 }
-
 try {
   const saved = localStorage.getItem("vw-site-theme");
   if (saved === "light" || saved === "dark") applyTheme(saved);
@@ -17,6 +16,20 @@ try {
 toggleBtn?.addEventListener("click", () => {
   applyTheme(root.getAttribute("data-theme") === "light" ? "dark" : "light");
 });
+
+// Scroll reveal animations
+const observer = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("in");
+        observer.unobserve(entry.target);
+      }
+    }
+  },
+  { threshold: 0.12 }
+);
+document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
 
 // Live Listening Now stats
 async function refreshPresence() {
@@ -37,20 +50,30 @@ async function refreshPresence() {
 refreshPresence();
 setInterval(refreshPresence, 30000);
 
-// Interactive screenshot galleries
+// Smooth crossfade screenshot galleries
 function wireGallery(tabsId, imgId) {
   const wrap = document.getElementById(tabsId);
   const img = document.getElementById(imgId);
   if (!wrap || !img) return;
   wrap.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
-      wrap.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
       const src = btn.getAttribute("data-img");
       const cap = btn.getAttribute("data-caption") || "";
-      if (src) img.setAttribute("src", src);
-      img.setAttribute("data-lightbox", cap);
-      img.setAttribute("alt", cap);
+      if (!src || img.getAttribute("src") === src) return;
+      wrap.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      img.classList.add("swapping");
+      const preload = new Image();
+      preload.onload = () => {
+        img.setAttribute("src", src);
+        img.setAttribute("data-lightbox", cap);
+        img.setAttribute("alt", cap);
+        requestAnimationFrame(() => img.classList.remove("swapping"));
+      };
+      preload.onerror = () => {
+        img.classList.remove("swapping");
+      };
+      preload.src = src;
     });
   });
 }
@@ -74,9 +97,5 @@ document.addEventListener("click", (e) => {
   lightbox.hidden = false;
 });
 lbClose?.addEventListener("click", () => { lightbox.hidden = true; });
-lightbox?.addEventListener("click", (e) => {
-  if (e.target === lightbox) lightbox.hidden = true;
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !lightbox.hidden) lightbox.hidden = true;
-});
+lightbox?.addEventListener("click", (e) => { if (e.target === lightbox) lightbox.hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lightbox.hidden) lightbox.hidden = true; });

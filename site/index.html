@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>VetroWave — Liquid Glass Music Player for Android & Windows</title>
-  <meta name="description" content="VetroWave is an open-source YouTube Music, Spotify Sync & Hi-Res local audio player crafted in Clear Liquid Glass for Android and Windows, with the built-in Vio voice assistant." />
+  <title>VetroWave — Clear Liquid Glass Music Player</title>
+  <meta name="description" content="VetroWave is an open-source YouTube Music, Spotify Sync & Hi-Res local audio player crafted in Clear Liquid Glass for Android and Windows, featuring the built-in Vio voice assistant." />
   <link rel="icon" type="image/png" href="assets/logo-desktop.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,14 +12,15 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Ambient Aurora Backdrop -->
+  <!-- Animated Ambient Aurora + Subtle Grain -->
   <div class="aurora" aria-hidden="true">
     <span class="orb orb-1"></span>
     <span class="orb orb-2"></span>
     <span class="orb orb-3"></span>
+    <span class="grain"></span>
   </div>
 
-  <!-- Floating Glass Nav -->
+  <!-- Floating Glass Navbar -->
   <header class="nav-wrap">
     <nav class="nav glass">
       <a class="brand" href="#top">
@@ -38,7 +39,7 @@
           <span class="pulse-dot"></span>
           <span id="nav-live-count">Live</span>
         </a>
-        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle Light / Dark">
           <span id="theme-icon">☾</span>
         </button>
       </div>
@@ -48,27 +49,35 @@
   <main id="top">
     <!-- Hero -->
     <section class="hero container">
-      <div class="hero-badge glass-subtle">
-        <span class="dot-blue"></span>
-        <span>Open Source · GPL-3.0 · Android &amp; Windows</span>
+      <div class="hero-badge glass-subtle reveal">
+        <span class="badge-dot"></span>
+        <span>Open Source · GPL-3.0 · Built for Android &amp; Windows</span>
       </div>
-      <h1>Music, sculpted in<br /><span class="grad-text">Liquid Glass.</span></h1>
-      <p class="hero-sub">
-        YouTube Music, Spotify sync, Hi-Res local audio, word-synced lyrics, and the built-in <strong>Vio</strong> voice assistant — crafted to feel effortless on your phone and PC.
+
+      <h1 class="reveal">
+        Music, sculpted in<br />
+        <span class="grad-text">Liquid Glass.</span>
+      </h1>
+
+      <p class="hero-sub reveal">
+        YouTube Music, Spotify sync, Hi-Res local audio, word-synced lyrics, and the built-in <strong>Vio</strong> voice assistant — engineered for speed, privacy, and pure visual clarity.
       </p>
-      <div class="hero-cta">
+
+      <div class="hero-cta reveal">
         <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave/releases/latest" target="_blank" rel="noopener">
-          <span>Download for Android</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396"/></svg>
+          <span>Download Android</span>
           <small>v2.0.9</small>
         </a>
         <a class="btn btn-glass" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases/latest" target="_blank" rel="noopener">
-          <span>Download for Windows</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.3v9.3H2V2zm10.7 0H22v9.3h-9.3V2zM2 12.7h9.3V22H2v-9.3zm10.7 0H22V22h-9.3v-9.3z"/></svg>
+          <span>Download Windows</span>
           <small>x64</small>
         </a>
       </div>
 
-      <!-- Live Listening Now Bar -->
-      <a class="presence-card glass" href="https://vetrowave-presence.pages.dev/api/stats/live" target="_blank" rel="noopener">
+      <!-- Live Presence Strip -->
+      <a class="presence-card glass reveal" href="https://vetrowave-presence.pages.dev/api/stats/live" target="_blank" rel="noopener">
         <span class="pulse-dot"></span>
         <strong id="live-total">—</strong>
         <span id="live-label">listening right now</span>
@@ -77,14 +86,20 @@
         <span class="presence-split">Desktop <b id="live-pc">—</b></span>
       </a>
 
-      <!-- Dual Hero Showcase -->
-      <div class="hero-stage">
+      <!-- Layered Device Showcase -->
+      <div class="hero-stage reveal">
+        <div class="stage-glow" aria-hidden="true"></div>
         <div class="desktop-frame glass">
-          <div class="window-dots"><span></span><span></span><span></span></div>
+          <div class="window-chrome">
+            <div class="window-dots"><span></span><span></span><span></span></div>
+            <div class="window-title">VetroWave Desktop</div>
+            <div class="window-spacer"></div>
+          </div>
           <img
             src="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-home.png"
             alt="VetroWave Desktop Home Screen"
             data-lightbox="VetroWave Desktop — Home"
+            loading="eager"
           />
         </div>
         <div class="phone-frame glass">
@@ -93,132 +108,147 @@
             src="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/05_now_playing_immersive.png"
             alt="VetroWave Mobile Immersive Player"
             data-lightbox="VetroWave Mobile — Immersive Now Playing"
+            loading="eager"
           />
         </div>
+      </div>
+
+      <!-- Trust / Stats Strip -->
+      <div class="stats-strip reveal">
+        <div class="stat-item glass-subtle"><strong>27+</strong><span>Aura &amp; Glass Themes</span></div>
+        <div class="stat-item glass-subtle"><strong>12+</strong><span>Lyrics Providers</span></div>
+        <div class="stat-item glass-subtle"><strong>8</strong><span>Vio Wake Words</span></div>
+        <div class="stat-item glass-subtle"><strong>GPL-3.0</strong><span>100% Open Source</span></div>
       </div>
     </section>
 
     <!-- MOBILE SECTION -->
     <section id="mobile" class="section container">
-      <div class="section-head">
-        <span class="eyebrow">ANDROID</span>
+      <div class="section-head reveal">
+        <span class="eyebrow">ANDROID APP</span>
         <h2>VetroWave Mobile</h2>
-        <p>Fluid Liquid Glass animations, dynamic album-art theming, vinyl &amp; waveform playback, and built-in Vio voice control for your phone and Android Auto.</p>
+        <p>Fluid Liquid Glass chrome, dynamic album-art theming, vinyl &amp; waveform playback, artist signatures, and Vio voice control across phone and Android Auto.</p>
       </div>
 
-      <div class="feature-grid">
-        <article class="card glass">
-          <div class="card-icon">✦</div>
-          <h3>Clear &amp; Frosted Glass</h3>
-          <p>Real-time GPU-accelerated glass chrome with progressive blurs and 27 dynamic aura &amp; pastel themes that follow your artwork.</p>
+      <div class="bento bento-mobile reveal">
+        <article class="bento-card glass span-2">
+          <div class="bento-tag">Design</div>
+          <h3>Clear &amp; Frosted Liquid Glass</h3>
+          <p>Real-time GPU-accelerated glass surfaces with progressive blurs and 27 dynamic palettes that persist safely across every update.</p>
         </article>
-        <article class="card glass">
-          <div class="card-icon">◉</div>
-          <h3>Vinyl &amp; Waveform Player</h3>
-          <p>Switch between immersive full-bleed cover art, spinning vinyl mode, interactive waveform scrubbing, and artist signatures.</p>
+        <article class="bento-card glass">
+          <div class="bento-tag">Player</div>
+          <h3>Vinyl &amp; Waveform</h3>
+          <p>Full-bleed artwork, spinning vinyl mode, interactive waveform scrubbing, and artist signatures.</p>
         </article>
-        <article class="card glass">
-          <div class="card-icon">♫</div>
-          <h3>Word-Synced Lyrics</h3>
-          <p>12+ lyric providers with smooth word-by-word highlighting, translation support, and clean full-screen lyrics mode.</p>
+        <article class="bento-card glass">
+          <div class="bento-tag">Lyrics</div>
+          <h3>Word-Synced Motion</h3>
+          <p>12+ lyric sources with crisp word-by-word highlighting and immersive fullscreen mode.</p>
         </article>
-        <article class="card glass">
-          <div class="card-icon">⇄</div>
-          <h3>Android Auto + Vio</h3>
-          <p>Hands-free driving assistant with wake words, smart song matching, offline support, and direct queue/playback control.</p>
+        <article class="bento-card glass span-2">
+          <div class="bento-tag">Driving</div>
+          <h3>Built-In Android Auto Assistant</h3>
+          <p>Hands-free Vio voice control designed for safe driving with fast song matching, queue actions, and instant playback.</p>
         </article>
       </div>
 
-      <div class="gallery-wrap glass">
-        <div class="gallery-tabs" id="mobile-tabs">
-          <button class="tab active" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/03_home.png" data-caption="Mobile — Home">Home</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/05_now_playing_immersive.png" data-caption="Mobile — Now Playing">Now Playing</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/10_now_playing_vinyl_waveform.png" data-caption="Mobile — Vinyl & Waveform">Vinyl</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/06_lyrics.png" data-caption="Mobile — Synced Lyrics">Lyrics</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/12_settings_themes.png" data-caption="Mobile — Themes">Themes</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/14_app_logos.png" data-caption="Mobile — App Logos">Logos</button>
+      <div class="gallery-wrap glass reveal">
+        <div class="gallery-head">
+          <div class="gallery-tabs" id="mobile-tabs">
+            <button class="tab active" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/03_home.png" data-caption="Mobile — Home">Home</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/05_now_playing_immersive.png" data-caption="Mobile — Now Playing">Now Playing</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/10_now_playing_vinyl_waveform.png" data-caption="Mobile — Vinyl & Waveform">Vinyl</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/06_lyrics.png" data-caption="Mobile — Synced Lyrics">Lyrics</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/12_settings_themes.png" data-caption="Mobile — Themes">Themes</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/14_app_logos.png" data-caption="Mobile — App Logos">Logos</button>
+          </div>
+          <span class="gallery-hint">Click image to zoom</span>
         </div>
         <div class="gallery-stage mobile-stage">
           <img id="mobile-preview" src="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/03_home.png" alt="VetroWave Mobile preview" data-lightbox="Mobile — Home" />
         </div>
       </div>
 
-      <div class="section-cta">
+      <div class="section-cta reveal">
         <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave/releases/latest" target="_blank" rel="noopener">Download Android APK</a>
-        <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener">View Android Source →</a>
+        <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener">Explore Android Repo →</a>
       </div>
     </section>
 
     <!-- DESKTOP SECTION -->
     <section id="desktop" class="section container">
-      <div class="section-head">
+      <div class="section-head reveal">
         <span class="eyebrow">WINDOWS PC</span>
         <h2>VetroWave Desktop</h2>
-        <p>Built natively with Kotlin Compose Multiplatform for Windows — fast, crisp, low-footprint, and crafted with the same Clear Liquid Glass soul.</p>
+        <p>Native Kotlin Compose Multiplatform app for Windows — fast, crisp, frameless, taskbar-safe, and tuned for effortless listening.</p>
       </div>
 
-      <div class="feature-grid">
-        <article class="card glass">
-          <div class="card-icon">▤</div>
-          <h3>Apple-Grade Desktop UI</h3>
-          <p>Frameless taskbar-safe window, frosted glass menus, smooth spring transitions, mini player, and a polished system tray controller.</p>
+      <div class="bento bento-desktop reveal">
+        <article class="bento-card glass span-2">
+          <div class="bento-tag">Audio</div>
+          <h3>YouTube Music, Spotify Sync &amp; Hi-Res Local</h3>
+          <p>Stream seamlessly, import Spotify playlists, play lossless local tracks, and shape your sound with parametric EQ and loudness normalization.</p>
         </article>
-        <article class="card glass">
-          <div class="card-icon">♪</div>
-          <h3>Hi-Res &amp; Spotify Sync</h3>
-          <p>Stream YouTube Music, import Spotify playlists, play local Hi-Res files, and enjoy parametric EQ with loudness normalization.</p>
+        <article class="bento-card glass">
+          <div class="bento-tag">Windows UI</div>
+          <h3>Mini Player &amp; Tray</h3>
+          <p>Frosted glass menus, smooth spring transitions, mini player, and a polished system tray controller.</p>
         </article>
-        <article class="card glass">
-          <div class="card-icon">◎</div>
-          <h3>Listen Together &amp; Transfer</h3>
-          <p>Synchronized party playback rooms plus fast LAN Wi-Fi transfer with live byte progress between your phone and PC.</p>
+        <article class="bento-card glass">
+          <div class="bento-tag">Social</div>
+          <h3>Listen Together</h3>
+          <p>Synced listening rooms plus high-speed LAN Wi-Fi transfer with live byte progress between phone and PC.</p>
         </article>
-        <article class="card glass">
-          <div class="card-icon">↻</div>
-          <h3>Built-In Self-Updater</h3>
-          <p>Checks GitHub releases automatically, downloads updates in the background, verifies them, and installs &amp; restarts cleanly.</p>
+        <article class="bento-card glass span-2">
+          <div class="bento-tag">Updates</div>
+          <h3>True Self-Updating Runtime</h3>
+          <p>Checks GitHub releases automatically, downloads updates with live progress, verifies them, and relaunches cleanly — no manual zips.</p>
         </article>
       </div>
 
-      <div class="gallery-wrap glass">
-        <div class="gallery-tabs" id="desktop-tabs">
-          <button class="tab active" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-home.png" data-caption="Desktop — Home">Home</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-now-playing.png" data-caption="Desktop — Now Playing">Now Playing</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-fullscreen-lyrics.png" data-caption="Desktop — Fullscreen Lyrics">Lyrics</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-radio.png" data-caption="Desktop — Radio">Radio</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-playback-eq.png" data-caption="Desktop — Playback & EQ">EQ</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-appearance.png" data-caption="Desktop — Appearance">Appearance</button>
+      <div class="gallery-wrap glass reveal">
+        <div class="gallery-head">
+          <div class="gallery-tabs" id="desktop-tabs">
+            <button class="tab active" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-home.png" data-caption="Desktop — Home">Home</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-now-playing.png" data-caption="Desktop — Now Playing">Now Playing</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-fullscreen-lyrics.png" data-caption="Desktop — Fullscreen Lyrics">Lyrics</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-radio.png" data-caption="Desktop — Radio">Radio</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-playback-eq.png" data-caption="Desktop — Playback & EQ">EQ</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-appearance.png" data-caption="Desktop — Appearance">Appearance</button>
+          </div>
+          <span class="gallery-hint">Click image to zoom</span>
         </div>
         <div class="gallery-stage desktop-stage">
           <img id="desktop-preview" src="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/desktop-home.png" alt="VetroWave Desktop preview" data-lightbox="Desktop — Home" />
         </div>
       </div>
 
-      <div class="section-cta">
+      <div class="section-cta reveal">
         <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases/latest" target="_blank" rel="noopener">Download for Windows</a>
-        <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave-Desktop" target="_blank" rel="noopener">View Desktop Source →</a>
+        <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave-Desktop" target="_blank" rel="noopener">Explore Desktop Repo →</a>
       </div>
     </section>
 
     <!-- VIO AI SECTION -->
     <section id="vio" class="section container">
-      <div class="vio-panel glass">
+      <div class="vio-panel glass reveal">
         <div class="vio-copy">
           <span class="eyebrow">VOICE ASSISTANT</span>
           <h2>Meet Vio.</h2>
-          <p>A fast, privacy-first music assistant built right into VetroWave. Run fully offline with on-device speech &amp; neural voices, or plug in your own optional API key for complex questions.</p>
+          <p>A fast, privacy-first music assistant built straight into VetroWave. Run fully offline on your device or connect an optional API key for deeper questions.</p>
           <ul class="vio-list">
-            <li>8 wake words — <code>Hey Vio</code>, <code>Luna</code>, <code>Nova</code>, <code>Vira</code>, <code>Luca</code>, <code>Rio</code>, <code>Kai</code>, <code>Nico</code></li>
-            <li>Instant PC press-to-talk via <strong>Hold Ctrl</strong> or custom hotkey</li>
+            <li>8 wake words — <code>Vio</code> <code>Luna</code> <code>Nova</code> <code>Vira</code> <code>Luca</code> <code>Rio</code> <code>Kai</code> <code>Nico</code></li>
+            <li>Instant PC press-to-talk with <strong>Hold Ctrl</strong> or custom global hotkey</li>
             <li>Offline English, Hindi &amp; Hinglish recognition with learned song corrections</li>
-            <li>Natural male &amp; female voices (Supertonic 3 / Kokoro-82M)</li>
-            <li>Zero tracking — optional API keys stay encrypted on your device</li>
+            <li>Natural male &amp; female neural voices (Supertonic 3 / Kokoro-82M)</li>
+            <li>Zero telemetry — optional API keys stay AES-256 encrypted locally</li>
           </ul>
         </div>
         <div class="vio-media">
           <img
-            src="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave/main/screenshots/v2.0.8-assistant-showcase.gif"
-            alt="Vio Voice Assistant Animations"
+            src="assets/vio-showcase.gif"
+            alt="Vio Voice Assistant Live Animations"
             data-lightbox="Vio Voice Assistant — Live Animations"
           />
         </div>
@@ -227,17 +257,20 @@
 
     <!-- THEMES SECTION -->
     <section id="themes" class="section container">
-      <div class="section-head">
+      <div class="section-head reveal">
         <span class="eyebrow">PERSONALIZATION</span>
         <h2>27+ Themes &amp; True Color Glass</h2>
-        <p>From pure AMOLED Dark to Cobalt Sky, Emerald Night, and Rose Quartz — every theme survives app updates automatically.</p>
+        <p>From pure AMOLED Dark to Cobalt Sky, Emerald Night, and Rose Quartz — every theme stays intact after updates.</p>
       </div>
-      <div class="gallery-wrap glass">
-        <div class="gallery-tabs" id="theme-tabs">
-          <button class="tab active" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-amoled-dark.png" data-caption="Theme — AMOLED Dark"><span class="swatch s-dark"></span>AMOLED Dark</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-cobalt-sky.png" data-caption="Theme — Cobalt Sky"><span class="swatch s-cobalt"></span>Cobalt Sky</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-emerald-night.png" data-caption="Theme — Emerald Night"><span class="swatch s-emerald"></span>Emerald Night</button>
-          <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-rose-quartz.png" data-caption="Theme — Rose Quartz"><span class="swatch s-rose"></span>Rose Quartz</button>
+      <div class="gallery-wrap glass reveal">
+        <div class="gallery-head">
+          <div class="gallery-tabs" id="theme-tabs">
+            <button class="tab active" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-amoled-dark.png" data-caption="Theme — AMOLED Dark"><span class="swatch s-dark"></span>AMOLED Dark</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-cobalt-sky.png" data-caption="Theme — Cobalt Sky"><span class="swatch s-cobalt"></span>Cobalt Sky</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-emerald-night.png" data-caption="Theme — Emerald Night"><span class="swatch s-emerald"></span>Emerald Night</button>
+            <button class="tab" data-img="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-rose-quartz.png" data-caption="Theme — Rose Quartz"><span class="swatch s-rose"></span>Rose Quartz</button>
+          </div>
+          <span class="gallery-hint">Click image to zoom</span>
         </div>
         <div class="gallery-stage desktop-stage">
           <img id="theme-preview" src="https://raw.githubusercontent.com/priyanshuujoshi/VetroWave-Desktop/main/screenshots/theme-amoled-dark.png" alt="VetroWave theme preview" data-lightbox="Theme — AMOLED Dark" />
@@ -247,25 +280,27 @@
 
     <!-- DOWNLOAD SECTION -->
     <section id="download" class="section container">
-      <div class="section-head">
+      <div class="section-head reveal">
         <span class="eyebrow">GET STARTED</span>
         <h2>Download VetroWave</h2>
-        <p>Free and open source forever under GPL-3.0.</p>
+        <p>Free, open source, and ad-free forever under GPL-3.0.</p>
       </div>
-      <div class="download-grid">
+      <div class="download-grid reveal">
         <div class="dl-card glass">
-          <img src="assets/logo-mobile.png" alt="VetroWave Android" width="52" height="52" class="dl-icon" />
+          <img src="assets/logo-mobile.png" alt="VetroWave Android" width="58" height="58" class="dl-icon" />
           <h3>VetroWave for Android</h3>
-          <p>Android 8.0+ · Phone &amp; Android Auto · v2.1.0 highlights ready soon</p>
+          <p>Android 8.0+ · Phone &amp; Android Auto</p>
+          <div class="dl-tags"><span>v2.0.9</span><span>v2.1.0 Soon</span><span>APK</span></div>
           <div class="dl-actions">
             <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave/releases/latest" target="_blank" rel="noopener">Latest APK</a>
             <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave/releases" target="_blank" rel="noopener">All Releases</a>
           </div>
         </div>
         <div class="dl-card glass">
-          <img src="assets/logo-desktop.png" alt="VetroWave Windows" width="52" height="52" class="dl-icon" />
+          <img src="assets/logo-desktop.png" alt="VetroWave Windows" width="58" height="58" class="dl-icon" />
           <h3>VetroWave for Windows</h3>
-          <p>Windows 10/11 (x64) · Portable, MSI &amp; Setup installer</p>
+          <p>Windows 10/11 (x64) · Native Compose</p>
+          <div class="dl-tags"><span>x64</span><span>Portable</span><span>MSI / Setup</span></div>
           <div class="dl-actions">
             <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases/latest" target="_blank" rel="noopener">Latest Windows Build</a>
             <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases" target="_blank" rel="noopener">All Releases</a>
@@ -282,16 +317,19 @@
         <span>VetroWave</span>
       </div>
       <div class="footer-links">
-        <a href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener">Android GitHub</a>
-        <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop" target="_blank" rel="noopener">Desktop GitHub</a>
+        <a href="https://github.com/priyanshuujoshi" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener">Android</a>
+        <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop" target="_blank" rel="noopener">Desktop</a>
+        <a href="https://x.com/Priyanshu210808" target="_blank" rel="noopener">X</a>
+        <a href="https://www.reddit.com/user/zeusliveff/" target="_blank" rel="noopener">Reddit</a>
+        <a href="mailto:zeusliveff@gmail.com">Email</a>
         <a href="https://vetrowave-presence.pages.dev/api/stats/live" target="_blank" rel="noopener">Live Stats</a>
-        <a href="mailto:zeusliveff@gmail.com">Contact</a>
       </div>
     </div>
-    <p class="footer-note">Licensed under GNU GPL-3.0. Built on the open-source foundation of BitChord with original Liquid Glass design, Vio assistant, and desktop features.</p>
+    <p class="footer-note">Crafted by <strong>Priyanshu Joshi</strong> · Licensed under GNU GPL-3.0. Built on the open-source foundation of BitChord with original Liquid Glass design, Vio assistant, and desktop features.</p>
   </footer>
 
-  <!-- Lightbox -->
+  <!-- Glass Lightbox -->
   <div id="lightbox" class="lightbox" hidden>
     <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕</button>
     <img id="lightbox-img" src="" alt="" />
