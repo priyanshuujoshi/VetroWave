@@ -129,3 +129,16 @@ document.addEventListener("click", (e) => {
 lbClose?.addEventListener("click", () => { lightbox.hidden = true; });
 lightbox?.addEventListener("click", (e) => { if (e.target === lightbox) lightbox.hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lightbox.hidden) lightbox.hidden = true; });
+
+// Copy UPI ID button
+const copyUpiBtn = document.getElementById("copy-upi");
+const copyUpiLabel = document.getElementById("copy-upi-label");
+copyUpiBtn?.addEventListener("click", async () => {
+  const upi = copyUpiBtn.getAttribute("data-upi") || "";
+  if (!upi) return;
+  try {
+    await navigator.clipboard.writeText(upi);
+    if (copyUpiLabel) copyUpiLabel.textContent = "Copied ✓";
+    setTimeout(() => { if (copyUpiLabel) copyUpiLabel.textContent = "Copy UPI ID"; }, 2000);
+  } catch {}
+});
