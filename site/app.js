@@ -50,6 +50,36 @@ async function refreshPresence() {
 refreshPresence();
 setInterval(refreshPresence, 30000);
 
+// Live GitHub total downloads (Android + Windows)
+async function sumRepoDownloads(repo) {
+  const res = await fetch(`https://api.github.com/repos/priyanshuujoshi/${repo}/releases?per_page=100`);
+  if (!res.ok) return 0;
+  const releases = await res.json();
+  let sum = 0;
+  for (const rel of releases) {
+    for (const asset of rel.assets || []) {
+      sum += Number(asset.download_count || 0);
+    }
+  }
+  return sum;
+}
+
+async function refreshDownloads() {
+  try {
+    const [androidDl, pcDl] = await Promise.all([
+      sumRepoDownloads("VetroWave"),
+      sumRepoDownloads("VetroWave-Desktop"),
+    ]);
+    const total = androidDl + pcDl;
+    const fmt = (n) => n.toLocaleString("en-US");
+    const elTotal = document.getElementById("dl-total");
+    const elSplit = document.getElementById("dl-split");
+    if (elTotal) elTotal.textContent = fmt(total);
+    if (elSplit) elSplit.textContent = `Downloads · Android ${fmt(androidDl)} · PC ${fmt(pcDl)}`;
+  } catch {}
+}
+refreshDownloads();
+
 // Smooth crossfade screenshot galleries
 function wireGallery(tabsId, imgId) {
   const wrap = document.getElementById(tabsId);
