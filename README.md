@@ -90,9 +90,11 @@ Streams **official studio audio by default** with one-tap **Convert to video / C
 <br />
 
 <p align="center">
-  <img src="screenshots/08_player_menu.png" alt="Quick 3-Button and More Menu" width="32%" />
-  &nbsp;&nbsp;&nbsp;
-  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="36%" />
+  <img src="screenshots/08_player_menu.png" alt="Quick 3-Button and More Menu" width="30%" />
+  &nbsp;&nbsp;
+  <img src="screenshots/16_lock_screen.png" alt="Full-Screen Lock Screen Player" width="30%" />
+  &nbsp;&nbsp;
+  <img src="screenshots/09_player_customization.png" alt="Player Appearance Picker" width="30%" />
 </p>
 
 ---
