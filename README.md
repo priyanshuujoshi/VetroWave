@@ -114,7 +114,7 @@ Synced motion lyrics across **12+ providers** with live language translation & r
 Clean text-first Settings with **Follow album art** dynamic tinting, **27 curated Aura Gradient, Classic Dark & Light presets**, `Frosted` / `Clear` / `Solid` glass materials, an interactive **Full Spectrum Custom Color Palette** builder, an **App logo chooser** (shipped **Minimal V** default or classic **OG Gradient**), and a dedicated **Updates** page for direct in-app downloads and installation.
 
 <p align="center">
-  <img src="screenshots/12_settings_themes.png" alt="27 VetroWave Themes and Clear Glass" width="44%" />
+  <img src="screenshots/12_settings_themes.png" alt="AMOLED Dark Appearance and iOS 27 Glass" width="44%" />
   &nbsp;&nbsp;
   <img src="screenshots/13_settings_custom_palette.png" alt="Full Spectrum Custom Color Palette Builder" width="44%" />
 </p>
@@ -122,7 +122,7 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 <br />
 
 <p align="center">
-  <img src="screenshots/14_app_logos.png" alt="App Logo Picker with Minimal and OG Logos" width="44%" />
+  <img src="screenshots/14_app_logos.png" alt="App Icon Picker" width="44%" />
   &nbsp;&nbsp;
   <img src="screenshots/15_updates.png" alt="Dedicated Updates Screen in Settings" width="44%" />
 </p>
