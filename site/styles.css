@@ -24,8 +24,10 @@ html[data-theme="light"] {
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-x: hidden; }
 body {
+  overflow-x: hidden;
+  max-width: 100%;
   margin: 0;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--bg);
@@ -442,8 +444,8 @@ html[data-theme="light"] .live-pill { color: #047857; }
 
 /* Download */
 .download-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
-.dl-card { padding: 26px; border-radius: 26px; text-align: left; }
-.dl-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.dl-card { padding: 26px; border-radius: 26px; text-align: left; min-width: 0; max-width: 100%; overflow: hidden; }
+.dl-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .dl-icon { border-radius: 14px; flex-shrink: 0; }
 .dl-meta { flex: 1; min-width: 0; }
 .dl-meta h3 { margin: 0 0 3px; font-size: 19px; letter-spacing: -0.02em; }
@@ -464,6 +466,8 @@ html[data-theme="light"] .live-pill { color: #047857; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   padding: 12px 14px;
   border-radius: 16px;
   background: var(--glass-subtle);
@@ -475,10 +479,12 @@ html[data-theme="light"] .live-pill { color: #047857; }
 .dl-row-title {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 .dl-pill {
   font-size: 10px;
@@ -623,4 +629,10 @@ html[data-theme="light"] .dl-pill { color: #047857; }
   .span-2 { grid-column: span 1; }
   .hero { padding-top: 52px; }
   .gallery-hint { display: none; }
+  .dl-card { padding: 18px; }
+  .dl-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .dl-row-sub { white-space: normal; overflow-wrap: anywhere; }
+  .dl-btn { justify-content: center; width: 100%; }
+  .dl-ver { margin-left: auto; }
+  .footer-links { flex-wrap: wrap; gap: 10px 14px; }
 }
