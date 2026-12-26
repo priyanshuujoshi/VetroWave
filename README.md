@@ -12,10 +12,11 @@
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/github/v/release/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="License GPL-3.0" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases"><img src="https://img.shields.io/github/downloads/priyanshuujoshi/VetroWave/total?style=for-the-badge&labelColor=0d1117" alt="Downloads" /></a>
-    <a href="https://vetrowave-presence.pages.dev/api/stats/live"><img src="https://vetrowave-presence.pages.dev/api/stats/live/badge.svg" alt="Listening now" /></a>
+    <a href="https://vetrowave-presence.pages.dev/api/stats/live"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fvetrowave-presence.pages.dev%2Fapi%2Fstats%2Flive%3Fformat%3Djson&query=%24.total&style=for-the-badge&label=LISTENING%20NOW&labelColor=0d1117&color=10b981" alt="Listening now" /></a>
   </p>
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.9-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.0.9" /></a>
+    <a href="https://vetrowave.pages.dev"><img src="https://img.shields.io/badge/Website-vetrowave.pages.dev-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.0-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.1.0" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
@@ -41,7 +42,7 @@
 ## Update Highlights
 
 <div align="center">
-  <img src="assets/v2.0.8-release-poster.png" alt="VetroWave Mobile v2.0.8 Release Poster" width="100%" />
+  <img src="assets/v2.1.0-release-poster.jpg" alt="VetroWave Mobile v2.1.0 Release Poster" width="100%" />
   <br /><br />
   <img src="assets/v2.0.8-assistant-showcase.gif" alt="Vio Voice Assistant 3 Live Animations Showcase" width="100%" />
 </div>
@@ -296,7 +297,7 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.0.9%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.0%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
