@@ -50,11 +50,103 @@ async function refreshPresence() {
 refreshPresence();
 setInterval(refreshPresence, 30000);
 
-// Live GitHub total downloads (Android + Windows)
-async function sumRepoDownloads(repo) {
+// Live GitHub total downloads + direct asset download lists (Android + Windows)
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 100 ? `${mb.toFixed(0)} MB` : `${mb.toFixed(1)} MB`;
+}
+
+function describeAsset(name, platform) {
+  const low = name.toLowerCase();
+  if (platform === "android") {
+    if (low.includes("arm64")) return { label: "ARM64 APK", badge: "Recommended" };
+    if (low.includes("universal")) return { label: "Universal APK", badge: "All Phones" };
+    if (low.includes("armeabi") || low.includes("armv7")) return { label: "ARMv7 32-bit APK", badge: "" };
+    if (low.includes("x86_64")) return { label: "x86_64 APK", badge: "Emulator / PC" };
+    if (low.includes("x86")) return { label: "x86 APK", badge: "" };
+    return { label: "Android APK", badge: "" };
+  }
+  if (low.endsWith(".msi")) return { label: "MSI Installer", badge: "Recommended" };
+  if (low.includes("setup") && low.endsWith(".exe")) return { label: "Setup Installer (.exe)", badge: "Easy" };
+  if (low.endsWith(".exe")) return { label: "Windows Executable (.exe)", badge: "" };
+  if (low.includes("portable") || low.endsWith(".zip")) return { label: "Portable ZIP", badge: "No Install" };
+  return { label: name, badge: "" };
+}
+
+function renderAssetList(containerId, verId, heroVerId, releases, platform, fallbackUrl) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  const latest = Array.isArray(releases)
+    ? releases.find((r) => !r.draft && Array.isArray(r.assets) && r.assets.length > 0) || releases[0]
+    : null;
+  if (!latest) {
+    box.innerHTML = `<div class="dl-loading"><a class="dl-more" href="${fallbackUrl}" target="_blank" rel="noopener">Open GitHub Releases →</a></div>`;
+    return;
+  }
+  const tag = latest.tag_name || "Latest";
+  const verEl = document.getElementById(verId);
+  if (verEl) verEl.textContent = tag;
+  const heroEl = document.getElementById(heroVerId);
+  if (heroEl) heroEl.textContent = tag;
+
+  const allowedExt = platform === "android" ? [".apk"] : [".msi", ".exe", ".zip"];
+  const assets = (latest.assets || []).filter((a) => {
+    const low = String(a.name || "").toLowerCase();
+    return allowedExt.some((ext) => low.endsWith(ext)) && !low.includes("source");
+  });
+
+  if (assets.length === 0) {
+    box.innerHTML = `<div class="dl-loading"><a class="dl-more" href="${latest.html_url || fallbackUrl}" target="_blank" rel="noopener">View files on GitHub →</a></div>`;
+    return;
+  }
+
+  assets.sort((a, b) => {
+    const score = (x) => {
+      const n = String(x.name || "").toLowerCase();
+      if (platform === "android") {
+        if (n.includes("arm64")) return 0;
+        if (n.includes("universal")) return 1;
+        if (n.includes("armeabi") || n.includes("armv7")) return 2;
+        if (n.includes("x86_64")) return 3;
+        return 4;
+      }
+      if (n.endsWith(".msi")) return 0;
+      if (n.includes("setup") && n.endsWith(".exe")) return 1;
+      if (n.endsWith(".zip")) return 2;
+      return 3;
+    };
+    return score(a) - score(b);
+  });
+
+  box.innerHTML = assets
+    .map((a) => {
+      const meta = describeAsset(a.name, platform);
+      const size = formatBytes(a.size);
+      const dls = Number(a.download_count || 0).toLocaleString("en-US");
+      const subParts = [a.name, size, `${dls} dl`].filter(Boolean).join(" · ");
+      const badgeHtml = meta.badge ? `<span class="dl-pill">${meta.badge}</span>` : "";
+      return `<div class="dl-row">
+        <div class="dl-row-info">
+          <div class="dl-row-title">${meta.label}${badgeHtml}</div>
+          <div class="dl-row-sub" title="${a.name}">${subParts}</div>
+        </div>
+        <a class="dl-btn" href="${a.browser_download_url}" download="${a.name}">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          <span>Download</span>
+        </a>
+      </div>`;
+    })
+    .join("");
+}
+
+async function fetchRepoReleases(repo) {
   const res = await fetch(`https://api.github.com/repos/priyanshuujoshi/${repo}/releases?per_page=100`);
-  if (!res.ok) return 0;
-  const releases = await res.json();
+  if (!res.ok) return [];
+  return res.json();
+}
+
+function sumReleases(releases) {
   let sum = 0;
   for (const rel of releases) {
     for (const asset of rel.assets || []) {
@@ -66,17 +158,25 @@ async function sumRepoDownloads(repo) {
 
 async function refreshDownloads() {
   try {
-    const [androidDl, pcDl] = await Promise.all([
-      sumRepoDownloads("VetroWave"),
-      sumRepoDownloads("VetroWave-Desktop"),
+    const [androidRels, pcRels] = await Promise.all([
+      fetchRepoReleases("VetroWave"),
+      fetchRepoReleases("VetroWave-Desktop"),
     ]);
+    const androidDl = sumReleases(androidRels);
+    const pcDl = sumReleases(pcRels);
     const total = androidDl + pcDl;
     const fmt = (n) => n.toLocaleString("en-US");
     const elTotal = document.getElementById("dl-total");
     const elSplit = document.getElementById("dl-split");
     if (elTotal) elTotal.textContent = fmt(total);
     if (elSplit) elSplit.textContent = `Downloads · Android ${fmt(androidDl)} · PC ${fmt(pcDl)}`;
-  } catch {}
+
+    renderAssetList("android-assets", "android-ver", "hero-android-ver", androidRels, "android", "https://github.com/priyanshuujoshi/VetroWave/releases");
+    renderAssetList("pc-assets", "pc-ver", "hero-pc-ver", pcRels, "pc", "https://github.com/priyanshuujoshi/VetroWave-Desktop/releases");
+  } catch {
+    renderAssetList("android-assets", "android-ver", "hero-android-ver", [], "android", "https://github.com/priyanshuujoshi/VetroWave/releases");
+    renderAssetList("pc-assets", "pc-ver", "hero-pc-ver", [], "pc", "https://github.com/priyanshuujoshi/VetroWave-Desktop/releases");
+  }
 }
 refreshDownloads();
 

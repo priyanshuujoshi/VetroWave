@@ -65,15 +65,15 @@
       </p>
 
       <div class="hero-cta reveal">
-        <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave/releases/latest" target="_blank" rel="noopener">
+        <a class="btn btn-primary" href="#download">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396"/></svg>
           <span>Download Android</span>
-          <small>v2.0.9</small>
+          <small id="hero-android-ver">v2.0.9</small>
         </a>
-        <a class="btn btn-glass" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases/latest" target="_blank" rel="noopener">
+        <a class="btn btn-glass" href="#download">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.3v9.3H2V2zm10.7 0H22v9.3h-9.3V2zM2 12.7h9.3V22H2v-9.3zm10.7 0H22V22h-9.3v-9.3z"/></svg>
           <span>Download Windows</span>
-          <small>x64</small>
+          <small id="hero-pc-ver">x64</small>
         </a>
       </div>
 
@@ -172,7 +172,7 @@
       </div>
 
       <div class="section-cta reveal">
-        <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave/releases/latest" target="_blank" rel="noopener">Download Android APK</a>
+        <a class="btn btn-primary" href="#download">Choose Android APK ↓</a>
         <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener">Explore Android Repo →</a>
       </div>
     </section>
@@ -226,7 +226,7 @@
       </div>
 
       <div class="section-cta reveal">
-        <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases/latest" target="_blank" rel="noopener">Download for Windows</a>
+        <a class="btn btn-primary" href="#download">Choose Windows Build ↓</a>
         <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave-Desktop" target="_blank" rel="noopener">Explore Desktop Repo →</a>
       </div>
     </section>
@@ -282,29 +282,41 @@
     <!-- DOWNLOAD SECTION -->
     <section id="download" class="section container">
       <div class="section-head reveal">
-        <span class="eyebrow">GET STARTED</span>
+        <span class="eyebrow">DIRECT DOWNLOADS</span>
         <h2>Download VetroWave</h2>
-        <p>Free, open source, and ad-free forever under GPL-3.0.</p>
+        <p>Click any file below to start downloading directly — no redirect needed. Free, open source, and ad-free under GPL-3.0.</p>
       </div>
       <div class="download-grid reveal">
         <div class="dl-card glass">
-          <img src="assets/logo-mobile.png" alt="VetroWave Android" width="58" height="58" class="dl-icon" />
-          <h3>VetroWave for Android</h3>
-          <p>Android 8.0+ · Phone &amp; Android Auto</p>
-          <div class="dl-tags"><span>v2.0.9</span><span>v2.1.0 Soon</span><span>APK</span></div>
-          <div class="dl-actions">
-            <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave/releases/latest" target="_blank" rel="noopener">Latest APK</a>
-            <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave/releases" target="_blank" rel="noopener">All Releases</a>
+          <div class="dl-head">
+            <img src="assets/logo-mobile.png" alt="VetroWave Android" width="52" height="52" class="dl-icon" />
+            <div class="dl-meta">
+              <h3>VetroWave for Android</h3>
+              <p>Android 8.0+ · Phone &amp; Android Auto</p>
+            </div>
+            <span class="dl-ver" id="android-ver">Latest</span>
+          </div>
+          <div class="dl-list" id="android-assets">
+            <div class="dl-loading">Loading APK builds...</div>
+          </div>
+          <div class="dl-foot">
+            <a class="dl-more" href="https://github.com/priyanshuujoshi/VetroWave/releases" target="_blank" rel="noopener">Older versions &amp; changelogs →</a>
           </div>
         </div>
         <div class="dl-card glass">
-          <img src="assets/logo-desktop.png" alt="VetroWave Windows" width="58" height="58" class="dl-icon" />
-          <h3>VetroWave for Windows</h3>
-          <p>Windows 10/11 (x64) · Native Compose</p>
-          <div class="dl-tags"><span>x64</span><span>Portable</span><span>MSI / Setup</span></div>
-          <div class="dl-actions">
-            <a class="btn btn-primary" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases/latest" target="_blank" rel="noopener">Latest Windows Build</a>
-            <a class="btn btn-ghost" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases" target="_blank" rel="noopener">All Releases</a>
+          <div class="dl-head">
+            <img src="assets/logo-desktop.png" alt="VetroWave Windows" width="52" height="52" class="dl-icon" />
+            <div class="dl-meta">
+              <h3>VetroWave for Windows</h3>
+              <p>Windows 10/11 (x64) · Native Compose</p>
+            </div>
+            <span class="dl-ver" id="pc-ver">Latest</span>
+          </div>
+          <div class="dl-list" id="pc-assets">
+            <div class="dl-loading">Loading Windows builds...</div>
+          </div>
+          <div class="dl-foot">
+            <a class="dl-more" href="https://github.com/priyanshuujoshi/VetroWave-Desktop/releases" target="_blank" rel="noopener">Older versions &amp; changelogs →</a>
           </div>
         </div>
       </div>
