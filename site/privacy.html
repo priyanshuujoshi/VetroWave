@@ -23,7 +23,7 @@
     <article class="glass legal-wrap">
       <a class="legal-back" href="index.html">← Back to VetroWave</a>
       <h1>Privacy Policy</h1>
-      <p class="legal-meta">Last updated: December 26, 2026 · VetroWave (Android &amp; Desktop)</p>
+      <p class="legal-meta">Last updated: December 27, 2026 · VetroWave (Android &amp; Desktop)</p>
 
       <p>VetroWave is an open-source music player released under the GNU General Public License v3.0 (GPL-3.0). We respect your privacy and collect as little data as possible.</p>
 
@@ -37,13 +37,21 @@
       <h2>2. Anonymous “Listening Now” Presence</h2>
       <p>VetroWave sends lightweight anonymous session heartbeats to <code>vetrowave-presence.pages.dev</code> containing only a random per-session ID and platform (<code>android</code> or <code>pc</code>). No song history, account identity, email, or IP profile is stored.</p>
 
-      <h2>3. Third-Party Services</h2>
+      <h2>3. Optional Cross-Device Listening Stats &amp; Replay Sync</h2>
+      <p>When you sign in to VetroWave on Android or Desktop, lightweight listening stats (~2–5 KB) may be synced via Cloudflare Workers + D1 (<code>vetrowave-stats.vetrowave.workers.dev</code>) so your combined minutes listened, top artist, top song, top album, and original “Member since” date persist across devices and reinstalls:</p>
+      <ul>
+        <li><strong>What is stored:</strong> a one-way SHA-256 hash of your account identifier (not your raw email, name, cookies, or password), total listening time, play counts, top song/artist/album names and counts, and your original “Member since” timestamp.</li>
+        <li><strong>What is never stored:</strong> passwords, session tokens/cookies, audio files, or precise location/IP profiles.</li>
+        <li><strong>Sync cadence &amp; deletion:</strong> synced only periodically (on app start, close, and about every 30 minutes). You may request or trigger deletion of your synced stats at any time via <code>DELETE /api/stats/{hash}</code> or by emailing <a href="mailto:zeusliveff@gmail.com">zeusliveff@gmail.com</a>.</li>
+      </ul>
+
+      <h2>4. Third-Party Services</h2>
       <p>When you stream music, fetch lyrics, sign in with Google/YouTube Music, connect Spotify, or use optional Last.fm, Discord RPC, or voice API providers, your device connects directly to those services under their respective privacy policies.</p>
 
-      <h2>4. Local Network Features</h2>
+      <h2>5. Local Network Features</h2>
       <p>PC Connect and Wi-Fi Transfer operate directly over your local Wi-Fi or hotspot between your paired devices.</p>
 
-      <h2>5. Contact</h2>
+      <h2>6. Contact</h2>
       <p>Questions or privacy requests: <a href="mailto:zeusliveff@gmail.com">zeusliveff@gmail.com</a> or <a href="https://github.com/priyanshuujoshi" target="_blank" rel="noopener">@priyanshuujoshi</a> on GitHub.</p>
     </article>
   </main>
