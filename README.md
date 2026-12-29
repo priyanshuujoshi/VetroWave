@@ -16,14 +16,14 @@
   </p>
   <p>
     <a href="https://vetrowave.pages.dev"><img src="https://img.shields.io/badge/Website-vetrowave.pages.dev-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website" /></a>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.1-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.1.1" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.2-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.1.2" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v211"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v212-hotfix"><strong>What's New</strong></a> &nbsp;·&nbsp;
     <a href="#vio-assistant-setup--groq-api-key"><strong>Vio &amp; Groq Setup</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto--built-in-vio-assistant"><strong>Android Auto</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
@@ -130,6 +130,13 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 </p>
 
 ---
+
+## What's New in v2.1.2 (Hotfix)
+
+- **Karaoke Auto-Prepare Guard:** Disabled silent background Karaoke preparation unless both Karaoke and *Prepare while charging* (off by default) are enabled while plugged in, preventing CPU/RAM spikes and lag during playback or Immersive Lyrics.
+- **Karaoke Default Restored:** Restored Studio Quality (4-stem) as the default for fresh installs without overriding your saved toggle.
+- **Vio False Wake-Word Fix:** Fixed `"Hey Luna"` false triggers during music playback (`vad=0.00`) by requiring recent high-VAD speech instead of stale window peaks.
+- **Long-Press Menu Glass & Light Mode Fix:** Unified held-song menus on the translucent glass panel with blur, edge refraction, dark outer hairline, and specular rim — fixing Light Mode contrast bleed-through.
 
 ## What's New in v2.1.1
 
@@ -309,17 +316,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.1%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.2%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.1.1 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.1.2 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.1.1-arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.1.1-universal.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.1.1-armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.1.1-x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.1.2-arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.1.2-universal.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.1.2-armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.1.2-x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---
