@@ -16,14 +16,14 @@
   </p>
   <p>
     <a href="https://vetrowave.pages.dev"><img src="https://img.shields.io/badge/Website-vetrowave.pages.dev-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website" /></a>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.0-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.1.0" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.1-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download v2.1.1" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop" /></a>
     <a href="#support--sponsorship"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
   <p>
     <a href="#update-highlights"><strong>Highlights</strong></a> &nbsp;·&nbsp;
     <a href="#visual-showcase"><strong>Showcase</strong></a> &nbsp;·&nbsp;
-    <a href="#whats-new-in-v209"><strong>What's New</strong></a> &nbsp;·&nbsp;
+    <a href="#whats-new-in-v211"><strong>What's New</strong></a> &nbsp;·&nbsp;
     <a href="#vio-assistant-setup--groq-api-key"><strong>Vio &amp; Groq Setup</strong></a> &nbsp;·&nbsp;
     <a href="#android-auto--built-in-vio-assistant"><strong>Android Auto</strong></a> &nbsp;·&nbsp;
     <a href="#download--installation"><strong>Download</strong></a> &nbsp;·&nbsp;
@@ -130,6 +130,16 @@ Clean text-first Settings with **Follow album art** dynamic tinting, **27 curate
 </p>
 
 ---
+
+## What's New in v2.1.1
+
+- **New Stretchable Lock Screen Clock Style:** Added a third lock screen clock mode alongside `Large` and `Compact`, featuring a stretchable variable clock with adjustable **Glass / Frosted / Solid** finish, **tint (default 40%)**, **glass blur**, **refraction**, live settings preview, crisp `2.5 dp` rim highlight, `40%` max height cap, and a curved bottom-right edit grip (`48 dp` touch target).
+- **Improved Lock Screen Depth Effect:** Upgraded to ML Kit confidence-mask segmentation with smoothstep alpha feathering, automatic rejection of noisy or overly occluded covers, solid opaque top hair/head rendering (no clock/date bleed-through), and automatic cutout hiding while editing the clock.
+- **Lock Screen & Player Menu Polish:** Added **Sleep timer** (`Off / 15m / 30m / 45m / 60m`) to the Lock Screen `⋯` menu, removed duplicate Karaoke/Vocal Reduction menu entries, removed the unused Karaoke Test item from Miscellaneous, and swapped **Immersive lyrics** and **Player appearance** in the full-screen `⋯` menu.
+- **Vio Voice Assistant Fixes:** Fixed **Luna** on the Lock Screen so manual taps stay active for the full turn even when background listening is off, and fixed **Open immersive lyrics** / **Open ambient mode** voice commands when triggered from the mini-player.
+- **Immersive Lyrics Icons:** Added word-icon support for `"infinity"`, `"infinite"`, `"endless"`, `"eternal"`, and `"eternity"`.
+- **Listen Together & Rebrand:** Migrated Listen Together invites to VetroWave's own infrastructure (`vetrowave-party.vetrowave.workers.dev` and `vetrowave://party`) and updated lyrics HTTP User-Agent branding.
+- **Stability & Diagnostics:** Fixed the `CLOCK_GLASS` AGSL shader compilation crash (`refract` uniform collision), added `CrashLogStore` `LOW_MEMORY` logging, and built with R8 optimization, resource shrinking, and compiled ART baseline profiles.
 
 ## What's New in v2.0.9 (Stability Hotfix)
 
@@ -299,17 +309,17 @@ You can run Android Auto directly on Windows/macOS/Linux over USB using Google's
 <div align="center">
   <p>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest">
-      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.0%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
+      <img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.1%20Latest%20Release-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" />
     </a>
   </p>
 </div>
 
-1. Click **Download for Android** above (or open the **[v2.0.9 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
+1. Click **Download for Android** above (or open the **[v2.1.1 Latest Releases Page](https://github.com/priyanshuujoshi/VetroWave/releases/latest)**).
 2. Pick the APK matching your device:
-   - **`VetroWave-v2.0.9_arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
-   - **`VetroWave-v2.0.9.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
-   - **`VetroWave-v2.0.9_armeabi-v7a.apk`** *(32-bit ARM devices)*
-   - **`VetroWave-v2.0.9_x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
+   - **`VetroWave-v2.1.1-arm64-v8a.apk`** *(Recommended — modern 64-bit Android phones)*
+   - **`VetroWave-v2.1.1-universal.apk`** *(Universal build — all Android 8.0+ / API 26+ devices)*
+   - **`VetroWave-v2.1.1-armeabi-v7a.apk`** *(32-bit ARM devices)*
+   - **`VetroWave-v2.1.1-x86_64.apk`** *(64-bit x86 emulators & Chromebooks)*
 3. Install the APK on **Android 8.0+**. Future updates can be checked, downloaded, and installed directly inside **Settings → Updates**.
 
 ---
