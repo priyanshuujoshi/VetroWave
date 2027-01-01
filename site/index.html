@@ -36,6 +36,11 @@
         <a href="#support">Support</a>
       </div>
       <div class="nav-actions">
+        <a class="star-pill" href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener" title="Star VetroWave on GitHub">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.92 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.08-1.01L12 2z"/></svg>
+          <span class="star-label-full">Star on GitHub</span>
+          <span class="star-label-short">Star</span>
+        </a>
         <a class="live-pill" href="https://vetrowave-presence.pages.dev/api/stats/live" target="_blank" rel="noopener" title="View live listener stats">
           <span class="pulse-dot"></span>
           <span id="nav-live-count">Live</span>
@@ -400,6 +405,28 @@
     </div>
     <p class="footer-note">Made with love ❤️ by <a class="footer-credit-link" href="https://github.com/priyanshuujoshi" target="_blank" rel="noopener"><strong>@priyanshuujoshi</strong></a> · Licensed under GNU GPL-3.0. Built on the open-source foundation of BitChord with original Liquid Glass design, Vio assistant, and desktop features. See the <a class="footer-legal-link" href="privacy.html">Privacy Policy</a> and <a class="footer-legal-link" href="terms.html">Terms of Service</a>.</p>
   </footer>
+
+  <!-- Thank You Download Modal -->
+  <div id="dl-modal" class="dl-modal" role="dialog" aria-modal="true" aria-labelledby="dl-modal-title" hidden>
+    <div class="dl-modal-card glass">
+      <button id="dl-modal-close" class="dl-modal-close" type="button" aria-label="Close">✕</button>
+      <div class="dl-modal-icon" aria-hidden="true">
+        <img src="assets/logo-desktop.png" alt="" width="44" height="44" />
+      </div>
+      <h3 id="dl-modal-title">Thank you for downloading VetroWave</h3>
+      <p>Your download has started. VetroWave is free, open source, and ad-free — if you enjoy it, consider supporting the project or leaving a star on GitHub.</p>
+      <div class="dl-modal-actions">
+        <a id="dl-modal-support" class="btn btn-sponsor" href="#support">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          <span>Support</span>
+        </a>
+        <a class="btn btn-star" href="https://github.com/priyanshuujoshi/VetroWave" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.92 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.08-1.01L12 2z"/></svg>
+          <span>Star on GitHub</span>
+        </a>
+      </div>
+    </div>
+  </div>
 
   <!-- Glass Lightbox -->
   <div id="lightbox" class="lightbox" hidden>

@@ -230,6 +230,37 @@ lbClose?.addEventListener("click", () => { lightbox.hidden = true; });
 lightbox?.addEventListener("click", (e) => { if (e.target === lightbox) lightbox.hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lightbox.hidden) lightbox.hidden = true; });
 
+// Thank You Download Modal
+const dlModal = document.getElementById("dl-modal");
+const dlModalClose = document.getElementById("dl-modal-close");
+const dlModalSupport = document.getElementById("dl-modal-support");
+
+function openDlModal() {
+  if (!dlModal) return;
+  dlModal.hidden = false;
+}
+function closeDlModal() {
+  if (!dlModal) return;
+  dlModal.hidden = true;
+}
+
+document.addEventListener("click", (e) => {
+  const target = e.target;
+  if (!(target instanceof Element)) return;
+  const dlLink = target.closest(".dl-btn");
+  if (!dlLink) return;
+  // Let the browser start downloading normally before presenting the popup.
+  setTimeout(openDlModal, 180);
+});
+dlModalClose?.addEventListener("click", closeDlModal);
+dlModalSupport?.addEventListener("click", closeDlModal);
+dlModal?.addEventListener("click", (e) => {
+  if (e.target === dlModal) closeDlModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && dlModal && !dlModal.hidden) closeDlModal();
+});
+
 // Copy UPI ID button
 const copyUpiBtn = document.getElementById("copy-upi");
 const copyUpiLabel = document.getElementById("copy-upi-label");
