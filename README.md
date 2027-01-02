@@ -5,20 +5,26 @@
   <p>A liquid glass music player for Android, with YouTube Music and hi-res local playback.</p>
 
   <p>
-    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/github/v/release/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="Latest version badge" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/github/v/release/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="Latest release badge" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases"><img src="https://img.shields.io/github/downloads/priyanshuujoshi/VetroWave/total?style=for-the-badge&labelColor=0d1117" alt="Total downloads badge" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/priyanshuujoshi/VetroWave?style=for-the-badge&labelColor=0d1117" alt="GPL-3.0 license badge" /></a>
+    <a href="https://vetrowave-presence.pages.dev/api/stats/live"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fvetrowave-presence.pages.dev%2Fapi%2Fstats%2Flive%3Fformat%3Djson&query=%24.total&style=for-the-badge&label=LISTENING%20NOW&labelColor=0d1117&color=10b981" alt="Listening now badge" /></a>
   </p>
 
   <p>
+    <a href="https://vetrowave.pages.dev"><img src="https://img.shields.io/badge/Website-vetrowave.pages.dev-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="VetroWave website" /></a>
     <a href="https://github.com/priyanshuujoshi/VetroWave/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-v2.1.2-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" /></a>
+    <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop"><img src="https://img.shields.io/badge/Companion-VetroWave%20Desktop-0ea5e9?style=for-the-badge&logo=windows&logoColor=white" alt="VetroWave Desktop companion" /></a>
+    <a href="#support"><img src="https://img.shields.io/badge/Sponsor-Support%20VetroWave-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support VetroWave" /></a>
   </p>
 
   <p>
-    <a href="https://vetrowave.pages.dev">Website</a> &nbsp;·&nbsp;
-    <a href="https://github.com/priyanshuujoshi/VetroWave-Desktop">Desktop app</a> &nbsp;·&nbsp;
-    <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
-    <a href="#support">Support</a>
+    <a href="#features">Features</a> &nbsp;·&nbsp;
+    <a href="#see-it-in-action">Demos</a> &nbsp;·&nbsp;
+    <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+    <a href="#installation">Install</a> &nbsp;·&nbsp;
+    <a href="#vio-and-android-auto">Vio &amp; Android Auto</a> &nbsp;·&nbsp;
+    <a href="CHANGELOG.md">Changelog</a>
   </p>
 </div>
 
@@ -39,39 +45,32 @@
 
 ## See it in action
 
-<p align="center">
-  <img src="assets/demo-immersive-lyrics.gif" alt="Immersive lyrics demo on Brooklyn Baby" width="31%" />
-  &nbsp;
-  <img src="assets/demo-lock-screen.gif" alt="Lock screen player demo on Brooklyn Baby" width="31%" />
-  &nbsp;
-  <img src="assets/demo-liquid-glass.gif" alt="Liquid glass Home scrolling demo" width="31%" />
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="33%"><img src="assets/demo-immersive-lyrics.gif" alt="Immersive lyrics demo on Brooklyn Baby" width="240" /><br /><sub><strong>Immersive Lyrics</strong></sub></td>
+    <td align="center" width="33%"><img src="assets/demo-lock-screen.gif" alt="Lock screen player demo on Brooklyn Baby" width="240" /><br /><sub><strong>Lock Screen Player</strong></sub></td>
+    <td align="center" width="33%"><img src="assets/demo-liquid-glass.gif" alt="Liquid glass Home scrolling demo" width="240" /><br /><sub><strong>Liquid Glass</strong></sub></td>
+  </tr>
+</table>
 
 ---
 
 ## Screenshots
 
-<p align="center">
-  <img src="screenshots/home.png" alt="Home screen with liquid glass dock" width="23%" />
-  &nbsp;
-  <img src="screenshots/now-playing.png" alt="Immersive now playing screen" width="23%" />
-  &nbsp;
-  <img src="screenshots/lyrics-synced.png" alt="Word-by-word synced lyrics" width="23%" />
-  &nbsp;
-  <img src="screenshots/immersive-lyrics.png" alt="Immersive lyrics full-screen stage" width="23%" />
-</p>
-
-<p align="center">
-  <img src="screenshots/lock-screen.png" alt="Full-screen lock screen player" width="23%" />
-  &nbsp;
-  <img src="screenshots/onboarding.png" alt="Welcome onboarding screen" width="23%" />
-  &nbsp;
-  <img src="screenshots/settings.png" alt="Settings screen" width="23%" />
-</p>
-
-<p align="center">
-  <img src="screenshots/player-menu.png" alt="Liquid glass song actions menu" height="440" />
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="25%"><img src="screenshots/home.png" alt="Home screen with liquid glass dock" height="360" /><br /><sub>Home</sub></td>
+    <td align="center" width="25%"><img src="screenshots/now-playing.png" alt="Immersive now playing screen" height="360" /><br /><sub>Now Playing</sub></td>
+    <td align="center" width="25%"><img src="screenshots/lyrics-synced.png" alt="Word-by-word synced lyrics" height="360" /><br /><sub>Synced Lyrics</sub></td>
+    <td align="center" width="25%"><img src="screenshots/immersive-lyrics.png" alt="Immersive lyrics full-screen stage" height="360" /><br /><sub>Immersive Lyrics</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="25%"><img src="screenshots/lock-screen.png" alt="Full-screen lock screen player" height="360" /><br /><sub>Lock Screen Player</sub></td>
+    <td align="center" width="25%"><img src="screenshots/onboarding.png" alt="Welcome onboarding screen" height="360" /><br /><sub>Onboarding</sub></td>
+    <td align="center" width="25%"><img src="screenshots/settings.png" alt="Settings screen" height="360" /><br /><sub>Settings</sub></td>
+    <td align="center" width="25%"><img src="screenshots/player-menu.png" alt="Liquid glass song actions menu" height="360" /><br /><sub>Quick Menu</sub></td>
+  </tr>
+</table>
 
 ---
 
